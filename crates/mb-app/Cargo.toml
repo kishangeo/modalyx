@@ -1,0 +1,30 @@
+[package]
+name = "modalyx"
+description = "EPMA phase mass balance and Fe deficit: Windows desktop and web application"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+mb-core = { path = "../mb-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+egui = "0.31"
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["bmp", "tiff", "jpeg", "png"] }
+rust_xlsxwriter = "0.105"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+rust_xlsxwriter = { version = "0.105", features = ["wasm"] }
+
+# Local Windows installer: `cargo packager --release` (run in this folder after `cargo build --release`).
+[package.metadata.packager]
+product-name = "Modalyx"
+identifier = "in.ac.iitkgp.modalyx"
+publisher = "Kishan Tiwari"
+icons = ["assets/icon.ico"]
+formats = ["nsis"]
+out-dir = "../../target/installer"

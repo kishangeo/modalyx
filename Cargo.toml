@@ -1,0 +1,12 @@
+﻿[workspace]
+resolver = "2"
+members = ["crates/mb-core", "crates/mb-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Kishan Tiwari <kishantiwari@iitkgp.ac.in>"]
+license = "MIT"
+
+[profile.release]
+opt-level = 2

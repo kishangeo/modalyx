@@ -1,0 +1,18 @@
+# Build output
+/target/
+/crates/mb-app/dist/
+
+# Private laboratory data stays local: only code and publishable data are tracked.
+/[0-9]*/
+/epma*/
+/Norm files/
+/Raw data/
+/private_fixtures/
+/*.xlsx
+/*.xls
+/*.pdf
+/*.txt
+~$*
+
+# Local tool settings
+/.claude/
