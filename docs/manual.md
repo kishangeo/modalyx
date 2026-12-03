@@ -32,7 +32,7 @@ Open modalyx-macos.dmg and drag Modalyx to Applications. It runs on Apple silico
 
 ### Linux
 
-On Debian and Ubuntu, install the package with sudo apt install ./modalyx-linux.deb; Modalyx then appears in the applications menu. On other distributions, unpack modalyx-linux.tar.gz and start modalyx; keep modalyx-cli beside it. Both need a 64-bit Intel or AMD system at least as new as Ubuntu 22.04.
+On Debian and Ubuntu, install the package with sudo apt install ./modalyx-linux.deb; Modalyx then appears in the applications menu. On other distributions, unpack modalyx-linux.tar.gz and start modalyx; keep modalyx-cli beside it. If the window does not open there, install the libraries libxkbcommon and libxkbcommon-x11 with the package manager of the system. Both need a 64-bit Intel or AMD system at least as new as Ubuntu 22.04.
 
 The macOS and Linux versions are built and tested automatically with every release, but they have had less use than the Windows version. Please report anything that does not work.
 

@@ -43,6 +43,10 @@ out-dir = "../../target/installer"
 # modalyx-cli is the same program for scripts: shells wait for it and can redirect its output.
 binaries = [{ path = "modalyx", main = true }, { path = "modalyx-cli" }]
 
+# What the window needs on Linux and a bare system may lack.
+[package.metadata.packager.deb]
+depends = ["libxkbcommon0", "libxkbcommon-x11-0", "libgl1", "libegl1"]
+
 # Double-click on a .modalyx project opens it (the program takes the file as its first argument).
 [[package.metadata.packager.file-associations]]
 extensions = ["modalyx"]

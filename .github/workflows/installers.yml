@@ -25,14 +25,15 @@ jobs:
       - name: Programs for both kinds of Mac, joined
         run: |
           cargo build --release --locked -p modalyx --target aarch64-apple-darwin --target x86_64-apple-darwin
-          mkdir -p target/universal
+          # The packager takes the programs from target/release.
+          mkdir -p target/release
           for b in modalyx modalyx-cli; do
-            lipo -create -output target/universal/$b target/aarch64-apple-darwin/release/$b target/x86_64-apple-darwin/release/$b
+            lipo -create -output target/release/$b target/aarch64-apple-darwin/release/$b target/x86_64-apple-darwin/release/$b
           done
-          lipo -archs target/universal/modalyx
+          lipo -archs target/release/modalyx
       - name: Application and disk image
         run: |
-          (cd crates/mb-app && cargo packager --release --formats app --binaries-dir "$GITHUB_WORKSPACE/target/universal")
+          (cd crates/mb-app && cargo packager --release --formats app)
           cd target/installer
           # Not signed with an Apple developer certificate; a local signature lets it start on Apple silicon.
           codesign --force --deep --sign - Modalyx.app
