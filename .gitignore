@@ -25,5 +25,6 @@ site/app/
 site/img/
 site/download/
 site/manual.html
+site/version.txt
 site/logo.svg
 .vercel/

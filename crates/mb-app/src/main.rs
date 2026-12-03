@@ -27,6 +27,8 @@ mod spots;
 mod svg;
 mod standards;
 mod theme;
+#[cfg(not(target_arch = "wasm32"))]
+mod update;
 mod viewer;
 mod xlsx;
 
@@ -1499,6 +1501,8 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
 fn ui_about(ui: &mut egui::Ui) {
     theme::section(ui, theme::APP_NAME);
     ui.label(format!("Version {}. Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in).", env!("CARGO_PKG_VERSION")));
+    #[cfg(not(target_arch = "wasm32"))]
+    update::ui(ui);
     ui.separator();
     for line in [
         "Conserved-oxide fit: B_i = sum_j y_j C_ij on the selected non-Fe components, y_j >= 0, minimising sum_i ((calc_i - B_i) / a_i)^2. The sum of yields is not constrained when a deficit is estimated.",

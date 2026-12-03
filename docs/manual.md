@@ -69,7 +69,7 @@ A small dot on the number of a step means that something on that page needs a lo
 
 The dot on Analyses goes away when each flagged analysis is either excluded or given a note in Reason / note.
 
-Below the steps, Manual opens this text and Methods lists the equations and sources. At the bottom of the sidebar are the project buttons.
+Below the steps, Manual opens this text and Methods lists the equations and sources; in the desktop application its Check for updates button asks the website whether a newer version exists (nothing is sent, and nothing is asked unless the button is pressed). At the bottom of the sidebar are the project buttons.
 
 | Button | What it does |
 |---|---|
