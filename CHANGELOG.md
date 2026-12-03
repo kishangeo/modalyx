@@ -6,6 +6,7 @@ Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
 - PNG figures are drawn with the bundled Liberation Sans (letter widths of Arial) on every system, so they are the same on Windows, macOS, Linux and in the browser.
 - Modalyx builds on Linux: the window library is given its X11 and Wayland support there.
+- The Windows programs and the setup program carry the logo as their file icon.
 - Installers for macOS (one disk image for Apple silicon and Intel) and Linux (.deb and .tar.gz), built on GitHub.
 - The manual says where modalyx-cli is installed on each system and how to reach it from a terminal.
 - A website (site/) with the manual, the web version and the installers.
