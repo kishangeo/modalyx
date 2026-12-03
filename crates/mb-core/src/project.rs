@@ -130,7 +130,9 @@ pub fn run(p: &Project, with_mc: bool) -> Results {
     };
     for e in &mut spec.extra {
         e.bulk = shares.iter().enumerate().map(|(k, s)| s * mats[k].minor_of(&e.name)).sum();
-        e.phases = p.phases.iter().map(|x| x.minor.iter().find(|m| m.0.eq_ignore_ascii_case(&e.name)).map_or(0.0, |m| m.1)).collect();
+        let of = |x: &PhaseEntry| x.minor.iter().find(|m| m.0.eq_ignore_ascii_case(&e.name)).cloned();
+        e.phases = p.phases.iter().map(|x| of(x).map_or(0.0, |m| m.1)).collect();
+        e.spread = p.phases.iter().map(|x| of(x).map_or((0.0, 0), |m| (m.2.unwrap_or(0.0), m.3))).collect();
     }
     let p = &Project { spec, ..p.clone() };
     for mode in Mode::ALL {

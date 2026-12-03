@@ -2,7 +2,8 @@
 //! per-mineral percentile bands (p10-p90) of about 1.1 million accepted analyses.
 //! A suggestion is evidence to review; the user keeps authority over identification.
 //!
-//! Cite RockMin ID, which documents the sources of its data, when the reference is used.
+//! When the reference is used, cite RockMin ID, which documents the sources of its data:
+//! Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10.1016/j.softx.2026.103264.
 //!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 

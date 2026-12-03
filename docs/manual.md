@@ -24,7 +24,7 @@ The application handles a single starting material, two layers (A | B) and sandw
 
 ### Windows installer
 
-Run modalyx_0.3.0_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run modalyx_0.3.1_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### Without installing
 
@@ -247,7 +247,7 @@ Save SVG and Save PNG (300 dpi) write the chart as a figure (section 12). Save c
 
 ### Naming the phases
 
-Suggestions come from the RockMin ID mineral reference. For each mineral, the analysis is compared with the range that holds the middle 80 % of reference analyses of that mineral, oxide by oxide, and the mineral formula is checked. The suggestion is evidence to review, not a decision.
+Suggestions come from the RockMin ID mineral reference (Tiwari and Ghosh, 2026). For each mineral, the analysis is compared with the range that holds the middle 80 % of reference analyses of that mineral, oxide by oxide, and the mineral formula is checked. The suggestion is evidence to review, not a decision.
 
 There are three ways to name an analysis.
 
@@ -474,7 +474,7 @@ Three things follow.
 
 The amount stays part of Other in every composition, so that totals do not change: Other must include it, in the starting materials and in the phases. When the oxide is fitted, the Other row balances what is left of Other. A note under the fit warns if a composition lists more of the oxide than its Other holds.
 
-A minor oxide at a few tenths of a percent has little weight beside SiO2 at fifty. To let it count, give it a smaller Scale in Fit settings, of the order of its analytical uncertainty. In the Monte Carlo calculation these rows are held at their phase means.
+A minor oxide at a few tenths of a percent has little weight beside SiO2 at fifty. To let it count, give it a smaller Scale in Fit settings, of the order of its analytical uncertainty. In the Monte Carlo calculation the value of such a row in a phase varies with the uncertainty of its mean (its SD over the square root of the number of analyses; the SD itself for single-analysis draws). It is drawn apart from the major oxides.
 
 Use a row of its own only when the oxide was measured in the starting material and in every phase that holds an appreciable amount of it. A value that is missing counts as zero and will pull the balance.
 
@@ -770,7 +770,7 @@ So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. A number with
 
 Every project is calculated as it was saved, with its own Monte Carlo settings. Where a run has something to propagate (analyses behind its phase means, or entered uncertainties), the chart draws error bars on the Fe deficit, the sum of yields and the modes: thick for the 68 % interval, thin for the 95 % interval. Hover over a value in the table to read the intervals.
 
-The series belongs to the session and is not stored in a project file. Save series writes it to a file of its own (.modalyx-series) that holds a copy of every project; open that file with Add project files, or drop it on the window, to get the table back.
+The series belongs to the session and is not stored in a project file. Save series writes it to a file of its own (.modalyx-series) that holds a copy of every project; open that file by double-click (Windows application, once installed), with Add project files, or drop it on the window, to get the table back.
 
 ## 14. Command line
 
@@ -856,7 +856,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 
 Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers.
 
-Phase suggestions use the mineral reference of RockMin ID (rockminid.github.io). Cite RockMin ID when you use the suggestions.
+Phase suggestions use the mineral reference of RockMin ID (rockminid.github.io). When you use the suggestions, cite its paper: Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10.1016/j.softx.2026.103264.
 
 ## 18. Glossary
 

@@ -14,7 +14,7 @@ The same session is built into the program: press Load demo session in the sideb
 
 ## Features
 
-- Import of JEOL session folders, CSV tables and Excel workbooks, including point tables from other microprobe software; phase suggestions from the RockMin ID mineral reference.
+- Import of JEOL session folders, CSV tables and Excel workbooks, including point tables from other microprobe software; phase suggestions from the RockMin ID mineral reference (Tiwari and Ghosh, 2026).
 - Analyses table with sorting, filtering, multi-row selection, bulk naming, outlier flags and a chemistry chart.
 - BSE image viewer with analysis points, scale bar, ruler, lasso selection, brightness and contrast.
 - Minor oxides (NiO, ZnO ...) reported per phase and, on request, balanced on rows of their own.
@@ -32,7 +32,7 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
 |---|---|
 | `crates/mb-core` | Numerical engine, no interface code. Compiles natively and to WebAssembly. |
 | `crates/mb-app` | Desktop and web interface (egui), plus the command line. |
-| `crates/mb-core/data` | Mineral percentile reference from RockMin ID. |
+| `crates/mb-core/data` | Mineral percentile reference from RockMin ID (Tiwari and Ghosh, 2026). |
 | `private_fixtures` | Laboratory reference cases. Not tracked by git. |
 
 ## Build and run
@@ -90,8 +90,8 @@ present, against a laboratory run to 1e-6 relative.
 | Fe deficit | D = B_FeOT - sum(y_j C_FeOT,j); percent = 100 D / B_FeOT; g Fe = D x 55.845 / 71.844 |
 | Total rule | 98.5-101.5 wt.% inclusive for nominally anhydrous minerals only |
 
-Phase suggestions use the mineral reference of [RockMin ID](https://rockminid.github.io). Cite RockMin ID
-when the suggestions are used.
+Phase suggestions use the mineral reference of [RockMin ID](https://rockminid.github.io). When the suggestions
+are used, cite Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10.1016/j.softx.2026.103264.
 
 ## Installer
 

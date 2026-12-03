@@ -43,3 +43,9 @@ binaries = [{ path = "modalyx", main = true }, { path = "modalyx-cli" }]
 extensions = ["modalyx"]
 name = "Modalyx.Project"
 description = "Modalyx project"
+
+# A saved run series opens on the Run series page.
+[[package.metadata.packager.file-associations]]
+extensions = ["modalyx-series"]
+name = "Modalyx.Series"
+description = "Modalyx run series"

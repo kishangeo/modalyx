@@ -78,6 +78,9 @@ pub struct Extra {
     /// wt.% in each phase, in the order of the phase slice; filled by `project::run`.
     #[serde(skip)]
     pub phases: Vec<f64>,
+    /// Sample SD and number of analyses behind each phase value, for Monte Carlo; filled by `project::run`.
+    #[serde(skip)]
+    pub spread: Vec<(f64, usize)>,
 }
 
 /// One minor-oxide row of a fit, on the fitted basis.
@@ -356,7 +359,7 @@ mod tests {
         bulk[FE] += 2.0; // iron that is no longer in the phases
         let nio = 0.3 * 0.4 + 0.7 * 0.05;
         let mut spec = Spec::default();
-        spec.extra = vec![Extra { name: "NiO".into(), fit: true, scale: 1.0, bulk: nio, phases: vec![0.4, 0.05] }];
+        spec.extra = vec![Extra { name: "NiO".into(), fit: true, scale: 1.0, bulk: nio, phases: vec![0.4, 0.05], spread: vec![] }];
         let base = Spec::default();
         for mode in [Mode::Wet, Mode::Dry] {
             let (f, f0) = (fit(&bulk, &phases, &spec, mode).unwrap(), fit(&bulk, &phases, &base, mode).unwrap());

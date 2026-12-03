@@ -183,11 +183,18 @@ pub fn chart(panels: &[Chart]) -> String {
 
 /// The drawing as a PNG picture, `scale` pixels per drawing unit (300 dpi = 3.125: the drawing is laid out at 96 per inch).
 pub fn png(svg: &str, scale: f32) -> Result<Vec<u8>, String> {
+    // The text is set in Arial where Windows has it, otherwise in the bundled font (other systems, the browser).
+    #[cfg(not(target_arch = "wasm32"))]
+    let system = std::fs::read("C:/Windows/Fonts/arial.ttf").ok();
+    #[cfg(target_arch = "wasm32")]
+    let system = None;
+    png_with(svg, scale, system)
+}
+
+fn png_with(svg: &str, scale: f32, system_font: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
     use resvg::{tiny_skia, usvg};
     let mut opt = usvg::Options::default();
-    // The text is set in Arial where Windows has it, otherwise in the program's own font.
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Ok(bytes) = std::fs::read("C:/Windows/Fonts/arial.ttf") {
+    if let Some(bytes) = system_font {
         opt.fontdb_mut().load_font_data(bytes);
     }
     opt.fontdb_mut().load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec());
@@ -230,5 +237,8 @@ mod tests {
         // The negative bar is drawn in its colour; the title is drawn as text (dark pixels in the title line).
         assert!(im.pixels().any(|p| p.0 == [200, 90, 30, 255]));
         assert!((0..1750).any(|x| (20..70).any(|y| im.get_pixel(x, y).0[0] < 100)), "no text drawn");
+        // Without a system font (Linux, macOS, the browser) the bundled font still draws the text.
+        let im = image::load_from_memory(&png_with(&s, 3.125, None).unwrap()).unwrap().to_rgba8();
+        assert!((0..1750).any(|x| (20..70).any(|y| im.get_pixel(x, y).0[0] < 100)), "no text drawn with the bundled font");
     }
 }

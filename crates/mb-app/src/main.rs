@@ -1056,7 +1056,7 @@ impl App {
                     if !comp::is_minor(&n) {
                         self.status = format!("{n} already has a row among the fourteen components.");
                     } else if !p.spec.extra.iter().any(|x| x.name.eq_ignore_ascii_case(&n)) {
-                        p.spec.extra.push(mb_core::balance::Extra { name: n, fit: true, scale: 1.0, bulk: 0.0, phases: vec![] });
+                        p.spec.extra.push(mb_core::balance::Extra { name: n, fit: true, scale: 1.0, bulk: 0.0, phases: vec![], spread: vec![] });
                     }
                 }
             });
@@ -1479,12 +1479,12 @@ fn ui_about(ui: &mut egui::Ui) {
         "Dry_MB normalises all 12 dry rows to 100 before excluding Fe. Selected_norm closes the chosen subset to 100, solves q >= 0 with sum(q) = 1 and converts y_j = q_j S_B / S_j.",
         "Fe restoration: k_j = (FeOT/MgO)_j / (FeOT/MgO)_melt, R_j = k_j z MgO_j, solve sum_j y_j R_j = B_FeOT by 60 bisections; non-Fe inventories stay fixed.",
         "Layered and sandwich charges: the whole-charge bulk sums weighed component masses before normalising. Unknown load fractions are solved jointly with the yields and reported with their feasible range.",
-        "Phase suggestions compare each analysis with percentile bands from the RockMin ID mineral reference (rockminid.github.io), plus a cation-sum check. Cite RockMin ID when the suggestions are used.",
+        "Phase suggestions compare each analysis with percentile bands from the RockMin ID mineral reference (rockminid.github.io), plus a cation-sum check. When the suggestions are used, cite Tiwari & Ghosh (2026), SoftwareX 36, 103264, doi:10.1016/j.softx.2026.103264.",
         "Total rule: nominally anhydrous minerals 98.5-101.5 wt.% inclusive on the as-reported total. No total threshold for hydrous or carbonate minerals, melts and fluids.",
         "Equilibrium checks: K_D(Fe2+-Mg) = k / (1 - melt Fe3+/total Fe) against Roeder & Emslie (1970), Putirka (2008) and, for garnet, Walter (1998) and Grove et al. (2013); plagioclase-melt K_D(Ca-Na) with the guide values of Sisson & Grove (1993).",
         "Fe3+ from stoichiometry (Droop 1987): Fe3+ = 2X (1 - T/S) per X oxygens for pyroxenes (6 O, 4 cations), garnets (12, 8) and spinels (4, 3). An estimate; the balance always uses total FeO.",
         "Monte Carlo: phase means are resampled from their analyses; the starting bulk is varied with the entered standard deviations of the starting compositions and of the weighed masses.",
-        "Sources: Albarede & Provost (1977); Bryan, Finger & Chayes (1969); Droop (1987); Grove et al. (2013); Prissel, Olive & Krawczynski (2023); Putirka (2008); Ratajeski & Sisson (1999); Roeder & Emslie (1970); Sisson & Grove (1993); Walter (1998).",
+        "Sources: Albarede & Provost (1977); Bryan, Finger & Chayes (1969); Droop (1987); Grove et al. (2013); Prissel, Olive & Krawczynski (2023); Putirka (2008); Ratajeski & Sisson (1999); Roeder & Emslie (1970); Sisson & Grove (1993); Tiwari & Ghosh (2026); Walter (1998).",
     ] {
         ui.label(format!("- {line}"));
     }
@@ -1874,6 +1874,13 @@ fn main() -> eframe::Result {
         let full = std::fs::canonicalize(&args[1]).map_or(args[1].clone(), |p| p.display().to_string().trim_start_matches(r"\\?\").to_string());
         app.opened(&full);
     }
+    // `modalyx runs.modalyx-series` (double-click on a saved series) opens it on the Run series page.
+    if let Some(p) = args.get(1).filter(|p| p.to_lowercase().ends_with(".modalyx-series")) {
+        match std::fs::read(p) {
+            Ok(bytes) => app.add_run(p, &bytes),
+            Err(e) => app.status = format!("Cannot read {p}: {e}"),
+        }
+    }
     // `modalyx <session folder>` (or a folder dropped on the exe) imports it.
     if let Some(dir) = args.get(1).map(std::path::Path::new).filter(|p| p.is_dir()) {
         let (mut spots, mut images) = (vec![], vec![]);
@@ -1969,7 +1976,7 @@ mod tests {
         app.build_means();
         let p = &mut app.doc.project;
         let before = project::run(p, false);
-        p.spec.extra.push(mb_core::balance::Extra { name: "NiO".into(), fit: true, scale: 1.0, bulk: 0.0, phases: vec![] });
+        p.spec.extra.push(mb_core::balance::Extra { name: "NiO".into(), fit: true, scale: 1.0, bulk: 0.0, phases: vec![], spread: vec![] });
         p.charge.materials[0].minor.push(("NiO".into(), 0.0625));
         let after = project::run(p, false);
         let fit = |r: &project::Results| r.fits.iter().find(|(m, _)| *m == Mode::Dry).unwrap().1.clone().unwrap();

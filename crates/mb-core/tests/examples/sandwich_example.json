@@ -1,6 +1,6 @@
 {
  "project": {
-  "software": "mb-core 0.3.0",
+  "software": "mb-core 0.3.1",
   "meta": {
    "run_id": "Synthetic sandwich",
    "pressure": "",

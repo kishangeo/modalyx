@@ -114,6 +114,8 @@ pub fn run(
     let mut modes = vec![vec![]; np];
     let (mut sum_y, mut fe, mut boundary) = (vec![], vec![], 0usize);
     let mut drawn = phases.to_vec();
+    let mut spec_d = spec.clone();
+    let minor_varies = spec.extra.iter().any(|e| e.spread.iter().any(|s| s.0 > 0.0 && s.1 >= 2));
     for _ in 0..draws {
         for (j, p) in phases.iter().enumerate() {
             let sp = spots.get(j).map_or(&[][..], |v| &v[..]);
@@ -127,8 +129,18 @@ pub fn run(
                 p.comp
             };
         }
+        // ponytail: a minor oxide is drawn from its own mean and SD, not with the major oxides of the same
+        // analyses (the project keeps only the statistics); store the minor values per analysis to resample them together.
+        for (e, e0) in spec_d.extra.iter_mut().zip(&spec.extra) {
+            for (j, &(sd, n)) in e0.spread.iter().enumerate() {
+                if sd > 0.0 && n >= 2 {
+                    let se = if single { sd } else { sd / (n as f64).sqrt() };
+                    e.phases[j] = (e0.phases[j] + se * rng.normal()).max(0.0);
+                }
+            }
+        }
         let Some(b) = bulk_draw.map_or(Some(*bulk), |d| d(&mut rng)) else { continue };
-        let Ok(f) = fit(&b, &drawn, spec, mode) else { continue };
+        let Ok(f) = fit(&b, &drawn, &spec_d, mode) else { continue };
         let Some(pct) = f.fe_pct else { continue };
         for j in 0..np {
             modes[j].push(f.modes[j]);
@@ -168,7 +180,11 @@ pub fn run(
         ));
     }
     if !spec.extra.is_empty() {
-        notes.push("Minor-oxide rows are held at their phase means in every draw.".into());
+        notes.push(if minor_varies {
+            "Minor-oxide rows vary with the uncertainty of their phase means, drawn apart from the major oxides.".to_string()
+        } else {
+            "Minor-oxide rows are held at their phase means in every draw (no scatter is known for them).".to_string()
+        });
     }
     notes.push(if bulk_draw.is_none() {
         "Starting bulk held fixed: weighing and bulk-analysis errors are not in the intervals (enter them on the Charge page).".to_string()
@@ -190,4 +206,36 @@ pub fn run(
         fe_draws,
         mode_draws,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::balance::Extra;
+
+    /// A fitted minor-oxide row with scatter widens the intervals; without scatter it is held fixed.
+    #[test]
+    fn minor_oxide_rows_vary() {
+        let c = |pairs: &[(&str, f64)]| comp::from_pairs(pairs.iter().copied());
+        let ol = c(&[("SiO2", 40.0), ("MgO", 45.0), ("FeO", 14.0), ("NiO", 0.4)]);
+        let melt = c(&[("SiO2", 50.0), ("Al2O3", 15.0), ("CaO", 10.0), ("MgO", 10.0), ("FeO", 10.0), ("NiO", 0.05)]);
+        let phases: Vec<Phase> =
+            [("Olivine", ol), ("Melt", melt)].map(|(n, comp)| Phase { name: n.into(), comp, active: true, restore: true, k_override: None }).into();
+        let mut bulk = [0.0; N];
+        for i in 0..N {
+            bulk[i] = 0.3 * ol[i] + 0.7 * melt[i];
+        }
+        let spots = vec![vec![ol, ol], vec![melt, melt]];
+        let mut spec = Spec::default();
+        spec.extra = vec![Extra { name: "NiO".into(), fit: true, scale: 0.01, bulk: 0.155, phases: vec![0.4, 0.05], spread: vec![(0.0, 2), (0.0, 2)] }];
+        let width = |spec: &Spec| {
+            let m = run(&bulk, None, &phases, &spots, &[], spec, Mode::Dry, 7, 300, false).unwrap();
+            (m.modes[0].hi95 - m.modes[0].lo95, m.notes.join(" "))
+        };
+        let (w0, n0) = width(&spec);
+        assert!(w0 < 1e-12 && n0.contains("held at their phase means"), "{w0} {n0}");
+        spec.extra[0].spread = vec![(0.05, 4), (0.0, 2)];
+        let (w1, n1) = width(&spec);
+        assert!(w1 > 1e-4 && n1.contains("vary with the uncertainty"), "{w1} {n1}");
+    }
 }

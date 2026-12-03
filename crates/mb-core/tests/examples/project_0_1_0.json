@@ -1,0 +1,200 @@
+{
+ "project": {
+  "software": "mb-core 0.1.0",
+  "meta": {
+   "run_id": "Synthetic sandwich",
+   "pressure": "",
+   "temperature": "",
+   "duration": "",
+   "capsule": "",
+   "liner": "",
+   "sample_metal_contact": "",
+   "notes": "Truth: A 30 %, B 70 %; yields 0.5850 and 0.3940; Fe deficit 25 %"
+  },
+  "charge": {
+   "geometry": "SandwichABA",
+   "materials": [
+    {
+     "name": "A (outer layers)",
+     "comp": [
+      47.8,
+      0.0,
+      3.6,
+      0.0,
+      8.4,
+      0.0,
+      33.2,
+      7.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "B (middle layer)",
+     "comp": [
+      43.51428571428571,
+      0.0,
+      0.7428571428571429,
+      0.0,
+      8.4,
+      0.0,
+      38.91428571428572,
+      8.428571428571429,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "C",
+     "comp": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "masses": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "loads_known": false
+  },
+  "phases": [
+   {
+    "phase": {
+     "name": "Olivine",
+     "comp": [
+      41.02564102564103,
+      0.0,
+      0.0,
+      0.0,
+      7.6923076923076925,
+      0.0,
+      51.282051282051285,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "active": true,
+     "restore": true,
+     "k_override": null
+    },
+    "choice": "Olivine",
+    "domain": "",
+    "spots": [],
+    "spot_ids": [],
+    "sd": null
+   },
+   {
+    "phase": {
+     "name": "Melt",
+     "comp": [
+      52.79187817258883,
+      0.0,
+      4.060913705583756,
+      0.0,
+      4.568527918781726,
+      0.0,
+      18.274111675126903,
+      20.304568527918782,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "active": true,
+     "restore": true,
+     "k_override": null
+    },
+    "choice": "Silicate glass/melt",
+    "domain": "",
+    "spots": [],
+    "spot_ids": [],
+    "sd": null
+   }
+  ],
+  "melt": 1,
+  "spec": {
+   "selected_dry": true,
+   "full": [
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false
+   ],
+   "subset": [
+    true,
+    false,
+    true,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "source": "Dry",
+  "joint_tol": 0.05,
+  "seed": 20261202,
+  "draws": 2000
+ },
+ "spots": []
+}

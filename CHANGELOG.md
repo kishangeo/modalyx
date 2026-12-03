@@ -2,6 +2,13 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## 0.3.1
+
+- RockMin ID is cited with its paper wherever it is named: Tiwari and Ghosh (2026), SoftwareX 36, 103264.
+- Minor-oxide rows vary in Monte Carlo with the uncertainty of their phase means.
+- A saved run series (.modalyx-series) opens by double-click, on the Run series page.
+- Tests: a project file of version 0.1.0 still opens, the console program prints its report to a pipe, and PNG export draws its text with the bundled font when the system has no Arial.
+
 ## 0.3.0
 
 ### Uncertainty
