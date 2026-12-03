@@ -37,8 +37,14 @@ jobs:
           cd target/installer
           # Not signed with an Apple developer certificate; a local signature lets it start on Apple silicon.
           codesign --force --deep --sign - Modalyx.app
-          mkdir dmg && cp -R Modalyx.app dmg/ && ln -s /Applications dmg/Applications
+          # The build cache can bring back a dmg folder from an earlier run.
+          rm -rf dmg modalyx-macos.dmg
+          mkdir dmg
+          cp -R Modalyx.app dmg/
+          ln -s /Applications dmg/Applications
           hdiutil create -volname Modalyx -srcfolder dmg -ov -format UDZO modalyx-macos.dmg
+          # A disk image without the application is only a few kilobytes.
+          [ "$(stat -f%z modalyx-macos.dmg)" -gt 5000000 ]
       - name: The packaged command line gives the report
         run: target/installer/Modalyx.app/Contents/MacOS/modalyx-cli run examples/demo_project.json | grep -c "Fe deficit"
       - name: The window opens and stays open
