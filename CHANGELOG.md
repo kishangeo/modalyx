@@ -2,7 +2,7 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
-## Unreleased
+## 0.4.1
 
 - PNG figures are drawn with the bundled Liberation Sans (letter widths of Arial) on every system, so they are the same on Windows, macOS, Linux and in the browser.
 - Modalyx builds on Linux: the window library is given its X11 and Wayland support there.
