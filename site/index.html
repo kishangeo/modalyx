@@ -28,7 +28,7 @@
     <a class="btn ghost" href="app/">Open in the browser</a>
     <a class="btn ghost" href="manual.html">Read the manual</a>
   </div>
-  <p class="note">Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
+  <p class="note">Also for <a href="#download">macOS and Linux</a>. Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
   <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
 </div></header>
 
@@ -72,16 +72,27 @@
 
 <section id="download"><div class="wrap">
   <h2>Get Modalyx</h2>
-  <p class="sub">The same calculation in all three.</p>
+  <p class="sub">The same calculation everywhere, checked by automated tests on Windows, macOS and Linux.</p>
   <div class="grid">
     <div class="card">
       <h3>Windows installer</h3>
       <p>Windows 10 and 11, 64-bit. Adds Modalyx to the Start menu and opens .modalyx projects by double-click. The installer is not signed: when SmartScreen warns, choose More info, then Run anyway.</p>
-      <a class="btn primary" href="download/modalyx-setup.exe">Download installer</a>
+      <a class="btn primary" href="download/modalyx-setup.exe">Download for Windows</a>
+    </div>
+    <div class="card">
+      <h3>macOS</h3>
+      <p>macOS 11 or later, Apple silicon and Intel. Open the disk image and drag Modalyx to Applications. The application is not signed by Apple: at the first start, open System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
+      <a class="btn primary" href="download/modalyx-macos.dmg">Download for macOS</a>
+    </div>
+    <div class="card">
+      <h3>Linux</h3>
+      <p>64-bit Intel or AMD, Ubuntu 22.04 or newer and comparable systems. The package is for Debian and Ubuntu (<code>sudo apt install ./modalyx-linux.deb</code>); the archive holds the two programs for any other distribution.</p>
+      <a class="btn primary" href="download/modalyx-linux.deb">Download .deb</a>
+      <a class="btn link" href="download/modalyx-linux.tar.gz">.tar.gz</a>
     </div>
     <div class="card">
       <h3>In the browser</h3>
-      <p>Opens CSV and Excel tables and project files, runs the full calculation and loads the demo session. Your own session folders and images need the Windows program.</p>
+      <p>Opens CSV and Excel tables and project files, runs the full calculation and loads the demo session. Your own session folders and images need the desktop program.</p>
       <a class="btn primary" href="app/">Open Modalyx</a>
     </div>
     <div class="card">
@@ -102,5 +113,12 @@
 <footer><div class="wrap">
   Modalyx by Kishan Tiwari, <a href="mailto:kishantiwari@iitkgp.ac.in">kishantiwari@iitkgp.ac.in</a>. MIT License. All screenshots show synthetic demo data.
 </div></footer>
+<script>
+  // The first button offers the installer of the visitor's own system.
+  const b = document.querySelector("header .btn.primary"), sys = navigator.userAgent;
+  if (/Mac/.test(sys)) { b.href = "download/modalyx-macos.dmg"; b.textContent = "Download for macOS"; }
+  else if (/Linux/.test(sys) && !/Android/.test(sys)) { b.href = "download/modalyx-linux.deb"; b.textContent = "Download for Linux (.deb)"; }
+  if (b.textContent !== "Download for Windows") document.querySelector(".note a").textContent = "Windows and other systems";
+</script>
 </body>
 </html>

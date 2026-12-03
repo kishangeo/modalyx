@@ -1,6 +1,6 @@
 [package]
 name = "modalyx"
-description = "EPMA phase mass balance and Fe deficit: Windows desktop and web application"
+description = "EPMA phase mass balance and Fe deficit: desktop and web application"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -31,11 +31,13 @@ wasm-bindgen-futures = "0.4"
 rust_xlsxwriter = { version = "0.105", features = ["wasm"] }
 
 # Local Windows installer: `cargo packager --release` (run in this folder after `cargo build --release`).
+# macOS and Linux: .github/workflows/installers.yml chooses its own formats.
 [package.metadata.packager]
 product-name = "Modalyx"
 identifier = "in.ac.iitkgp.modalyx"
 publisher = "Kishan Tiwari"
-icons = ["assets/icon.ico"]
+# The .ico for Windows, the .png for macOS and Linux.
+icons = ["assets/icon.ico", "assets/icon.png"]
 formats = ["nsis"]
 out-dir = "../../target/installer"
 # modalyx-cli is the same program for scripts: shells wait for it and can redirect its output.

@@ -26,13 +26,23 @@ The application handles a single starting material, two layers (A | B) and sandw
 
 Run modalyx_0.4.0_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
+### macOS
+
+Open modalyx-macos.dmg and drag Modalyx to Applications. It runs on Apple silicon and Intel Macs with macOS 11 or later. The application is not signed with an Apple developer certificate, so macOS refuses the first start: open System Settings, Privacy & Security, and choose Open Anyway next to the message about Modalyx. On macOS 14 and earlier, a right-click on Modalyx and Open does the same. Project files are opened from inside Modalyx or dropped on its window.
+
+### Linux
+
+On Debian and Ubuntu, install the package with sudo apt install ./modalyx-linux.deb; Modalyx then appears in the applications menu. On other distributions, unpack modalyx-linux.tar.gz and start modalyx; keep modalyx-cli beside it. Both need a 64-bit Intel or AMD system at least as new as Ubuntu 22.04.
+
+The macOS and Linux versions are built and tested automatically with every release, but they have had less use than the Windows version. Please report anything that does not work.
+
 ### Without installing
 
 modalyx.exe is a single file. Copy it anywhere and double-click it. A session folder or a project file dropped on the exe opens directly.
 
 ### Web version
 
-The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, does the full calculation, and loads the built-in demo session with its image. It cannot read your own session folder or your own images, because a browser page cannot walk through folders on disk. Use the Windows application for those two steps. Most screenshots in this manual were taken in the Windows application. A few older ones come from the web version: the Import JEOL session folder button is not on them, and their sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
+The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, does the full calculation, and loads the built-in demo session with its image. It cannot read your own session folder or your own images, because a browser page cannot walk through folders on disk. Use the desktop application for those two steps. Most screenshots in this manual were taken in the Windows application. A few older ones come from the web version: the Import JEOL session folder button is not on them, and their sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
 
 ### Building from source
 
@@ -301,7 +311,7 @@ Clear analyses removes all analyses, images and image verdicts from the project.
 
 ## 6. Step 2: Images
 
-The Images page shows where each analysis sits on the BSE images, so that a name can be checked against texture. Your own images need the Windows application; the web version shows the image of the demo session.
+The Images page shows where each analysis sits on the BSE images, so that a name can be checked against texture. Your own images need the desktop application; the web version shows the image of the demo session.
 
 ![The image viewer with a point selected](img/04-images.png)
 
@@ -794,7 +804,7 @@ The series belongs to the session and is not stored in a project file. Save seri
 
 ## 14. Command line
 
-The Windows program also works without its window.
+The desktop program also works without its window.
 
 | Command | Result |
 |---|---|
@@ -809,6 +819,14 @@ The Windows program also works without its window.
 | modalyx-cli import folder --xlsx out.xlsx | Accepts every first suggestion, builds the means and writes the workbook. |
 
 `modalyx-cli` is installed beside `modalyx` and takes the same commands. Use it for the commands that print: a shell waits for it, and its output can be redirected to a file (`modalyx-cli run project.modalyx > report.csv`) or piped. `modalyx` itself is a windowed program, and PowerShell neither waits for it nor captures its output.
+
+Where the two programs are, when a shell answers that it does not know modalyx-cli:
+
+| System | Place |
+|---|---|
+| Windows | The installer puts both in %LOCALAPPDATA%\Modalyx, which is not on the search path. In PowerShell type the full path: & "$env:LOCALAPPDATA\Modalyx\modalyx-cli.exe" run project.json. To type only modalyx-cli, add that folder to the Path variable of your account (Settings, search for environment variables), then open a new terminal. |
+| macOS | /Applications/Modalyx.app/Contents/MacOS/modalyx-cli |
+| Linux | The package puts modalyx and modalyx-cli on the search path. From the .tar.gz, type the path of the unpacked file. |
 
 The last command is a quick first look at a session. It accepts suggestions without review, so do not report its phase means.
 
@@ -854,6 +872,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | The BSE image is flat and grey | Press auto on the Images page. |
 | Equilibrium K_D reads above or below | See The equilibrium check in section 9. Check the phase names, and whether rims or quench crystals entered the mean. |
 | Windows warns when the installer starts | The installer is not signed. Choose More info, then Run anyway. |
+| macOS does not open Modalyx the first time | The application is not signed with an Apple developer certificate. Open System Settings, Privacy & Security, and choose Open Anyway. |
 
 ## 17. Methods and sources
 

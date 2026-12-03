@@ -1,13 +1,19 @@
 """Assemble the Modalyx website in site/ for Vercel: the manual as a page, its screenshots,
 the web version (trunk) in site/app and the Windows installer in site/download.
 
-Run after `cargo build --release` and `cargo packager --release` (crates/mb-app):
+Run after `cargo build --release` and `cargo packager --release` (crates/mb-app), and after the
+macOS and Linux installers of the same version are fetched (.github/workflows/installers.yml):
     python tools/build_site.py
 then publish the folder:  vercel deploy site --prod
 
 Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 """
 import glob, html, os, re, shutil, subprocess
+
+
+def esc(text):
+    """Escaped text, with `code` kept as code."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(text))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
@@ -41,17 +47,17 @@ def manual_html(md):
                 block.append(lines[i])
                 i += 1
             if kind == "table":
-                rows = [[html.escape(c.strip()) for c in r.strip().strip("|").split("|")] for r in block if not re.match(r"\|[\s:|-]+\|?$", r)]
+                rows = [[esc(c.strip()) for c in r.strip().strip("|").split("|")] for r in block if not re.match(r"\|[\s:|-]+\|?$", r)]
                 head = "".join(f"<th>{c}</th>" for c in rows[0])
                 body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows[1:])
                 out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
             elif kind in ("ul", "ol"):
-                items = "".join("<li>" + html.escape(re.sub(r"^([-*]|\d+\.) ", "", b)) + "</li>" for b in block)
+                items = "".join("<li>" + esc(re.sub(r"^([-*]|\d+\.) ", "", b)) + "</li>" for b in block)
                 out.append(f"<{kind}>{items}</{kind}>")
             elif kind == "quote":
-                out.append("<blockquote>" + html.escape(" ".join(b[2:] for b in block)) + "</blockquote>")
+                out.append("<blockquote>" + esc(" ".join(b[2:] for b in block)) + "</blockquote>")
             else:
-                out.append("<p>" + html.escape(" ".join(block)) + "</p>")
+                out.append("<p>" + esc(" ".join(block)) + "</p>")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -99,6 +105,12 @@ def main():
     setup = max(glob.glob(os.path.join(ROOT, "target", "installer", "modalyx_*_x64-setup.exe")), key=os.path.getmtime)
     os.makedirs(os.path.join(SITE, "download"), exist_ok=True)
     shutil.copy(setup, os.path.join(SITE, "download", "modalyx-setup.exe"))
+    # macOS and Linux: built by .github/workflows/installers.yml, fetched with
+    # `gh run download <run id> -D target/installer` (one folder for each system).
+    for name in ["modalyx-macos.dmg", "modalyx-linux.deb", "modalyx-linux.tar.gz"]:
+        found = glob.glob(os.path.join(ROOT, "target", "installer", "**", name), recursive=True)
+        assert found, f"{name} is missing: run the installers workflow and fetch its results"
+        shutil.copy(max(found, key=os.path.getmtime), os.path.join(SITE, "download", name))
     print("site ready:", SITE, "| installer", os.path.basename(setup))
 
 

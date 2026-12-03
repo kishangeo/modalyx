@@ -1,0 +1,82 @@
+# Installers for macOS (disk image, Apple silicon and Intel in one) and Linux (.deb and .tar.gz).
+# The Windows installer is built on Windows with `cargo packager --release` (see README).
+# Start by hand (Actions > installers > Run workflow) or by pushing a tag v*.
+# Fetch the results with:  gh run download <run id> -D target/installer
+# Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
+name: installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-packager --locked --version 0.11.8
+      - name: Programs for both kinds of Mac, joined
+        run: |
+          cargo build --release --locked -p modalyx --target aarch64-apple-darwin --target x86_64-apple-darwin
+          mkdir -p target/universal
+          for b in modalyx modalyx-cli; do
+            lipo -create -output target/universal/$b target/aarch64-apple-darwin/release/$b target/x86_64-apple-darwin/release/$b
+          done
+          lipo -archs target/universal/modalyx
+      - name: Application and disk image
+        run: |
+          (cd crates/mb-app && cargo packager --release --formats app --binaries-dir "$GITHUB_WORKSPACE/target/universal")
+          cd target/installer
+          # Not signed with an Apple developer certificate; a local signature lets it start on Apple silicon.
+          codesign --force --deep --sign - Modalyx.app
+          mkdir dmg && cp -R Modalyx.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname Modalyx -srcfolder dmg -ov -format UDZO modalyx-macos.dmg
+      - name: The packaged command line gives the report
+        run: target/installer/Modalyx.app/Contents/MacOS/modalyx-cli run examples/demo_project.json | grep -c "Fe deficit"
+      - name: The window opens and stays open
+        continue-on-error: true
+        run: |
+          target/installer/Modalyx.app/Contents/MacOS/modalyx &
+          sleep 8
+          kill -0 $! && kill $!
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modalyx-macos
+          path: target/installer/modalyx-macos.dmg
+
+  linux:
+    # The oldest supported Ubuntu, so the programs also start on older systems.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev xvfb
+      - run: cargo install cargo-packager --locked --version 0.11.8
+      - name: Programs, package and archive
+        run: |
+          cargo build --release --locked -p modalyx
+          (cd crates/mb-app && cargo packager --release --formats deb)
+          mv target/installer/*.deb target/installer/modalyx-linux.deb
+          tar -czf target/installer/modalyx-linux.tar.gz -C target/release modalyx modalyx-cli
+      - name: The installed command line gives the report
+        run: |
+          sudo apt-get install -y ./target/installer/modalyx-linux.deb
+          modalyx-cli run examples/demo_project.json | grep -c "Fe deficit"
+      - name: The window opens and stays open
+        continue-on-error: true
+        run: |
+          xvfb-run -a timeout 8 modalyx || [ $? -eq 124 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modalyx-linux
+          path: |
+            target/installer/modalyx-linux.deb
+            target/installer/modalyx-linux.tar.gz

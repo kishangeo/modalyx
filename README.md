@@ -101,7 +101,9 @@ are used, cite Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10
 
 After `cargo build --release`, run `cargo packager --release` in `crates/mb-app`: the Windows setup program is written to `target/installer`.
 
+The macOS disk image (Apple silicon and Intel in one) and the Linux package and archive are built on GitHub by `.github/workflows/installers.yml`: start it under Actions, or push a tag `v*`, then fetch the results with `gh run download <run id> -D target/installer`. Neither is signed.
+
 ## Website
 
-`site/` holds the website: `index.html` and `style.css` are written by hand. After the installer is built, `python tools/build_site.py` adds the manual as a page, its screenshots, the web version (`site/app`) and the installer (`site/download`); these parts are not tracked by git. Publish with `vercel deploy site --prod`.
+`site/` holds the website: `index.html` and `style.css` are written by hand. After the installers are built and fetched, `python tools/build_site.py` adds the manual as a page, its screenshots, the web version (`site/app`) and the installers (`site/download`); these parts are not tracked by git. Publish with `vercel deploy site --prod`.
 

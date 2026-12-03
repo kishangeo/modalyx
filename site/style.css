@@ -18,6 +18,8 @@ header p.lead { font-size: 20px; color: #b4bfcf; max-width: 700px; margin: 0 0 2
 .btn { display: inline-block; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; font-size: 16px; }
 .btn.primary { background: var(--teal); color: #0b1a17; }
 .btn.ghost { border: 1px solid #45526a; color: #e8edf4; }
+.btn.link { padding: 12px 8px; }
+.note a { color: #c9d2df; }
 .btn:hover { filter: brightness(1.08); }
 .note { font-size: 14px; color: #8f9bb0; margin: 0 0 40px; }
 .shot { display: block; border-radius: 10px 10px 0 0; box-shadow: 0 -4px 40px rgba(0,0,0,.35); }
