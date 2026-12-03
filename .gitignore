@@ -19,3 +19,11 @@
 
 # Copyrighted papers: never commit
 Papers_Mass balance/
+
+# Website parts written by tools/build_site.py
+site/app/
+site/img/
+site/download/
+site/manual.html
+site/logo.svg
+.vercel/

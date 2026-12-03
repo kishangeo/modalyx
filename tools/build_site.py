@@ -1,0 +1,106 @@
+"""Assemble the Modalyx website in site/ for Vercel: the manual as a page, its screenshots,
+the web version (trunk) in site/app and the Windows installer in site/download.
+
+Run after `cargo build --release` and `cargo packager --release` (crates/mb-app):
+    python tools/build_site.py
+then publish the folder:  vercel deploy site --prod
+
+Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
+"""
+import glob, html, os, re, shutil, subprocess
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SITE = os.path.join(ROOT, "site")
+
+
+def slug(text):
+    return re.sub(r"\s+", "-", re.sub(r"[^\w\s-]", "", text.lower()).strip())
+
+
+def manual_html(md):
+    """The manual's own Markdown: headings, paragraphs, lists, quotes, tables and pictures."""
+    out, toc, lines, i = [], [], md.splitlines(), 0
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip():
+            i += 1
+        elif m := re.match(r"(#{1,3}) (.*)", line):
+            n, text = len(m[1]), m[2]
+            out.append(f'<h{n} id="{slug(text)}">{html.escape(text)}</h{n}>')
+            if n == 2:
+                toc.append(f'<a href="#{slug(text)}">{html.escape(text)}</a>')
+            i += 1
+        elif m := re.match(r"!\[(.*)\]\((.*)\)", line):
+            out.append(f'<figure><img src="{m[2]}" alt="{html.escape(m[1])}" loading="lazy"><figcaption>{html.escape(m[1])}</figcaption></figure>')
+            i += 1
+        else:
+            # A block of lines of one kind: table, list, numbered list, quote or paragraph.
+            kind = next(k for k, p in [("table", r"\|"), ("ul", r"[-*] "), ("ol", r"\d+\. "), ("quote", r"> "), ("p", "")] if re.match(p, line))
+            block = []
+            while i < len(lines) and lines[i].strip() and (kind == "p" and not re.match(r"#|!\[|\||[-*] |\d+\. |> ", lines[i]) or kind != "p" and re.match({"table": r"\|", "ul": r"[-*] ", "ol": r"\d+\. ", "quote": r"> "}[kind], lines[i])):
+                block.append(lines[i])
+                i += 1
+            if kind == "table":
+                rows = [[html.escape(c.strip()) for c in r.strip().strip("|").split("|")] for r in block if not re.match(r"\|[\s:|-]+\|?$", r)]
+                head = "".join(f"<th>{c}</th>" for c in rows[0])
+                body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows[1:])
+                out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+            elif kind in ("ul", "ol"):
+                items = "".join("<li>" + html.escape(re.sub(r"^([-*]|\d+\.) ", "", b)) + "</li>" for b in block)
+                out.append(f"<{kind}>{items}</{kind}>")
+            elif kind == "quote":
+                out.append("<blockquote>" + html.escape(" ".join(b[2:] for b in block)) + "</blockquote>")
+            else:
+                out.append("<p>" + html.escape(" ".join(block)) + "</p>")
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="author" content="Kishan Tiwari">
+  <title>Modalyx user manual</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="./"><img src="logo.svg" alt="">Modalyx</a>
+  <a href="./#download">Download</a>
+  <a href="app/">Open in browser</a>
+</div></nav>
+<div class="wrap manual">
+<aside>{''.join(toc)}</aside>
+<article>
+{chr(10).join(out)}
+</article>
+</div>
+</body>
+</html>
+"""
+
+
+def main():
+    md = open(os.path.join(ROOT, "docs", "manual.md"), encoding="utf-8").read()
+    page = manual_html(md)
+    # Every picture and every section of the manual reaches the page.
+    assert page.count("<figure>") == md.count("\n!["), "pictures lost"
+    assert page.count("<h2 ") == md.count("\n## "), "sections lost"
+    assert 'id="4-quick-tour-with-the-demo-session"' in page
+    open(os.path.join(SITE, "manual.html"), "w", encoding="utf-8").write(page)
+
+    shutil.copytree(os.path.join(ROOT, "docs", "img"), os.path.join(SITE, "img"), dirs_exist_ok=True)
+    shutil.copy(os.path.join(ROOT, "crates", "mb-app", "assets", "logo.svg"), SITE)
+
+    # The web version, with paths relative to site/app. TDM-GCC must not be on PATH for the wasm link.
+    env = dict(os.environ, PATH=";".join(p for p in os.environ["PATH"].split(";") if p and "TDM-GCC" not in p))
+    subprocess.run(["trunk", "build", "--release", "--public-url", "./", "--dist", os.path.join(SITE, "app")],
+                   cwd=os.path.join(ROOT, "crates", "mb-app"), env=env, check=True, shell=os.name == "nt")
+
+    setup = max(glob.glob(os.path.join(ROOT, "target", "installer", "modalyx_*_x64-setup.exe")), key=os.path.getmtime)
+    os.makedirs(os.path.join(SITE, "download"), exist_ok=True)
+    shutil.copy(setup, os.path.join(SITE, "download", "modalyx-setup.exe"))
+    print("site ready:", SITE, "| installer", os.path.basename(setup))
+
+
+if __name__ == "__main__":
+    main()

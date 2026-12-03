@@ -9,9 +9,13 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; }
     canvas { width: 100%; height: 100%; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 18px system-ui, sans-serif; color: #93a1b5; background: #131820; }
   </style>
 </head>
 <body>
   <canvas id="the_canvas_id"></canvas>
+  <!-- The program is about 13 MB; this shows until it has started. -->
+  <div id="loading">Loading Modalyx…</div>
+  <script>addEventListener("TrunkApplicationStarted", () => document.getElementById("loading").remove());</script>
 </body>
 </html>

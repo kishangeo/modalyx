@@ -101,3 +101,7 @@ are used, cite Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10
 
 After `cargo build --release`, run `cargo packager --release` in `crates/mb-app`: the Windows setup program is written to `target/installer`.
 
+## Website
+
+`site/` holds the website: `index.html` and `style.css` are written by hand. After the installer is built, `python tools/build_site.py` adds the manual as a page, its screenshots, the web version (`site/app`) and the installer (`site/download`); these parts are not tracked by git. Publish with `vercel deploy site --prod`.
+

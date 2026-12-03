@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="author" content="Kishan Tiwari">
+  <meta name="description" content="Modalyx turns EPMA spot analyses of an experimental charge into phase compositions, phase modes and a signed Fe deficit.">
+  <title>Modalyx: EPMA mass balance and Fe deficit</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in> -->
+<nav><div class="wrap">
+  <a class="brand" href="/"><img src="logo.svg" alt="">Modalyx</a>
+  <a href="#workflow">Workflow</a>
+  <a href="#features">Features</a>
+  <a href="#download">Download</a>
+  <a href="manual.html">Manual</a>
+  <a href="app/">Open in browser</a>
+</div></nav>
+
+<header><div class="wrap">
+  <h1>From microprobe spots to phase modes and the iron your charge lost</h1>
+  <p class="lead">Modalyx turns EPMA spot analyses of an experimental charge into phase compositions, phase proportions and a signed Fe deficit, for single, layered and sandwich experiments, on wet or dry bases.</p>
+  <div class="buttons">
+    <a class="btn primary" href="download/modalyx-setup.exe">Download for Windows</a>
+    <a class="btn ghost" href="app/">Open in the browser</a>
+    <a class="btn ghost" href="manual.html">Read the manual</a>
+  </div>
+  <p class="note">Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
+  <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
+</div></header>
+
+<section id="workflow"><div class="wrap">
+  <h2>Five steps, in the order of the sidebar</h2>
+  <p class="sub">Every choice you make is saved with the project, so a result can be traced back to the analyses that produced it.</p>
+  <div class="steps">
+    <div><h3>Analyses</h3><p>Import a JEOL session folder, a CSV table or an Excel workbook. Check totals, flag outliers, name the phases.</p></div>
+    <div><h3>Images</h3><p>See every analysis point on the calibrated BSE image, measure with the ruler, select points with a lasso.</p></div>
+    <div><h3>Phases</h3><p>Average the named analyses into one composition per phase, with suggestions from the RockMin ID mineral reference.</p></div>
+    <div><h3>Charge</h3><p>Enter the starting material: one bulk, two layers (A | B) or a sandwich (A | B | A, A | B | C), with or without volatiles.</p></div>
+    <div><h3>Mass balance</h3><p>Fit the phase yields with Fe left out, read the Fe deficit, restore the iron, run Monte Carlo and the CIPW norm.</p></div>
+  </div>
+</div></section>
+
+<section id="features"><div class="wrap">
+  <h2>What it does</h2>
+  <p class="sub">Modalyx suggests and calculates; it does not decide. Phase names, the analyses in each mean and the fit that is reported remain your choices.</p>
+
+  <div class="feature">
+    <div class="text"><h3>An independent Fe deficit</h3><p>Iron is left out of the least-squares fit, so the difference between the iron loaded and the iron found in the phases is an independent result. Five fits are shown side by side, and the lost iron can be restored to the phases with an Fe-Mg K<sub>D</sub> equilibrium check.</p></div>
+    <img src="img/08-comparison.png" alt="Five mass-balance fits compared" loading="lazy">
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Analyses you can trust</h3><p>Sort, filter and select analyses, flag outliers, see the chemistry on a chart, and keep secondary standards out of the phase means while their recovery and drift are reported.</p></div>
+    <img src="img/14-analyses-outliers.png" alt="Analyses table with two outliers selected" loading="lazy">
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Points on the BSE image</h3><p>Analysis points are drawn on every calibrated image, with scale bar, ruler, brightness and contrast, so a stray spot on a grain boundary is easy to find.</p></div>
+    <img src="img/04-images.png" alt="BSE image with analysis points" loading="lazy">
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Uncertainty that means something</h3><p>Monte Carlo propagates the scatter of the phase means, the heterogeneity of the phases, the uncertainty of the starting bulk and the weighing error of the layers through the balance, with charts of the draws.</p></div>
+    <img src="img/19-monte-carlo-charts.png" alt="Monte Carlo charts" loading="lazy">
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Many runs at once</h3><p>Compare several saved projects in one table and chart, and export everything to CSV and Excel. Charts are saved as SVG or as 300-dpi PNG.</p></div>
+    <img src="img/21-run-series.png" alt="Run series of several projects" loading="lazy">
+  </div>
+</div></section>
+
+<section id="download"><div class="wrap">
+  <h2>Get Modalyx</h2>
+  <p class="sub">The same calculation in all three.</p>
+  <div class="grid">
+    <div class="card">
+      <h3>Windows installer</h3>
+      <p>Windows 10 and 11, 64-bit. Adds Modalyx to the Start menu and opens .modalyx projects by double-click. The installer is not signed: when SmartScreen warns, choose More info, then Run anyway.</p>
+      <a class="btn primary" href="download/modalyx-setup.exe">Download installer</a>
+    </div>
+    <div class="card">
+      <h3>In the browser</h3>
+      <p>Opens CSV and Excel tables and project files, runs the full calculation and loads the demo session. Your own session folders and images need the Windows program.</p>
+      <a class="btn primary" href="app/">Open Modalyx</a>
+    </div>
+    <div class="card">
+      <h3>Command line</h3>
+      <p>Installed with the program. Prints the full report as CSV, so runs can be processed in batches.</p>
+      <pre>modalyx-cli run project.json --mc</pre>
+    </div>
+  </div>
+  <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>.</p>
+</div></section>
+
+<section id="cite"><div class="wrap">
+  <h2>Sources</h2>
+  <p class="sub">The equations follow the laboratory mass-balance workbook. The CIPW norm follows Kurt Hollocher's norm workbook (steps after Johannsen, 1931).</p>
+  <blockquote class="cite">Phase suggestions use the mineral reference of <a href="https://rockminid.github.io">RockMin ID</a>. When they are used, cite Tiwari and Ghosh (2026), SoftwareX 36, 103264, <a href="https://doi.org/10.1016/j.softx.2026.103264">doi:10.1016/j.softx.2026.103264</a></blockquote>
+</div></section>
+
+<footer><div class="wrap">
+  Modalyx by Kishan Tiwari, <a href="mailto:kishantiwari@iitkgp.ac.in">kishantiwari@iitkgp.ac.in</a>. MIT License. All screenshots show synthetic demo data.
+</div></footer>
+</body>
+</html>
