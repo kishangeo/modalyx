@@ -23,6 +23,12 @@ pub fn index(name: &str) -> Option<usize> {
     NAMES.iter().position(|n| n.eq_ignore_ascii_case(name))
 }
 
+/// True for an analyte that has no row of its own and is summed into "Other" (NiO, BaO, F ...).
+pub fn is_minor(name: &str) -> bool {
+    let k = name.trim().to_ascii_lowercase();
+    !matches!(k.as_str(), "feo" | "feot" | "feo*" | "feo(t)" | "fe2o3" | "fe2o3t" | "fe2o3(t)") && index(name.trim()).is_none()
+}
+
 /// Build a composition from reported (oxide, wt.%) pairs.
 /// Total iron is carried once as FeO equivalent: FeO and FeOT add directly,
 /// Fe2O3 adds as 0.89981 x Fe2O3. Do not pass both FeO and FeOT for one analysis.
@@ -41,6 +47,47 @@ pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, f64)>) -> Comp {
         }
     }
     c
+}
+
+/// Mean, sample SD and count of every minor analyte (`is_minor`) over a set of analyses,
+/// each given as its reported (analyte, wt.%) pairs. An analyte not measured in an analysis
+/// is left out of that analyte's count, not taken as zero.
+pub fn minor_stats(analyses: &[&[(String, f64)]]) -> Vec<(String, f64, Option<f64>, usize)> {
+    let mut out: Vec<(String, Vec<f64>)> = vec![];
+    for a in analyses {
+        for (k, v) in a.iter().filter(|(k, v)| is_minor(k) && v.is_finite()) {
+            match out.iter_mut().find(|o| o.0.eq_ignore_ascii_case(k.trim())) {
+                Some(o) => o.1.push(*v),
+                None => out.push((k.trim().to_string(), vec![*v])),
+            }
+        }
+    }
+    out.into_iter()
+        .map(|(k, v)| {
+            let n = v.len();
+            let m = v.iter().sum::<f64>() / n as f64;
+            let sd = (n > 1).then(|| (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt());
+            (k, m, sd, n)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minor_analytes_are_reported_apart() {
+        let a = vec![("SiO2".to_string(), 40.0), ("NiO".to_string(), 0.30), ("FeO".to_string(), 10.0)];
+        let b = vec![("SiO2".to_string(), 41.0), ("NiO".to_string(), 0.50), ("BaO".to_string(), 0.02)];
+        let s = minor_stats(&[&a, &b]);
+        assert_eq!(s.len(), 2);
+        assert_eq!((s[0].0.as_str(), s[0].3), ("NiO", 2));
+        assert!((s[0].1 - 0.40).abs() < 1e-12 && (s[0].2.unwrap() - 0.02f64.sqrt()).abs() < 1e-12);
+        assert_eq!((s[1].0.as_str(), s[1].2, s[1].3), ("BaO", None, 1));
+        // They still reach the balance, inside Other.
+        assert!((from_pairs(b.iter().map(|(k, v)| (k.as_str(), *v)))[OTHER] - 0.52).abs() < 1e-12);
+    }
 }
 
 pub fn total(c: &Comp) -> f64 {

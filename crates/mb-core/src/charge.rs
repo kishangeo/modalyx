@@ -46,6 +46,18 @@ pub struct Material {
     pub name: String,
     /// As-loaded composition, wt.% of the weighed (wet) material, H2O and CO2 included.
     pub comp: Comp,
+    /// Minor oxides that have balance rows of their own (name, wt.% as loaded). Part of Other.
+    #[serde(default)]
+    pub minor: Vec<(String, f64)>,
+    /// 1 SD of each component of `comp` (wt.%, absolute); zero = taken as exact.
+    #[serde(default)]
+    pub sd: Comp,
+}
+
+impl Material {
+    pub fn minor_of(&self, name: &str) -> f64 {
+        self.minor.iter().find(|m| m.0.eq_ignore_ascii_case(name)).map_or(0.0, |m| m.1)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -57,6 +69,9 @@ pub struct Charge {
     pub masses: [f64; 3],
     /// False: solve the load fractions from the chemistry.
     pub loads_known: bool,
+    /// 1 SD of each weighed layer mass, in the unit of `masses`; zero = taken as exact.
+    #[serde(default)]
+    pub weigh_sd: f64,
 }
 
 impl Default for Charge {
@@ -65,15 +80,37 @@ impl Default for Charge {
             geometry: Geometry::Single,
             materials: ["A", "B", "C"]
                 .iter()
-                .map(|n| Material { name: format!("Starting material {n}"), comp: [0.0; N] })
+                .map(|n| Material { name: format!("Starting material {n}"), comp: [0.0; N], minor: vec![], sd: [0.0; N] })
                 .collect(),
             masses: [1.0; 3],
             loads_known: true,
+            weigh_sd: 0.0,
         }
     }
 }
 
 impl Charge {
+    /// True when an uncertainty of a used starting composition or of the weighing is entered.
+    pub fn uncertain(&self) -> bool {
+        let nk = self.geometry.n_materials();
+        (nk > 1 && self.weigh_sd > 0.0) || self.materials.iter().take(nk).any(|m| m.sd.iter().any(|v| *v > 0.0))
+    }
+
+    /// One Monte Carlo draw of the whole-charge bulk: every starting composition and
+    /// every weighed mass gets an independent normal error.
+    pub fn draw(&self, rng: &mut crate::mc::Rng) -> Option<Comp> {
+        let mut c = self.clone();
+        for m in &mut c.materials {
+            m.comp = crate::mc::jitter(rng, &m.comp, &m.sd);
+        }
+        if self.weigh_sd > 0.0 {
+            for l in 0..self.geometry.layers().len() {
+                c.masses[l] = (c.masses[l] + self.weigh_sd * rng.normal()).max(0.0);
+            }
+        }
+        c.bulk().ok().map(|b| b.0)
+    }
+
     /// Whole-charge bulk from weighed loads: component masses are summed before any
     /// normalisation, B_i = sum(m_l B_i,mat(l)) / sum(m_l). Also returns the wet mass
     /// fraction of each material.
@@ -121,6 +158,8 @@ pub fn joint(
     if nk < 2 {
         return Err("A single starting material has no load fraction to solve".into());
     }
+    // Load fractions come from the 14 components; minor-oxide rows join the fits afterwards.
+    let spec = &Spec { extra: vec![], ..spec.clone() };
     let mode = if spec.selected_dry { Mode::Dry } else { Mode::Wet };
     let mats: Vec<Comp> = (0..nk)
         .map(|k| {

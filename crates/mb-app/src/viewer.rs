@@ -3,7 +3,7 @@
 //!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 
-use crate::{assign, App, Doc};
+use crate::{assign, charts, svg, App, Doc, Ruler};
 use eframe::egui;
 use mb_core::bse::{Image, Status};
 use mb_core::qc;
@@ -12,16 +12,84 @@ const LINKED: egui::Color32 = egui::Color32::from_rgb(90, 230, 110);
 const IN_FIELD: egui::Color32 = egui::Color32::from_rgb(255, 215, 60);
 const OTHER: egui::Color32 = egui::Color32::from_rgb(150, 160, 175);
 
-fn load(ctx: &egui::Context, path: &str) -> Result<egui::TextureHandle, String> {
-    let (size, rgba) = match image::open(path) {
+/// Path of the built-in demo image.
+pub const DEMO: &str = "demo:image001.png";
+
+/// The picture as RGBA pixels.
+fn load(path: &str) -> Result<([usize; 2], Vec<u8>), String> {
+    let opened = if path == DEMO { image::load_from_memory(include_bytes!("../../../examples/demo_session/image001.png")) } else { image::open(path) };
+    match opened {
         Ok(im) => {
             let im = im.to_rgba8();
-            ([im.width() as usize, im.height() as usize], im.into_raw())
+            Ok(([im.width() as usize, im.height() as usize], im.into_raw()))
         }
         // JEOL saves its photos as 8-bit palette TIFF, which the `image` crate does not read.
-        Err(e) => std::fs::read(path).ok().and_then(|b| palette_tiff(&b)).ok_or(format!("Cannot show {path}: {e}"))?,
+        Err(e) => std::fs::read(path).ok().and_then(|b| palette_tiff(&b)).ok_or(format!("Cannot show {path}: {e}")),
+    }
+}
+
+/// Display levels: out = (in - 128) x contrast + 128 + brightness. The file is not changed.
+fn levels(rgba: &[u8], bright: f32, contrast: f32) -> Vec<u8> {
+    let lut: Vec<u8> = (0..256).map(|v| ((v as f32 - 128.0) * contrast + 128.0 + bright).clamp(0.0, 255.0) as u8).collect();
+    rgba.chunks_exact(4).flat_map(|p| [lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize], p[3]]).collect()
+}
+
+/// Brightness and contrast that stretch the 1st to 99th percentile of the grey values over the full range.
+fn auto_levels(rgba: &[u8]) -> (f32, f32) {
+    let mut hist = [0usize; 256];
+    for p in rgba.chunks_exact(4) {
+        hist[p[0] as usize] += 1;
+    }
+    let n = rgba.len() / 4;
+    let at = |frac: f64| {
+        let mut seen = 0;
+        hist.iter().position(|h| { seen += h; seen as f64 >= frac * n as f64 }).unwrap_or(255) as f32
     };
-    Ok(ctx.load_texture(path, egui::ColorImage::from_rgba_unmultiplied(size, &rgba), egui::TextureOptions::LINEAR))
+    let (lo, hi) = (at(0.01), at(0.99));
+    let contrast = (255.0 / (hi - lo).max(1.0)).clamp(0.2, 8.0);
+    (-128.0 - (lo - 128.0) * contrast, contrast)
+}
+
+fn texture(ctx: &egui::Context, path: &str, size: [usize; 2], rgba: &[u8], bright: f32, contrast: f32) -> egui::TextureHandle {
+    ctx.load_texture(path, egui::ColorImage::from_rgba_unmultiplied(size, &levels(rgba, bright, contrast)), egui::TextureOptions::LINEAR)
+}
+
+/// Shape as well as colour tells the evidence apart: circle = linked, triangle = in field only, square = other date.
+fn marker(painter: &egui::Painter, pos: egui::Pos2, r: f32, stroke: egui::Stroke, st: Status) {
+    let at = |dx: f32, dy: f32| pos + r * egui::vec2(dx, dy);
+    match st {
+        Status::InField => {
+            painter.add(egui::Shape::closed_line(vec![at(0.0, -1.25), at(1.1, 0.85), at(-1.1, 0.85)], stroke));
+        }
+        Status::OtherDate => {
+            painter.add(egui::Shape::closed_line(vec![at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)], stroke));
+        }
+        _ => {
+            painter.circle_stroke(pos, r, stroke);
+        }
+    }
+}
+
+/// A 1-2-5 length near `target` micrometres, and its label.
+fn scale_length(target: f64) -> (f64, String) {
+    let pow = 10f64.powf(target.max(1e-9).log10().floor());
+    let len = [5.0, 2.0, 1.0].into_iter().map(|m| m * pow).find(|l| *l <= target).unwrap_or(pow);
+    (len, if len >= 1000.0 { format!("{} mm", len / 1000.0) } else { format!("{len} \u{b5}m") })
+}
+
+/// True when `p` lies inside the closed outline `poly` (even-odd rule).
+fn inside(poly: &[egui::Vec2], p: egui::Vec2) -> bool {
+    let mut c = false;
+    for (a, b) in poly.iter().zip(poly.iter().cycle().skip(1)) {
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            c = !c;
+        }
+    }
+    c
+}
+
+fn length_label(um: f64) -> String {
+    if um >= 1000.0 { format!("{:.3} mm", um / 1000.0) } else { format!("{um:.1} \u{b5}m") }
 }
 
 /// Uncompressed 8-bit palette or greyscale TIFF (first image only) to RGBA.
@@ -69,6 +137,105 @@ fn palette_tiff(b: &[u8]) -> Option<([usize; 2], Vec<u8>)> {
     Some(([w, h], rgba))
 }
 
+/// The analyses drawn on `im`: index, place as fractions of the calibrated frame, evidence and the user's verdict.
+/// Rejected points are left out (unless selected), and with `linked_only` so are unlinked ones the user has not confirmed.
+fn visible(doc: &Doc, im: &Image, linked_only: bool, sel: Option<usize>) -> Vec<(usize, [f64; 2], Status, Option<bool>)> {
+    doc.spots
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            let st = im.status(&r.spot);
+            let id = r.spot.id();
+            let verdict = doc.decisions.iter().find(|d| d.spot == id && d.image == im.name).map(|d| d.confirmed);
+            let show = match st {
+                _ if verdict == Some(false) && sel != Some(i) => false,
+                Status::LinkedInField => true,
+                Status::InField | Status::OtherDate => !linked_only || verdict == Some(true),
+                _ => false,
+            };
+            Some((i, r.spot.stage.filter(|_| show).map(|p| im.locate(p))?, st, verdict))
+        })
+        .collect()
+}
+
+fn colour(st: Status) -> egui::Color32 {
+    match st {
+        Status::LinkedInField => LINKED,
+        Status::InField => IN_FIELD,
+        _ => OTHER,
+    }
+}
+
+/// Micrometres per picture pixel: the calibrated pixel size times frame width over picture width.
+fn um_per_pixel(im: &Image, picture_width: f64) -> f64 {
+    im.pixel_um * im.full[0] / picture_width
+}
+
+/// The picture with everything the viewer draws on it, as a drawing: the photo (with the display levels),
+/// analysis points and numbers, scale bar, measured distances and a legend strip under the photo.
+/// Vector marks stay sharp at any size; the photo keeps its own pixels.
+fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only: bool) -> Result<String, String> {
+    use std::fmt::Write as _;
+    let (w, h) = (size[0] as f64, size[1] as f64);
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, rgba).ok_or("picture size")?.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    // All sizes follow the picture: u is one thousandth of its width.
+    let u = (w / 1000.0).max(0.5);
+    let strip = 58.0 * u;
+    let frame_h = (w * im.full[1] / im.full[0]).min(h);
+    let font = "font-family=\"Arial, Helvetica, sans-serif\"";
+    let mut s = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{w}\" height=\"{0}\" viewBox=\"0 0 {w} {0}\"><rect width=\"{w}\" height=\"{0}\" fill=\"#ffffff\"/><image width=\"{w}\" height=\"{h}\" xlink:href=\"data:image/png;base64,{1}\"/>",
+        h + strip,
+        svg::b64(&png.into_inner())
+    );
+    let hexc = |c: egui::Color32| svg::hex([c.r(), c.g(), c.b()]);
+    let mark = |s: &mut String, x: f64, y: f64, r: f64, st: Status| {
+        let style = format!("fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"", hexc(colour(st)), 1.8 * u);
+        let _ = match st {
+            Status::InField => write!(s, "<polygon points=\"{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" {style}/>", x, y - 1.25 * r, x + 1.1 * r, y + 0.85 * r, x - 1.1 * r, y + 0.85 * r),
+            Status::OtherDate => write!(s, "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" {style}/>", x - r, y - r, 2.0 * r, 2.0 * r),
+            _ => write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" {style}/>"),
+        };
+    };
+    let shown = visible(doc, im, linked_only, None);
+    for (i, [fu, fv], st, verdict) in &shown {
+        let (x, y) = (fu * w, fv * frame_h);
+        if *verdict == Some(true) {
+            let _ = write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"{:.2}\"/>", 11.0 * u, 1.5 * u);
+        }
+        mark(&mut s, x, y, 6.0 * u, *st);
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"{}\" stroke=\"#000000\" stroke-width=\"{:.2}\" paint-order=\"stroke\">{}</text>", x + 8.0 * u, y - 6.0 * u, 15.0 * u, hexc(colour(*st)), 2.5 * u, doc.spots[*i].spot.no);
+    }
+    let um = um_per_pixel(im, w);
+    if um.is_finite() && um > 0.0 {
+        let (len, label) = scale_length(0.16 * w * um);
+        let (bar, x, y) = (len / um, 22.0 * u, frame_h - 20.0 * u);
+        let _ = write!(s, "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"{:.1}\" fill=\"#000000\" fill-opacity=\"0.67\"/>", x - 10.0 * u, y - 30.0 * u, bar + 20.0 * u, 40.0 * u, 4.0 * u);
+        let _ = write!(s, "<line x1=\"{x:.1}\" x2=\"{:.1}\" y1=\"{y:.1}\" y2=\"{y:.1}\" stroke=\"#ffffff\" stroke-width=\"{:.1}\"/>", x + bar, 4.0 * u);
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#ffffff\" text-anchor=\"middle\">{}</text>", x + bar / 2.0, y - 8.0 * u, 16.0 * u, svg::esc(&label));
+        for (k, r) in doc.rulers.iter().filter(|r| r.image == im.name).enumerate() {
+            let len = ((r.b[0] - r.a[0]).hypot(r.b[1] - r.a[1])) as f64 * um;
+            for (col, wd) in [("#000000", 5.0), ("#ffffff", 2.4)] {
+                let _ = write!(s, "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\"/>", r.a[0], r.a[1], r.b[0], r.b[1], wd * u);
+            }
+            let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"{:.2}\" paint-order=\"stroke\" text-anchor=\"middle\">{}: {}</text>", (r.a[0] + r.b[0]) as f64 / 2.0, (r.a[1] + r.b[1]) as f64 / 2.0 - 9.0 * u, 16.0 * u, 3.0 * u, k + 1, svg::esc(&length_label(len)));
+        }
+    }
+    // Legend: only the kinds of point that are on the picture.
+    let mut x = 20.0 * u;
+    let y = h + strip / 2.0;
+    for (st, text) in [(Status::LinkedInField, "linked by the position file"), (Status::InField, "inside the field only"), (Status::OtherDate, "in the field, other date")] {
+        if shown.iter().any(|p| p.2 == st) {
+            mark(&mut s, x, y, 6.0 * u, st);
+            let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{text}</text>", x + 12.0 * u, y + 5.0 * u, 15.0 * u);
+            x += (24.0 + 7.6 * text.len() as f64) * u;
+        }
+    }
+    let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\" text-anchor=\"end\">{}  x{}</text>", w - 16.0 * u, y + 5.0 * u, 15.0 * u, svg::esc(crate::file_name(&im.name)), im.mag);
+    Ok(s + "</svg>")
+}
+
 fn count(im: &Image, doc: &Doc, st: Status) -> usize {
     doc.spots.iter().filter(|r| im.status(&r.spot) == st).count()
 }
@@ -78,7 +245,7 @@ impl App {
         if self.doc.images.is_empty() {
             ui.label("No images yet. \"Import JEOL session folder\" on the Analyses tab also collects every BSE image that has a JEOL sidecar (.txt) with a stage position, its .ipr calibration and its *_PosInfo.xml point list.");
             #[cfg(target_arch = "wasm32")]
-            ui.label("The browser version cannot read session folders: use the Windows application for the image viewer.");
+            ui.label("The browser version cannot read session folders: use the Windows application for your own images, or \"Load demo session\" to try the viewer here.");
             return;
         }
         self.img = self.img.min(self.doc.images.len() - 1);
@@ -94,6 +261,9 @@ impl App {
                 }
             });
             ui.add(egui::Slider::new(&mut self.zoom, 0.2..=4.0).text("zoom"));
+            if ui.button("fit").on_hover_text("Show the whole image.").clicked() {
+                self.fit = true;
+            }
             let im = &mut self.doc.images[self.img];
             ui.checkbox(&mut im.flip_x, "mirror X").on_hover_text("Default (JEOL JXA-8530F): image x runs against stage X.");
             ui.checkbox(&mut im.flip_y, "mirror Y").on_hover_text("Default: image y runs with stage Y.");
@@ -101,6 +271,81 @@ impl App {
                 ui.checkbox(&mut im.reverse_rotation, "reverse rotation").on_hover_text("Apply the recorded scan rotation in the opposite sense.");
             }
             ui.checkbox(&mut self.linked_only, "linked points only");
+            ui.label("  tool");
+            ui.selectable_value(&mut self.tool, 0, "pick").on_hover_text("Click a point to see its analysis.");
+            ui.selectable_value(&mut self.tool, 1, "ruler").on_hover_text("Drag on the image to measure a distance.");
+            ui.selectable_value(&mut self.tool, 2, "lasso").on_hover_text("Drag around points to select their analyses; Ctrl or Shift adds to the selection.");
+            let name = self.doc.images[self.img].name.clone();
+            if self.doc.rulers.iter().any(|r| r.image == name) && ui.small_button("clear rulers").on_hover_text("Removes the measured distances of this image. Up to three are kept per image; a fourth replaces the oldest.").clicked() {
+                self.doc.rulers.retain(|r| r.image != name);
+            }
+            // Step through the analyses that stand apart from the others of their phase, on whichever image shows them.
+            let flags = crate::spots::outlier_flags(&self.doc.spots);
+            let odd: Vec<usize> = (0..flags.len()).filter(|&i| flags[i].is_some()).collect();
+            if !odd.is_empty() {
+                ui.label(format!("  outliers ({})", odd.len()));
+                let mut step = None;
+                if ui.small_button("\u{25c0} previous").clicked() {
+                    step = Some(false);
+                }
+                if ui.small_button("next \u{25b6}").clicked() {
+                    step = Some(true);
+                }
+                if let Some(forward) = step {
+                    let n = odd.len();
+                    let k = match self.sel.and_then(|s| odd.iter().position(|&i| i == s)) {
+                        Some(k) => (k + if forward { 1 } else { n - 1 }) % n,
+                        None if forward => 0,
+                        None => n - 1,
+                    };
+                    let i = odd[k];
+                    (self.sel, self.anchor, self.picked) = (Some(i), Some(i), [i].into());
+                    let spot = &self.doc.spots[i].spot;
+                    let (oxide, z) = flags[i].unwrap_or_default();
+                    let place = match mb_core::bse::best(&self.doc.images, spot) {
+                        Some(im) => {
+                            self.img = im;
+                            ""
+                        }
+                        None => " It is on none of the images.",
+                    };
+                    self.status = format!("Outlier {} of {n}: {} ({} {z:+.1} modified z).{place}", k + 1, spot.id(), mb_core::comp::NAMES[oxide]);
+                }
+            }
+            for (label, vector) in [("Save annotated image (SVG)", true), ("Save annotated image (PNG)", false)] {
+                if ui.button(label).on_hover_text("The whole image as shown here, whatever the zoom: points and numbers, scale bar, measured distances and a legend. SVG keeps the marks as vectors over the photo; PNG has the photo's own resolution.").clicked() {
+                    let im = &self.doc.images[self.img];
+                    let stem = crate::file_name(&im.name).rsplit_once('.').map_or(crate::file_name(&im.name), |x| x.0).to_string();
+                    match self.pix.as_ref().ok_or("The picture is not loaded.".to_string()).and_then(|(size, rgba)| annotated(&self.doc, im, *size, levels(rgba, self.bright, self.contrast), self.linked_only)) {
+                        Ok(drawing) if vector => self.export = Some(charts::Export::Data(format!("{stem}_annotated.svg"), drawing)),
+                        Ok(drawing) => self.export = Some(charts::Export::Png(format!("{stem}_annotated.png"), drawing, 1.0)),
+                        Err(e) => self.status = e,
+                    }
+                }
+            }
+        });
+        // A row of their own: sliders do not wrap, and an overfull row would widen the whole page.
+        ui.horizontal(|ui| {
+            let before = (self.bright, self.contrast);
+            ui.label("brightness");
+            ui.add(egui::Slider::new(&mut self.bright, -255.0..=255.0).fixed_decimals(0));
+            ui.label("contrast");
+            ui.add(egui::Slider::new(&mut self.contrast, 0.2..=8.0).logarithmic(true).fixed_decimals(2));
+            if ui.button("auto").on_hover_text("Stretch the grey levels of this image over the full range. Display only: the file is not changed.").clicked() {
+                if let Some((_, rgba)) = &self.pix {
+                    (self.bright, self.contrast) = auto_levels(rgba);
+                }
+            }
+            if ui.button("reset").clicked() {
+                (self.bright, self.contrast) = (0.0, 1.0);
+            }
+            if before != (self.bright, self.contrast) {
+                if let (Some((path, Ok(_))), Some((size, rgba))) = (&self.tex, &self.pix) {
+                    let t = texture(ui.ctx(), path, *size, rgba, self.bright, self.contrast);
+                    self.tex = Some((path.clone(), Ok(t)));
+                }
+            }
+            ui.weak("display only; the file is not changed");
         });
         let im = self.doc.images[self.img].clone();
         ui.label(format!(
@@ -108,9 +353,9 @@ impl App {
             im.signal, im.time, im.pixel_um, im.rotation + 0.0, im.stage[0], im.stage[1], im.links.len()
         ));
         ui.horizontal_wrapped(|ui| {
-            ui.colored_label(LINKED, "green: named by this image's position file and inside the field");
-            ui.colored_label(IN_FIELD, "yellow: inside the calibrated field only (no acquisition link)");
-            ui.colored_label(OTHER, "grey: in the field by coordinates but analysed on another date");
+            ui.colored_label(LINKED, "green circle: named by this image's position file and inside the field");
+            ui.colored_label(IN_FIELD, "yellow triangle: inside the calibrated field only (no acquisition link)");
+            ui.colored_label(OTHER, "grey square: in the field by coordinates but analysed on another date");
             ui.label("white ring: confirmed by you");
         });
         let warn = ui.visuals().warn_fg_color;
@@ -122,13 +367,20 @@ impl App {
             ui.colored_label(warn, "Rotated scan: the rotation sense has not been checked against a reference image. Compare landmarks before trusting these positions.");
         }
         if self.tex.as_ref().map(|t| t.0.as_str()) != Some(im.path.as_str()) {
-            self.tex = Some((im.path.clone(), load(ui.ctx(), &im.path)));
+            let loaded = load(&im.path);
+            self.tex = Some((im.path.clone(), loaded.as_ref().map(|(size, rgba)| texture(ui.ctx(), &im.path, *size, rgba, self.bright, self.contrast)).map_err(|e| e.clone())));
+            self.pix = loaded.ok();
+            self.fit = true;
+            self.lasso.clear();
+        }
+        if self.tool == 2 || self.picked.len() > 1 {
+            self.bulk_bar(ui, "Lasso: drag around points to select their analyses, then name, include or exclude them together.");
         }
         ui.separator();
 
         let sel = self.sel.filter(|&i| i < self.doc.spots.len());
         let mut goto = None;
-        egui::SidePanel::right("spot").resizable(true).default_width(300.0).show_inside(ui, |ui| {
+        egui::SidePanel::right("spot").resizable(true).default_width(300.0).show_inside(ui, |ui| { egui::ScrollArea::vertical().show(ui, |ui| {
             let Some(i) = sel else {
                 ui.label("Click a point to see the analysis and the evidence for its place on this image.");
                 return;
@@ -206,7 +458,7 @@ impl App {
                 }
                 ui.weak(st.label());
             }
-        });
+        }); });
         if let Some(k) = goto {
             self.img = k;
         }
@@ -219,43 +471,196 @@ impl App {
                 return;
             }
         };
-        egui::ScrollArea::both().show(ui, |ui| {
-            let (rect, resp) = ui.allocate_exact_size(tex.size_vec2() * self.zoom, egui::Sense::click());
+        if self.fit {
+            let (room, size) = (ui.available_size(), tex.size_vec2());
+            self.zoom = (room.x / size.x).min(room.y / size.y).clamp(0.2, 4.0);
+            self.fit = false;
+        }
+        let (tool, zoom) = (self.tool, self.zoom);
+        let tex_w = tex.size_vec2().x as f64;
+        // With a tool in hand a drag draws; it must not pan the image.
+        egui::ScrollArea::both().drag_to_scroll(tool == 0).show(ui, |ui| {
+            let (rect, resp) = ui.allocate_exact_size(tex.size_vec2() * zoom, if tool == 0 { egui::Sense::click() } else { egui::Sense::click_and_drag() });
+            // Points drawn on this image, for the lasso.
+            let mut drawn: Vec<(usize, egui::Pos2)> = vec![];
             let painter = ui.painter_at(rect);
             painter.image(tex.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
             // A photo with its label bar attached is taller than the calibrated frame: the frame is the top part.
             let frame_h = (rect.width() * (im.full[1] / im.full[0]) as f32).min(rect.height());
             let mut hit = None;
-            for (i, r) in self.doc.spots.iter().enumerate() {
-                let st = im.status(&r.spot);
-                let id = r.spot.id();
-                let verdict = self.doc.decisions.iter().find(|d| d.spot == id && d.image == im.name).map(|d| d.confirmed);
-                let col = match st {
-                    _ if verdict == Some(false) && sel != Some(i) => continue,
-                    Status::LinkedInField => LINKED,
-                    Status::InField if !self.linked_only || verdict == Some(true) => IN_FIELD,
-                    Status::OtherDate if !self.linked_only || verdict == Some(true) => OTHER,
-                    _ => continue,
-                };
-                let Some([u, v]) = r.spot.stage.map(|p| im.locate(p)) else { continue };
+            for (i, [u, v], st, verdict) in visible(&self.doc, &im, self.linked_only, sel) {
+                let (r, col) = (&self.doc.spots[i], colour(st));
                 let pos = rect.min + egui::vec2(u as f32 * rect.width(), v as f32 * frame_h);
-                let chosen = sel == Some(i);
+                let chosen = sel == Some(i) || self.picked.contains(&i);
+                drawn.push((i, pos));
                 if verdict == Some(true) {
                     painter.circle_stroke(pos, 10.0, egui::Stroke::new(1.5_f32, egui::Color32::WHITE));
                 }
-                painter.circle_stroke(pos, if chosen { 8.0 } else { 5.0 }, egui::Stroke::new(if chosen { 2.5_f32 } else { 1.5 }, col));
+                marker(&painter, pos, if chosen { 8.0 } else { 5.0 }, egui::Stroke::new(if chosen { 2.5_f32 } else { 1.5 }, col), st);
                 painter.text(pos + egui::vec2(7.0, -5.0), egui::Align2::LEFT_BOTTOM, r.spot.no.to_string(), egui::FontId::proportional(13.0), col);
                 if resp.hover_pos().is_some_and(|h| h.distance(pos) < 9.0) {
                     hit = Some((i, st));
                 }
             }
+            // Scale bar, kept in view at the lower left of the calibrated frame.
+            let um_per_px = um_per_pixel(&im, rect.width() as f64);
+            if um_per_px.is_finite() && um_per_px > 0.0 {
+                let (len, label) = scale_length(140.0 * um_per_px);
+                let w = (len / um_per_px) as f32;
+                let vis = rect.intersect(ui.clip_rect());
+                let a = egui::pos2(vis.left() + 18.0, vis.bottom().min(rect.top() + frame_h) - 16.0);
+                painter.rect_filled(egui::Rect::from_min_max(a + egui::vec2(-8.0, -24.0), a + egui::vec2(w + 8.0, 8.0)), egui::CornerRadius::same(4), egui::Color32::from_black_alpha(170));
+                painter.line_segment([a, a + egui::vec2(w, 0.0)], egui::Stroke::new(3.0_f32, egui::Color32::WHITE));
+                painter.text(a + egui::vec2(w / 2.0, -4.0), egui::Align2::CENTER_BOTTOM, label, egui::FontId::proportional(13.0), egui::Color32::WHITE);
+            }
+            let to_img = |p: egui::Pos2| (p - rect.min) / zoom;
+            let to_screen = |v: egui::Vec2| rect.min + v * zoom;
+            let moving = tool != 0 && (resp.drag_started() || resp.dragged() || resp.drag_stopped());
+            if let Some(p) = resp.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.latest_pos())).filter(|_| moving) {
+                let p = to_img(p);
+                if resp.drag_started() {
+                    // The drag is recognised a few pixels after the press: start where the button went down.
+                    let start = ui.input(|i| i.pointer.press_origin()).map_or(p, to_img);
+                    if tool == 1 {
+                        // Three distances per image: a fourth replaces the oldest.
+                        let mine: Vec<usize> = (0..self.doc.rulers.len()).filter(|&k| self.doc.rulers[k].image == im.name).collect();
+                        if mine.len() >= 3 {
+                            self.doc.rulers.remove(mine[0]);
+                        }
+                        self.doc.rulers.push(Ruler { image: im.name.clone(), a: start.into(), b: p.into() });
+                    } else {
+                        self.lasso = vec![start];
+                    }
+                }
+                if tool == 1 {
+                    if let Some(r) = self.doc.rulers.iter_mut().rev().find(|r| r.image == im.name) {
+                        r.b = p.into();
+                    }
+                } else if self.lasso.last() != Some(&p) {
+                    self.lasso.push(p);
+                }
+            }
+            if resp.drag_stopped() && tool == 2 {
+                let outline = std::mem::take(&mut self.lasso);
+                if outline.len() > 2 {
+                    let found: Vec<usize> = drawn.iter().filter(|(_, pos)| inside(&outline, to_img(*pos))).map(|d| d.0).collect();
+                    if !ui.input(|i| i.modifiers.command || i.modifiers.shift) {
+                        self.picked.clear();
+                    }
+                    self.picked.extend(found.iter().copied());
+                    self.anchor = found.first().copied().or(self.anchor);
+                    self.sel = found.first().copied().or(self.sel);
+                    self.status = format!("{} analyses inside the lasso; {} selected.", found.len(), self.picked.len());
+                }
+            }
+            if self.lasso.len() > 1 {
+                painter.add(egui::Shape::closed_line(self.lasso.iter().map(|v| to_screen(*v)).collect(), egui::Stroke::new(1.5_f32, egui::Color32::WHITE)));
+            }
+            for (k, r) in self.doc.rulers.iter().filter(|r| r.image == im.name).enumerate() {
+                let (a, b) = (egui::Vec2::from(r.a), egui::Vec2::from(r.b));
+                let um = (b - a).length() as f64 * um_per_pixel(&im, tex_w);
+                let (a, b) = (to_screen(a), to_screen(b));
+                painter.line_segment([a, b], egui::Stroke::new(4.0_f32, egui::Color32::from_black_alpha(170)));
+                painter.line_segment([a, b], egui::Stroke::new(2.0_f32, egui::Color32::WHITE));
+                for end in [a, b] {
+                    painter.circle_filled(end, 3.5, egui::Color32::WHITE);
+                }
+                let mid = a + (b - a) / 2.0 + egui::vec2(0.0, -8.0);
+                let label = painter.layout_no_wrap(format!("{}: {}", k + 1, length_label(um)), egui::FontId::proportional(14.0), egui::Color32::WHITE);
+                let bg = egui::Rect::from_center_size(mid - egui::vec2(0.0, label.size().y / 2.0), label.size() + egui::vec2(10.0, 4.0));
+                painter.rect_filled(bg, egui::CornerRadius::same(4), egui::Color32::from_black_alpha(190));
+                painter.galley(bg.min + egui::vec2(5.0, 2.0), label, egui::Color32::WHITE);
+            }
             if let Some((i, st)) = hit {
                 let r = &self.doc.spots[i];
                 if resp.clicked() {
-                    self.sel = Some(i);
+                    // The same analysis becomes the selected row of the Analyses table.
+                    (self.sel, self.anchor, self.picked) = (Some(i), Some(i), [i].into());
                 }
                 resp.on_hover_text(format!("{}\n{}\ntotal {:.2} wt.%\n{}", r.spot.id(), r.phase, r.spot.total, st.label()));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The viewer driven without a window: one call is one frame with these pointer events.
+    fn frame(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let _ = ctx.run(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.ui_images(ui));
+        });
+    }
+
+    fn drag(ctx: &egui::Context, app: &mut App, path: &[(f32, f32)]) {
+        let button = |p: (f32, f32), pressed| egui::Event::PointerButton { pos: p.into(), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(ctx, app, vec![egui::Event::PointerMoved(path[0].into())]);
+        frame(ctx, app, vec![button(path[0], true)]);
+        for p in &path[1..] {
+            frame(ctx, app, vec![egui::Event::PointerMoved((*p).into())]);
+        }
+        frame(ctx, app, vec![button(path[path.len() - 1], false)]);
+    }
+
+    #[test]
+    fn lasso_selects_and_ruler_measures() {
+        let mut app = App::default();
+        app.demo();
+        let ctx = egui::Context::default();
+        crate::theme::fonts(&ctx);
+        app.tool = 2;
+        frame(&ctx, &mut app, vec![]);
+        frame(&ctx, &mut app, vec![]);
+        // Around the lower part of the page: some of the 25 points, not all.
+        drag(&ctx, &mut app, &[(30.0, 500.0), (30.0, 790.0), (900.0, 790.0), (900.0, 500.0)]);
+        let n = app.picked.len();
+        assert!(n > 0 && n < 25, "{n} picked; {}", app.status);
+        assert!(app.lasso.is_empty() && app.status.contains("inside the lasso"));
+        // A horizontal ruler: its length is the dragged distance in image pixels times the pixel size.
+        app.tool = 1;
+        frame(&ctx, &mut app, vec![]);
+        drag(&ctx, &mut app, &[(100.0, 500.0), (200.0, 500.0), (300.0, 500.0)]);
+        let r = app.doc.rulers.last().expect("ruler").clone();
+        assert!(((r.b[0] - r.a[0]) - 200.0 / app.zoom).abs() < 0.5 && (r.b[1] - r.a[1]).abs() < 1e-3);
+        // Three are kept per image: the fourth replaces the first.
+        for y in [520.0, 540.0, 560.0] {
+            drag(&ctx, &mut app, &[(100.0, y), (150.0, y), (200.0, y)]);
+        }
+        assert_eq!(app.doc.rulers.len(), 3);
+        assert!(!app.doc.rulers.contains(&r));
+        // The annotated picture: the photo, one mark and number per point shown, the scale bar, three distances and the legend.
+        let im = app.doc.images[0].clone();
+        let (size, rgba) = app.pix.clone().expect("picture");
+        let n = visible(&app.doc, &im, false, None).len();
+        assert!(n > 0);
+        let s = annotated(&app.doc, &im, size, rgba, false).unwrap();
+        assert!(s.contains("data:image/png;base64,iVBOR") && s.contains("\u{b5}m") && s.contains(">3: "));
+        assert_eq!(s.matches("paint-order").count(), n + 3);
+        let png = svg::png(&s, 1.0).unwrap();
+        let out = image::load_from_memory(&png).unwrap();
+        assert_eq!(out.width() as usize, size[0]);
+        assert!(out.height() as usize > size[1]);
+    }
+
+    #[test]
+    fn levels_and_scale_bar() {
+        // Unchanged at brightness 0 and contrast 1; alpha is never touched.
+        assert_eq!(levels(&[10, 128, 250, 77], 0.0, 1.0), vec![10, 128, 250, 77]);
+        assert_eq!(levels(&[100, 128, 156, 9], 0.0, 2.0), vec![72, 128, 184, 9]);
+        // Auto levels map the darkest and brightest grey of a two-level picture to 0 and 255.
+        let pic: Vec<u8> = (0..200).flat_map(|k| if k % 2 == 0 { [60, 60, 60, 255] } else { [180, 180, 180, 255] }).collect();
+        let (b, c) = auto_levels(&pic);
+        let out = levels(&pic, b, c);
+        assert_eq!((out[0], out[4]), (0, 255));
+        assert_eq!(scale_length(140.0), (100.0, "100 \u{b5}m".to_string()));
+        assert_eq!(scale_length(65.0), (50.0, "50 \u{b5}m".to_string()));
+        assert_eq!(scale_length(2600.0), (2000.0, "2 mm".to_string()));
+        // Lasso: a square outline holds its centre and not a point beside it.
+        let square = [egui::vec2(0.0, 0.0), egui::vec2(10.0, 0.0), egui::vec2(10.0, 10.0), egui::vec2(0.0, 10.0)];
+        assert!(inside(&square, egui::vec2(5.0, 5.0)) && !inside(&square, egui::vec2(15.0, 5.0)));
+        assert_eq!((length_label(12.34), length_label(1500.0)), ("12.3 \u{b5}m".to_string(), "1.500 mm".to_string()));
     }
 }

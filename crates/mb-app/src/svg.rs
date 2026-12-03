@@ -1,0 +1,234 @@
+//! Charts as vector drawings (SVG) for publication, and their 300-dpi PNG.
+//! Drawn from the plotted numbers, not from the screen: the window size, the theme
+//! and the scroll position do not matter.
+//!
+//! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
+
+use std::fmt::Write as _;
+
+pub type Rgb = [u8; 3];
+
+pub enum Kind {
+    /// Filled circles of this radius (drawing units).
+    Points(f64),
+    /// Vertical bars of this width (x units), from zero.
+    Bars(f64),
+}
+
+pub struct Series {
+    /// Shown in the legend when not empty.
+    pub name: String,
+    pub color: Rgb,
+    pub kind: Kind,
+    pub pts: Vec<[f64; 2]>,
+}
+
+#[derive(Default)]
+pub struct Chart {
+    pub title: String,
+    pub x: String,
+    pub y: String,
+    /// Names of the x positions 0, 1, 2 ... (a category axis) when not empty.
+    pub cats: Vec<String>,
+    pub series: Vec<Series>,
+    /// Vertical reference lines.
+    pub vlines: Vec<f64>,
+    /// Error bars: x, low, high, line width.
+    pub bars: Vec<(f64, f64, f64, f64)>,
+    /// Text beside a point.
+    pub labels: Vec<(f64, f64, String)>,
+}
+
+pub fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+pub fn hex(c: Rgb) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+/// Standard base64, for a picture embedded in an SVG.
+pub fn b64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            out.push(if k <= c.len() { T[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// Tick positions with a 1-2-5 step, about six over the range.
+fn ticks(lo: f64, hi: f64) -> Vec<f64> {
+    let raw = (hi - lo) / 6.0;
+    let pow = 10f64.powf(raw.log10().floor());
+    let step = [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * pow).find(|s| *s >= raw).unwrap_or(pow);
+    let mut t = (lo / step).ceil() * step;
+    let mut out = vec![];
+    while t <= hi + 1e-9 * step && out.len() < 50 {
+        out.push(if t.abs() < 1e-9 * step { 0.0 } else { t });
+        t += step;
+    }
+    out
+}
+
+fn tick_label(v: f64) -> String {
+    let s = format!("{v:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+const W: f64 = 560.0;
+const H: f64 = 400.0;
+const FONT: &str = "font-family=\"Arial, Helvetica, sans-serif\"";
+
+fn panel(s: &mut String, c: &Chart, x0: f64) {
+    let legend: Vec<&Series> = c.series.iter().filter(|q| !q.name.is_empty()).collect();
+    let (l, r, t, b) = (x0 + 72.0, x0 + W - if legend.is_empty() { 18.0 } else { 150.0 }, 34.0, H - if c.cats.len() > 6 { 78.0 } else { 54.0 });
+    // Data range: bars reach zero and take their width; a flat range gets room.
+    let (mut xl, mut xh, mut yl, mut yh) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for q in &c.series {
+        let half = if let Kind::Bars(w) = q.kind { w / 2.0 } else { 0.0 };
+        for p in &q.pts {
+            (xl, xh, yl, yh) = (xl.min(p[0] - half), xh.max(p[0] + half), yl.min(p[1]), yh.max(p[1]));
+        }
+        if half > 0.0 {
+            (yl, yh) = (yl.min(0.0), yh.max(0.0));
+        }
+    }
+    for e in &c.bars {
+        (xl, xh, yl, yh) = (xl.min(e.0), xh.max(e.0), yl.min(e.1), yh.max(e.2));
+    }
+    for v in &c.vlines {
+        (xl, xh) = (xl.min(*v), xh.max(*v));
+    }
+    if !c.cats.is_empty() {
+        (xl, xh) = (xl.min(-0.5), xh.max(c.cats.len() as f64 - 0.5));
+    }
+    let pad = |lo: &mut f64, hi: &mut f64| {
+        if !lo.is_finite() || !hi.is_finite() {
+            (*lo, *hi) = (0.0, 1.0);
+        }
+        let d = if *hi > *lo { 0.06 * (*hi - *lo) } else { lo.abs().max(1.0) * 0.5 };
+        (*lo, *hi) = (*lo - d, *hi + d);
+    };
+    pad(&mut xl, &mut xh);
+    pad(&mut yl, &mut yh);
+    let px = |x: f64| l + (x - xl) / (xh - xl) * (r - l);
+    let py = |y: f64| b - (y - yl) / (yh - yl) * (b - t);
+    let _ = write!(s, "<text x=\"{:.1}\" y=\"20\" {FONT} font-size=\"13\" font-weight=\"bold\">{}</text>", l, esc(&c.title));
+    // Grid and axis numbers.
+    for v in ticks(yl, yh) {
+        let _ = write!(s, "<line x1=\"{l:.1}\" x2=\"{r:.1}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#e2e2e2\"/><text x=\"{1:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"end\">{3}</text>", py(v), l - 6.0, py(v) + 4.0, tick_label(v));
+    }
+    if c.cats.is_empty() {
+        for v in ticks(xl, xh) {
+            let _ = write!(s, "<line x1=\"{0:.1}\" x2=\"{0:.1}\" y1=\"{b:.1}\" y2=\"{1:.1}\" stroke=\"#222\"/><text x=\"{0:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"middle\">{3}</text>", px(v), b + 5.0, b + 18.0, tick_label(v));
+        }
+    } else {
+        for (k, name) in c.cats.iter().enumerate() {
+            let x = px(k as f64);
+            if c.cats.len() > 6 {
+                let _ = write!(s, "<text {FONT} font-size=\"11\" text-anchor=\"end\" transform=\"translate({x:.1} {:.1}) rotate(-40)\">{}</text>", b + 14.0, esc(name));
+            } else {
+                let _ = write!(s, "<text x=\"{x:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\" text-anchor=\"middle\">{}</text>", b + 18.0, esc(name));
+            }
+        }
+    }
+    if yl < 0.0 && yh > 0.0 {
+        let _ = write!(s, "<line x1=\"{l:.1}\" x2=\"{r:.1}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#888\"/>", py(0.0));
+    }
+    for q in &c.series {
+        let col = hex(q.color);
+        for p in &q.pts {
+            match q.kind {
+                Kind::Points(rad) => {
+                    let _ = write!(s, "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{rad}\" fill=\"{col}\" fill-opacity=\"0.85\"/>", px(p[0]), py(p[1]));
+                }
+                Kind::Bars(w) => {
+                    let (y0, y1) = (py(0.0f64.max(yl).min(yh)), py(p[1]));
+                    let _ = write!(s, "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{col}\"/>", px(p[0] - w / 2.0), y0.min(y1), px(p[0] + w / 2.0) - px(p[0] - w / 2.0), (y0 - y1).abs());
+                }
+            }
+        }
+    }
+    for (x, lo, hi, w) in &c.bars {
+        let _ = write!(s, "<line x1=\"{0:.2}\" x2=\"{0:.2}\" y1=\"{1:.2}\" y2=\"{2:.2}\" stroke=\"#222\" stroke-width=\"{w}\"/>", px(*x), py(*lo), py(*hi));
+    }
+    for v in &c.vlines {
+        let _ = write!(s, "<line x1=\"{0:.2}\" x2=\"{0:.2}\" y1=\"{t:.1}\" y2=\"{b:.1}\" stroke=\"#222\" stroke-dasharray=\"5 3\"/>", px(*v));
+    }
+    for (x, y, text) in &c.labels {
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\">{}</text>", px(*x) + 7.0, py(*y) - 6.0, esc(text));
+    }
+    let _ = write!(s, "<rect x=\"{l:.1}\" y=\"{t:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"#222\"/>", r - l, b - t);
+    let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"12\" text-anchor=\"middle\">{}</text>", (l + r) / 2.0, H - 8.0, esc(&c.x));
+    let _ = write!(s, "<text {FONT} font-size=\"12\" text-anchor=\"middle\" transform=\"translate({:.1} {:.1}) rotate(-90)\">{}</text>", x0 + 16.0, (t + b) / 2.0, esc(&c.y));
+    for (k, q) in legend.iter().enumerate() {
+        let y = t + 10.0 + 18.0 * k as f64;
+        let _ = write!(s, "<circle cx=\"{:.1}\" cy=\"{y:.1}\" r=\"4.5\" fill=\"{}\"/><text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\">{}</text>", r + 14.0, hex(q.color), r + 24.0, y + 4.0, esc(&q.name));
+    }
+}
+
+/// One or more charts side by side as one drawing, on white.
+pub fn chart(panels: &[Chart]) -> String {
+    let w = W * panels.len() as f64;
+    let mut s = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{H}\" viewBox=\"0 0 {w} {H}\"><rect width=\"{w}\" height=\"{H}\" fill=\"#ffffff\"/>");
+    for (k, c) in panels.iter().enumerate() {
+        panel(&mut s, c, W * k as f64);
+    }
+    s + "</svg>"
+}
+
+/// The drawing as a PNG picture, `scale` pixels per drawing unit (300 dpi = 3.125: the drawing is laid out at 96 per inch).
+pub fn png(svg: &str, scale: f32) -> Result<Vec<u8>, String> {
+    use resvg::{tiny_skia, usvg};
+    let mut opt = usvg::Options::default();
+    // The text is set in Arial where Windows has it, otherwise in the program's own font.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(bytes) = std::fs::read("C:/Windows/Fonts/arial.ttf") {
+        opt.fontdb_mut().load_font_data(bytes);
+    }
+    opt.fontdb_mut().load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec());
+    let first = opt.fontdb.faces().next().and_then(|f| f.families.first()).map(|f| f.0.clone());
+    if let Some(name) = first {
+        opt.fontdb_mut().set_sans_serif_family(name.clone());
+        opt.font_family = name;
+    }
+    let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
+    let size = tree.size();
+    let (w, h) = ((size.width() * scale).round() as u32, (size.height() * scale).round() as u32);
+    // ponytail: one pixmap in memory; a picture beyond about 100 megapixels is refused instead of tiled.
+    if w == 0 || h == 0 || w as u64 * h as u64 > 100_000_000 {
+        return Err(format!("Picture of {w} x {h} pixels cannot be drawn"));
+    }
+    let mut pix = tiny_skia::Pixmap::new(w, h).ok_or("no memory for the picture")?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pix.as_mut());
+    pix.encode_png().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chart_as_svg_and_png() {
+        assert_eq!((b64(b"M"), b64(b"Ma"), b64(b"Man")), ("TQ==".to_string(), "TWE=".to_string(), "TWFu".to_string()));
+        assert_eq!(ticks(0.0, 10.0), vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
+        let c = Chart {
+            title: "Residuals <test>".into(),
+            cats: vec!["SiO2".into(), "FeOT".into()],
+            series: vec![Series { name: String::new(), color: [200, 90, 30], kind: Kind::Bars(0.6), pts: vec![[0.0, 0.2], [1.0, -1.5]] }],
+            ..Default::default()
+        };
+        let s = chart(&[c]);
+        assert!(s.contains("&lt;test&gt;") && s.matches("<rect").count() == 4 && s.contains(">FeOT<"));
+        let png = png(&s, 3.125).unwrap();
+        let im = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!((im.width(), im.height()), (1750, 1250));
+        // The negative bar is drawn in its colour; the title is drawn as text (dark pixels in the title line).
+        assert!(im.pixels().any(|p| p.0 == [200, 90, 30, 255]));
+        assert!((0..1750).any(|x| (20..70).any(|y| im.get_pixel(x, y).0[0] < 100)), "no text drawn");
+    }
+}

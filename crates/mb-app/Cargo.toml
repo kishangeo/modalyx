@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+default-run = "modalyx"
 
 [dependencies]
 mb-core = { path = "../mb-core" }
@@ -15,6 +16,12 @@ eframe = { version = "0.31", default-features = false, features = ["default_font
 rfd = "0.15"
 image = { version = "0.25", default-features = false, features = ["bmp", "tiff", "jpeg", "png"] }
 rust_xlsxwriter = "0.105"
+egui_plot = "0.31"
+egui_extras = "0.31"
+calamine = "0.38"
+# Draws the SVG charts and the annotated image as PNG pictures.
+resvg = { version = "0.44", default-features = false, features = ["text", "raster-images"] }
+epaint_default_fonts = "0.31"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
@@ -28,3 +35,11 @@ publisher = "Kishan Tiwari"
 icons = ["assets/icon.ico"]
 formats = ["nsis"]
 out-dir = "../../target/installer"
+# modalyx-cli is the same program for scripts: shells wait for it and can redirect its output.
+binaries = [{ path = "modalyx", main = true }, { path = "modalyx-cli" }]
+
+# Double-click on a .modalyx project opens it (the program takes the file as its first argument).
+[[package.metadata.packager.file-associations]]
+extensions = ["modalyx"]
+name = "Modalyx.Project"
+description = "Modalyx project"

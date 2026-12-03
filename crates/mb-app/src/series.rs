@@ -1,0 +1,370 @@
+//! Run series: the results of several saved projects side by side, as a table and a chart.
+//! The series belongs to the session; it is not stored in the project file, but it can be
+//! saved to a file of its own (.modalyx-series) that holds a copy of every project.
+//!
+//! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
+
+use crate::{charts, file_name, save_text, theme, App, Doc, Pick, Tab};
+use eframe::egui::{self, RichText};
+use mb_core::balance::Fit;
+use mb_core::mc::{McOut, Quant};
+use mb_core::project::{self, Project, Results};
+
+pub(crate) struct Run {
+    label: String,
+    file: String,
+    project: Project,
+    results: Results,
+}
+
+impl Run {
+    /// Calculates the project as saved, with Monte Carlo for the error bars (where it has something to propagate).
+    pub(crate) fn new(file: &str, project: Project) -> Run {
+        let file = file_name(file).to_string();
+        let id = project.meta.run_id.trim();
+        let label = if id.is_empty() { file.rsplit_once('.').map_or(file.as_str(), |x| x.0).to_string() } else { id.to_string() };
+        Run { label, file, results: project::run(&project, true), project }
+    }
+
+    /// The fit this project uses for restoration: each run is read on its own chosen basis.
+    fn fit(&self) -> Option<&Fit> {
+        self.results.fits.iter().find(|(m, _)| *m == self.project.source).and_then(|(_, f)| f.as_ref().ok())
+    }
+
+    fn status(&self) -> String {
+        match (&self.results.bulk, self.results.fits.iter().find(|(m, _)| *m == self.project.source)) {
+            (Err(e), _) => e.clone(),
+            (_, Some((_, Ok(f)))) => f.status.clone(),
+            (_, Some((_, Err(e)))) => e.clone(),
+            _ => "not calculated".into(),
+        }
+    }
+}
+
+const X_AXES: [&str; 4] = ["Order in the table", "Temperature (\u{b0}C)", "Pressure (GPa)", "Duration (h)"];
+
+/// A saved series: a copy of every project, so the file stands on its own.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SeriesFile {
+    modalyx_series: u32,
+    runs: Vec<(String, Project)>,
+}
+
+/// A run detail in one unit: 0 temperature in \u{b0}C (K is converted), 1 pressure in GPa (kbar, MPa, bar),
+/// 2 duration in hours (min, s, d). A number without a unit is taken as already in that unit.
+fn in_unit(s: &str, kind: usize) -> Option<f64> {
+    let v = leading(s)?;
+    let start = s.find(|c: char| c.is_ascii_digit())?;
+    let rest = s[start..].trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+    let unit: String = rest.chars().take_while(|c| c.is_alphabetic()).collect::<String>().to_lowercase();
+    Some(match (kind, unit.as_str()) {
+        (0, "k") => v - 273.15,
+        (1, "kbar" | "kb") => v / 10.0,
+        (1, "mpa") => v / 1000.0,
+        (1, "bar") => v / 10000.0,
+        (2, "min" | "mins" | "minutes" | "m") => v / 60.0,
+        (2, "s" | "sec" | "seconds") => v / 3600.0,
+        (2, "d" | "day" | "days") => v * 24.0,
+        _ => v,
+    })
+}
+
+/// First number in a text such as "1250 C" or "P = 1.5 GPa".
+fn leading(s: &str) -> Option<f64> {
+    let start = s.find(|c: char| c.is_ascii_digit())?;
+    let end = s[start..].find(|c: char| !(c.is_ascii_digit() || c == '.')).map_or(s.len(), |e| start + e);
+    s[start..end].trim_end_matches('.').parse().ok()
+}
+
+fn x_value(runs: &[Run], axis: usize, k: usize) -> Option<f64> {
+    let m = &runs[k].project.meta;
+    match axis {
+        1 => in_unit(&m.temperature, 0),
+        2 => in_unit(&m.pressure, 1),
+        3 => in_unit(&m.duration, 2),
+        _ => Some(k as f64),
+    }
+}
+
+/// Monte Carlo interval of a plotted value: 2.5, 16, 84 and 97.5 %.
+type Band = Option<[f64; 4]>;
+
+/// The compared quantities: a name, one value per run and, where Monte Carlo ran, its intervals.
+/// Phase modes come last, one column for every phase name that any run has.
+fn columns(runs: &[Run]) -> Vec<(String, Vec<Option<f64>>, Vec<Band>)> {
+    let fit = |get: &dyn Fn(&Fit) -> Option<f64>| -> Vec<Option<f64>> { runs.iter().map(|r| r.fit().and_then(get)).collect() };
+    let band = |get: &dyn Fn(&McOut) -> Option<(&Quant, f64)>| -> Vec<Band> {
+        runs.iter().map(|r| r.results.mc.as_ref().and_then(|m| m.as_ref().ok()).and_then(get).map(|(q, k)| [k * q.lo95, k * q.lo68, k * q.hi68, k * q.hi95])).collect()
+    };
+    let none = vec![None; runs.len()];
+    let mut cols = vec![
+        ("Fe deficit (%)".to_string(), fit(&|f| f.fe_pct), band(&|m| Some((&m.fe_pct, 1.0)))),
+        ("Fe deficit (g Fe / 100 g)".to_string(), fit(&|f| Some(f.fe_elem)), none.clone()),
+        ("Sum of yields".to_string(), fit(&|f| Some(f.sum_y)), band(&|m| Some((&m.sum_y, 1.0)))),
+        ("RMSE (wt.%)".to_string(), fit(&|f| Some(f.rmse)), none.clone()),
+        (
+            "Restored melt FeOT/MgO".to_string(),
+            runs.iter().map(|r| r.results.restore.as_ref().and_then(|x| x.as_ref().ok()).map(|x| x.z)).collect(),
+            none,
+        ),
+    ];
+    let mut names: Vec<String> = vec![];
+    for f in runs.iter().filter_map(Run::fit) {
+        for n in &f.names {
+            if !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+    }
+    for n in names {
+        let modes = fit(&|f| f.names.iter().position(|x| *x == n).map(|j| 100.0 * f.modes[j]));
+        let bands = band(&|m| m.names.iter().position(|x| *x == n).map(|j| (&m.modes[j], 100.0)));
+        cols.push((format!("{n} (wt.%)"), modes, bands));
+    }
+    cols
+}
+
+fn csv(runs: &[Run]) -> String {
+    let q = |s: &str| format!("\"{}\"", s.replace('"', "'"));
+    let cols = columns(runs);
+    let mut s = String::from("Run,File,Pressure,Temperature,Duration,Pressure (GPa),Temperature (C),Duration (h),Fit,Status");
+    for (name, _, band) in &cols {
+        s += &format!(",{}", q(name));
+        if band.iter().any(|b| b.is_some()) {
+            for p in ["2.5 %", "16 %", "84 %", "97.5 %"] {
+                s += &format!(",{}", q(&format!("{name} {p}")));
+            }
+        }
+    }
+    s.push('\n');
+    for (k, r) in runs.iter().enumerate() {
+        let m = &r.project.meta;
+        s += &[&r.label, &r.file, &m.pressure, &m.temperature, &m.duration].map(|t| q(t)).join(",");
+        for v in [in_unit(&m.pressure, 1), in_unit(&m.temperature, 0), in_unit(&m.duration, 2)] {
+            s += &v.map_or(",".to_string(), |v| format!(",{v}"));
+        }
+        s += &format!(",{},{}", q(r.project.source.label()), q(&r.status()));
+        for (_, v, band) in &cols {
+            s += &v[k].map_or(",".to_string(), |v| format!(",{v:.6}"));
+            if band.iter().any(|b| b.is_some()) {
+                s += &band[k].map_or(",,,,".to_string(), |b| b.iter().map(|v| format!(",{v:.6}")).collect());
+            }
+        }
+        s.push('\n');
+    }
+    s
+}
+
+impl App {
+    pub(crate) fn add_run(&mut self, name: &str, body: &[u8]) {
+        // A saved series replaces the one shown.
+        if let Ok(file) = serde_json::from_slice::<SeriesFile>(body) {
+            self.series = file.runs.into_iter().map(|(f, p)| Run::new(&f, p)).collect();
+            self.tab = Tab::Series;
+            self.status = format!("Opened the run series {} ({} runs).", file_name(name), self.series.len());
+            return;
+        }
+        match serde_json::from_slice::<Doc>(body) {
+            Ok(doc) => {
+                self.series.push(Run::new(name, doc.project));
+                self.tab = Tab::Series;
+                self.status = format!("Added {} to the run series ({} runs).", file_name(name), self.series.len());
+            }
+            Err(e) => self.status = format!("{} is not a project file: {e}", file_name(name)),
+        }
+    }
+
+    pub(crate) fn ui_series(&mut self, ui: &mut egui::Ui) {
+        let c = theme::pal(ui);
+        ui.horizontal_wrapped(|ui| {
+            if theme::primary(ui, "Add project files").on_hover_text("Choose one or more saved projects or a saved series (.modalyx-series), or drop them on this page. Each project is calculated as it was saved.").clicked() {
+                self.pick(Pick::Series, ui.ctx());
+            }
+            if ui.button("Add the open project").on_hover_text("Adds the project you are working on, as it is now.").clicked() {
+                let name = self.path.clone().unwrap_or_else(|| "open project".into());
+                self.series.push(Run::new(&name, self.doc.project.clone()));
+            }
+            if !self.series.is_empty() {
+                if ui.button("Sort by run name").clicked() {
+                    self.series.sort_by(|a, b| a.label.cmp(&b.label));
+                }
+                if ui.button("Save table (CSV)").clicked() {
+                    save_text("run_series.csv", csv(&self.series));
+                }
+                if ui.button("Save series").on_hover_text("One file with a copy of every project in the table. Open it again with \"Add project files\" or drop it on the window.").clicked() {
+                    let file = SeriesFile { modalyx_series: 1, runs: self.series.iter().map(|r| (r.file.clone(), r.project.clone())).collect() };
+                    save_text("runs.modalyx-series", serde_json::to_string_pretty(&file).unwrap_or_default());
+                }
+                if ui.button("Clear").clicked() {
+                    self.series.clear();
+                }
+            }
+        });
+        if self.series.is_empty() {
+            theme::card(ui, "Compare runs", |ui| {
+                ui.label("Add the saved projects of a set of experiments to see their results in one table: Fe deficit, sum of yields, fit quality and the mode of every phase.");
+                ui.label("A chart then shows any of these against temperature, pressure or duration, read from the run details on the Charge page and brought to one unit (\u{b0}C, GPa, h). Runs with analyses behind their phase means get Monte Carlo error bars.");
+                ui.add_space(4.0);
+                ui.label(RichText::new("Each project is calculated as it was saved, with the fit it uses for restoration. The series is not stored in the project file.").color(c.weak));
+            });
+            return;
+        }
+        let cols = columns(&self.series);
+        let mut remove = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            // The table scrolls sideways on its own: the chart below keeps the width of the page.
+            egui::ScrollArea::horizontal().id_salt("series table").show(ui, |ui| theme::card(ui, "", |ui| {
+                egui::Grid::new("series").striped(true).show(ui, |ui| {
+                    for h in ["", "Run", "Pressure", "Temperature", "Duration", "Fit", "Status"] {
+                        ui.strong(h);
+                    }
+                    for (name, ..) in &cols {
+                        ui.strong(name);
+                    }
+                    ui.end_row();
+                    for (k, r) in self.series.iter().enumerate() {
+                        if ui.small_button("remove").clicked() {
+                            remove = Some(k);
+                        }
+                        ui.label(&r.label).on_hover_text(&r.file);
+                        let m = &r.project.meta;
+                        for t in [&m.pressure, &m.temperature, &m.duration] {
+                            ui.label(t);
+                        }
+                        ui.label(r.project.source.label());
+                        let status = r.status();
+                        if r.fit().is_some() {
+                            ui.label(status);
+                        } else {
+                            ui.colored_label(ui.visuals().error_fg_color, "not solved").on_hover_text(status);
+                        }
+                        for (_, v, band) in &cols {
+                            match (v[k], band[k]) {
+                                (Some(v), Some(b)) => ui.label(format!("{v:.3}")).on_hover_text(format!("Monte Carlo: 68 % {:.3} to {:.3}; 95 % {:.3} to {:.3}", b[1], b[2], b[0], b[3])),
+                                (Some(v), None) => ui.label(format!("{v:.3}")),
+                                _ => ui.weak("-"),
+                            };
+                        }
+                        ui.end_row();
+                    }
+                });
+            }));
+            ui.add_space(10.0);
+            self.series_x = self.series_x.min(X_AXES.len() - 1);
+            self.series_y = self.series_y.min(cols.len() - 1);
+            ui.horizontal(|ui| {
+                ui.label("Chart:");
+                egui::ComboBox::from_id_salt("series y").selected_text(cols[self.series_y].0.clone()).show_ui(ui, |ui| {
+                    for (k, (name, ..)) in cols.iter().enumerate() {
+                        ui.selectable_value(&mut self.series_y, k, name);
+                    }
+                });
+                ui.label("against");
+                egui::ComboBox::from_id_salt("series x").selected_text(X_AXES[self.series_x]).show_ui(ui, |ui| {
+                    for (k, name) in X_AXES.iter().enumerate() {
+                        ui.selectable_value(&mut self.series_x, k, *name);
+                    }
+                });
+            });
+            let (ax, runs) = (self.series_x, &self.series);
+            let pts: Vec<(f64, f64, &str)> =
+                (0..runs.len()).filter_map(|k| Some((x_value(runs, ax, k)?, cols[self.series_y].1[k]?, runs[k].label.as_str()))).collect();
+            if pts.len() < runs.len() {
+                let why = if ax == 0 { "no value" } else { "no number in that run detail, or no value" };
+                ui.label(RichText::new(format!("{} of {} runs are not plotted: {why}.", runs.len() - pts.len(), runs.len())).size(12.5).color(c.weak));
+            }
+            // Error bars of the plotted runs: x, then the 95 % and 68 % intervals.
+            let bands: Vec<(f64, [f64; 4])> = (0..runs.len()).filter_map(|k| Some((x_value(runs, ax, k)?, cols[self.series_y].2[k]?))).collect();
+            if !bands.is_empty() {
+                ui.label(RichText::new("Error bars: Monte Carlo intervals of each run, thick 68 %, thin 95 %.").size(12.5).color(c.weak));
+            }
+            let labels: Vec<String> = runs.iter().map(|r| r.label.clone()).collect();
+            let cats = labels.clone();
+            {
+                {
+                    use egui_plot::{Line, Plot, PlotPoint, Points, Text};
+                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(cols[self.series_y].0.clone());
+                    if ax == 0 {
+                        plot = plot.x_axis_formatter(move |mark, _| {
+                            let k = mark.value.round();
+                            if (mark.value - k).abs() < 1e-6 && k >= 0.0 { labels.get(k as usize).cloned().unwrap_or_default() } else { String::new() }
+                        });
+                    }
+                    plot.show(ui, |pu| {
+                        for (x, b) in &bands {
+                            pu.line(Line::new(vec![[*x, b[0]], [*x, b[3]]]).color(c.text).width(1.0_f32));
+                            pu.line(Line::new(vec![[*x, b[1]], [*x, b[2]]]).color(c.text).width(3.0_f32));
+                        }
+                        pu.points(Points::new(pts.iter().map(|p| [p.0, p.1]).collect::<Vec<_>>()).radius(5.0_f32).color(c.accent));
+                        if ax != 0 {
+                            for (x, y, label) in &pts {
+                                pu.text(Text::new(PlotPoint::new(*x, *y), format!("  {label}")).anchor(egui::Align2::LEFT_BOTTOM).color(c.text));
+                            }
+                        }
+                    });
+                }
+            }
+            let drawing = || {
+                crate::svg::chart(&[crate::svg::Chart {
+                    x: if ax == 0 { String::new() } else { X_AXES[ax].to_string() },
+                    y: cols[self.series_y].0.clone(),
+                    cats: if ax == 0 { cats.clone() } else { vec![] },
+                    series: vec![crate::svg::Series { name: String::new(), color: [c.accent.r(), c.accent.g(), c.accent.b()], kind: crate::svg::Kind::Points(5.0), pts: pts.iter().map(|p| [p.0, p.1]).collect() }],
+                    bars: bands.iter().flat_map(|(x, b)| [(*x, b[0], b[3], 1.0), (*x, b[1], b[2], 3.0)]).collect(),
+                    labels: if ax == 0 { vec![] } else { pts.iter().map(|p| (p.0, p.1, p.2.to_string())).collect() },
+                    ..Default::default()
+                }])
+            };
+            charts::export_buttons(ui, "run_series", &drawing, None, &mut self.export);
+        });
+        if let Some(k) = remove {
+            self.series.remove(k);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn series_of_the_synthetic_example() {
+        assert_eq!((leading("1250 C"), leading("P = 1.5 GPa"), leading("n/a"), leading("48 h.")), (Some(1250.0), Some(1.5), None, Some(48.0)));
+        let mut app = App::default();
+        app.example();
+        let mut two = app.doc.project.clone();
+        two.meta.temperature = "1300 C".into();
+        two.phases[1].phase.name = "Ol".into();
+        let runs = vec![Run::new("a/first.json", app.doc.project.clone()), Run::new("second.json", two)];
+        assert_eq!((runs[0].label.as_str(), runs[0].file.as_str()), ("Synthetic example", "first.json"));
+        let cols = columns(&runs);
+        // Known answer of the example: Fe deficit 23.26 %, sum of yields 0.96.
+        assert!((cols[0].1[0].unwrap() - 23.2558).abs() < 1e-3 && (cols[2].1[1].unwrap() - 0.96).abs() < 1e-6);
+        let cols: Vec<(String, Vec<Option<f64>>)> = cols.into_iter().map(|c| (c.0, c.1)).collect();
+        // Phase names are matched by name: "Olivine" exists in the first run only, "Ol" in the second.
+        let names: Vec<&str> = cols.iter().map(|c| c.0.as_str()).collect();
+        assert_eq!(&names[5..], ["Melt (wt.%)", "Olivine (wt.%)", "Ol (wt.%)"]);
+        assert!(cols[6].1[1].is_none() && cols[7].1[0].is_none());
+        assert_eq!((x_value(&runs, 1, 1), x_value(&runs, 1, 0), x_value(&runs, 0, 1)), (Some(1300.0), None, Some(1.0)));
+        assert_eq!(csv(&runs).lines().count(), 3);
+        // Units: everything is brought to deg C, GPa and hours.
+        let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
+        assert!(close(in_unit("1523 K", 0), 1249.85) && close(in_unit("1250 C", 0), 1250.0) && close(in_unit("T = 1250", 0), 1250.0));
+        assert!(close(in_unit("15 kbar", 1), 1.5) && close(in_unit("1500 MPa", 1), 1.5) && close(in_unit("1.5 GPa", 1), 1.5));
+        assert!(close(in_unit("90 min", 2), 1.5) && close(in_unit("2 d", 2), 48.0) && close(in_unit("48 h.", 2), 48.0) && in_unit("n/a", 2).is_none());
+        // A phase with an entered SD gives the run Monte Carlo error bars; the series file brings both runs back.
+        let mut three = app.doc.project.clone();
+        let mut sd = [0.0; mb_core::comp::N];
+        sd[0] = 0.5;
+        three.phases[0].sd = Some(sd);
+        three.draws = 200;
+        let runs = vec![runs.into_iter().next().unwrap(), Run::new("third.json", three)];
+        let cols = columns(&runs);
+        let b = cols[0].2[1].expect("band");
+        assert!(cols[0].2[0].is_none() && b[0] <= b[1] && b[1] < b[2] && b[2] <= b[3]);
+        let file = SeriesFile { modalyx_series: 1, runs: runs.iter().map(|r| (r.file.clone(), r.project.clone())).collect() };
+        app.series.clear();
+        app.add_run("set.modalyx-series", serde_json::to_string(&file).unwrap().as_bytes());
+        assert_eq!((app.series.len(), app.series[1].file.as_str()), (2, "third.json"));
+    }
+}

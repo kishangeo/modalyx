@@ -1,0 +1,95 @@
+# Changelog
+
+Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
+
+## 0.3.0
+
+### Uncertainty
+
+- Monte Carlo can vary the starting bulk: a standard deviation for each oxide of each starting material and a weighing error of the layer masses are entered on the Charge page.
+- Monte Carlo runs when only the starting composition has an uncertainty.
+
+### Fe3+ and equilibrium checks
+
+- The Fe restoration table shows k (total Fe) and the Fe2+-corrected K_D side by side. The melt Fe3+/total Fe of Fit settings is used for both the CIPW norm and the K_D; the equilibrium check compares the corrected value.
+- Fe3+/total Fe from stoichiometry (Droop 1987) for pyroxenes, garnets and spinels, on the Formula line and the Mineral formulae sheet. Chromite and magnetite now appear on that sheet.
+- Plagioclase-melt K_D(Ca-Na) is reported under the restoration table, with the guide values of Sisson and Grove (1993).
+- Garnet has an equilibrium K_D(Fe-Mg) range, 0.47 +/- 0.08 (Walter 1998; Grove et al. 2013). All K_D ranges and guide values were checked against the original papers.
+- Melt volatile budget for volatile-bearing charges: the volatile content the melt would hold against 100 minus its analysed total.
+
+### Figures and tables
+
+- Charts are saved as SVG vector drawings or 300-dpi PNG pictures, drawn from the plotted numbers. This replaces the screenshot of the window, which depended on the scroll position.
+- Save annotated image on the Images page: the BSE image with points, numbers, scale bar, measured distances and a legend, as SVG or PNG.
+- Copy table on the Phases page and Copy summary on the Mass balance page put manuscript tables on the clipboard as Markdown or LaTeX.
+- The workbook has an Audit sheet with live Excel formulas for the calculated bulk, residuals, totals, sum of yields and Fe deficit.
+
+### Run series
+
+- Temperature, pressure and duration are converted to degrees C, GPa and hours (K, kbar, MPa, bar, min, s and d are understood).
+- Monte Carlo error bars (68 % and 95 %) on the Fe deficit, the sum of yields and the modes.
+- A series can be saved to a .modalyx-series file and opened again.
+
+### Interface
+
+- Dots in the sidebar mark pages that need a look: unreviewed outliers or ambiguous analyses, points outside the field of their image, a K_D outside its range or nearly dependent phase compositions.
+- Previous and next outlier on the Images page step through the flagged analyses on the images they lie on.
+- Up to three measured distances are kept per image, numbered, saved with the project and drawn on the annotated image.
+- A click on a bar of the residual chart lists what each phase contributes to that oxide, with a link to its scatter on the Analyses page.
+
+## 0.2.0
+
+### Analyses
+
+- The table has sortable columns, a fixed header, resizable columns, a text filter and a list of quick filters.
+- Rows can be selected (click, Ctrl-click, Shift-click) and named, included, excluded or given a population together.
+- Outlier column: analyses that stand apart from the others of their phase (modified z-score above 3.5).
+- Chart: any two measured quantities against each other, coloured by phase; a click on a point selects its row.
+- Open table reads Excel workbooks (.xlsx, .xlsm, .xlsb, .xls, .ods) as well as CSV, several files at once, with several blocks per sheet; rows of statistics are skipped.
+- Point tables from other microprobe software (Cameca-style columns such as Point#, DataSet/Point, Sample name) are read; element, atomic and beam columns are ignored.
+- Minor analytes outside the fourteen balance components (NiO, ZnO, V2O3 and others) keep their own mean, standard deviation and count per phase. In the balance they remain part of Other, unless given a row of their own.
+- A minor oxide can be given its own balance row: entered for the starting materials on the Charge page, filled for the phases from the analyses, fitted or reported only, with its own scale.
+
+### Images
+
+- Scale bar on the image.
+- Marker shapes as well as colours: circle, triangle, square.
+- Brightness, contrast and automatic grey levels (display only).
+- A click on a point also selects its row on the Analyses page.
+- Ruler: drag to measure a distance in micrometres.
+- Lasso: draw around points to select their analyses, then name, include or exclude them together.
+
+### Mass balance
+
+- Bar chart of the oxide residuals.
+- Monte Carlo charts: histogram of the Fe deficit and a scatter of any two phase modes.
+- Monte Carlo option that draws single analyses, to show the effect of phase heterogeneity.
+- Equilibrium K_D column in the Fe restoration table for olivine, orthopyroxene and clinopyroxene.
+- Option to recalculate whenever the inputs change.
+- The K_D check is also written to the CSV report and the Fe_restore sheet.
+- Save chart image (PNG) and Save chart data (CSV) under the charts.
+
+### Run series
+
+- New page that compares several saved projects: Fe deficit, sum of yields, RMSE, restored melt FeOT/MgO and the mode of every phase in one table, and a chart of any of these against temperature, pressure or duration.
+
+### General
+
+- Load demo session: a synthetic session with its image and starting composition, built into the desktop and web versions.
+- Undo and redo (Ctrl+Z, Ctrl+Y).
+- Shortcuts: Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+Enter, Ctrl+1 to Ctrl+6, F1.
+- Save writes to the project's file without asking; Save as, a list of recent files, and the file name in the title bar (Windows application).
+- Tables and project files can be dropped on the page in the web version.
+- Project files are saved as .modalyx; the installer makes a double-click on such a file open it. Projects saved as .json still open.
+- Fixed: the sideways scroll bar of the Analyses table lay on the last row of a short table.
+- A question before unsaved changes are discarded, also when a project file is dropped on the window, and an Unsaved changes mark in the status bar.
+- The Windows program no longer opens a console window.
+- Fixed: phase suggestions were missing after a project was opened from the command line.
+- `modalyx-cli`: console front for scripts; shells wait for it and its output can be redirected or piped.
+- Reports and workbooks name "Modalyx user" as author and the version that calculated them.
+- The Charge page warns when the minor-oxide rows of a starting material exceed its Other.
+- Manual screenshots are stored as 256-colour images (smaller program and installer).
+
+## 0.1.0
+
+First version: import, phase naming, image viewer, phases, charge, five mass-balance fits, Fe restoration, Monte Carlo intervals, CIPW norm, CSV and Excel export, manual.

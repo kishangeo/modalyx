@@ -1,0 +1,878 @@
+# Modalyx user manual
+
+Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
+
+Modalyx turns electron microprobe (EPMA) spot analyses of an experimental charge into phase compositions, phase proportions and a signed estimate of how much iron the charge lost or gained. This manual follows the order of the sidebar: Analyses, Images, Phases, Charge, Mass balance, and then Run series, which compares several saved projects. The same text is available inside the application under Manual.
+
+All screenshots use the synthetic demo session in the examples folder of the repository. No laboratory data are shown.
+
+## 1. What Modalyx does
+
+Modalyx answers three questions about a run product.
+
+- What is each phase made of? Spot analyses are named, checked and averaged into one composition per phase.
+- How much of each phase is there? A least-squares mass balance finds the phase yields that reproduce the starting composition.
+- Did the charge lose iron? Iron is left out of the fit, so the difference between the iron that was loaded and the iron found in the phases is an independent result: the apparent Fe deficit.
+
+It also restores the lost iron to the phases under a stated model, propagates the scatter of the analyses through the balance with a Monte Carlo calculation, and calculates the CIPW norm of the melt.
+
+The application handles a single starting material, two layers (A | B) and sandwich charges (A | B | A and A | B | C), with or without water and carbon dioxide.
+
+> Modalyx suggests and calculates; it does not decide. Phase names, the analyses that enter a mean and the fit that is reported remain your choices, and every choice is saved with the project.
+
+## 2. Installing and starting
+
+### Windows installer
+
+Run modalyx_0.3.0_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+
+### Without installing
+
+modalyx.exe is a single file. Copy it anywhere and double-click it. A session folder or a project file dropped on the exe opens directly.
+
+### Web version
+
+The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, does the full calculation, and loads the built-in demo session with its image. It cannot read your own session folder or your own images, because a browser page cannot walk through folders on disk. Use the Windows application for those two steps. Most screenshots in this manual were taken in the Windows application. A few older ones come from the web version: the Import JEOL session folder button is not on them, and their sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
+
+### Building from source
+
+Install Rust, then run cargo build --release in the repository. The program is written to target/release/modalyx.exe. The README lists the commands for the web build and the installer.
+
+## 3. The window at a glance
+
+![The window on first start](img/01-start.png)
+
+The window has three parts.
+
+- The sidebar on the left lists the five steps of the workflow in order, followed by Run series (section 13). The number on the right of a step is a count: analyses included out of analyses imported, images found, phases defined, and the Fe deficit once a balance has been calculated.
+- The page in the middle belongs to the selected step. Its title and a one-line description are at the top. The one orange button on a page is the usual next action.
+- The status bar at the bottom reports what the last action did, for example how many analyses were imported. On its right it lists the main keyboard shortcuts, and it shows Unsaved changes whenever the project differs from the file last saved or opened.
+
+A small dot on the number of a step means that something on that page needs a look. Hover over the step to read why.
+
+| Dot on | Colour | Meaning |
+|---|---|---|
+| Analyses | amber | Included analyses flagged as outliers that have no note yet, or analyses that could be mineral or glass and are not named. |
+| Images | red | Points that a position file names for an image but that fall outside its calibrated field. |
+| Mass balance | amber | The Fe-Mg K_D of a mineral lies outside its equilibrium range. |
+| Mass balance | red | The phase compositions are nearly linearly dependent (Gram determinant below 0.0001), so their modes trade off. |
+
+The dot on Analyses goes away when each flagged analysis is either excluded or given a note in Reason / note.
+
+Below the steps, Manual opens this text and Methods lists the equations and sources. At the bottom of the sidebar are the project buttons.
+
+| Button | What it does |
+|---|---|
+| Open project | Opens a project file saved earlier (.modalyx, or .json from earlier versions). |
+| Save | Saves everything: analyses, phase names, image verdicts, phases, charge, settings. The first time it asks for a file name; after that it writes to the same file without asking. |
+| Save as | Saves under a new name and continues in that file. |
+| Open recent | Lists the last project files you opened or saved. |
+| Load demo session | Loads a synthetic microprobe session that is built into the program: 25 analyses, one BSE image and the starting composition. Use it to try every step (section 4). |
+| Load synthetic example | Loads a two-phase case with a known answer and opens the Mass balance page. |
+| Light theme / Dark theme | Switches the colours. |
+
+You can also drop a session folder, a project file, a saved run series or a table (CSV or Excel) onto the window.
+
+Once the project has a file, the title bar of the window shows its name, with an asterisk while there are unsaved changes. In the web version one Save project button takes the place of Save and Save as, and the browser downloads the file.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+S | Save the project to its file. |
+| Ctrl+Shift+S | Save as: choose a new file name. |
+| Ctrl+O | Open a project. |
+| Ctrl+Z | Undo the last change to the project. |
+| Ctrl+Y or Ctrl+Shift+Z | Redo. |
+| Ctrl+Enter | Calculate and open the Mass balance page. |
+| Ctrl+1 to Ctrl+6 | Go to Analyses, Images, Phases, Charge, Mass balance, Run series. |
+| F1 | Open this manual. |
+
+On a Mac the Command key takes the place of Ctrl.
+
+### Undo and redo
+
+Every change to the project can be undone: a phase name, a tick, a typed composition, a cleared table, even loading another project. Ctrl+Z steps back through the last 50 states and Ctrl+Y steps forward again. While the cursor is in a text box, Ctrl+Z undoes the typing in that box instead; click outside the box first to undo a project change. Undo does not touch files: a saved project stays as it was saved.
+
+### Unsaved changes
+
+Modalyx asks before it discards work. If the project has changes that are not saved and you close the window, open another project (also by dropping a project file on the window) or load an example, a small window offers three choices: Save first, Discard changes, or Cancel.
+
+![The question asked before unsaved changes are discarded](img/20-unsaved-changes.png)
+
+## 4. Quick tour with the demo session
+
+Modalyx carries a synthetic session made for practice. It holds 25 invented analyses of glass, olivine and clinopyroxene, a drawn BSE image, and the point positions. The truth is known: yields of 0.55 melt, 0.25 olivine and 0.20 clinopyroxene, with 20 % of the initial iron missing. The same files are in the repository under examples/demo_session.
+
+1. Start Modalyx and press Load demo session in the sidebar. The Analyses page lists 25 analyses, and the sidebar shows one image. The starting composition of the run is entered for you on the Charge page.
+2. Press Accept suggestions for unassigned. Olivine and clinopyroxene are named and ticked. The glass analyses stay unnamed, because their chemistry also fits amphibole.
+3. Press Name ambiguous as glass. The glass analyses are named Silicate glass/melt. The line above the table now reports 2 outliers.
+4. Choose Outliers in the list beside the filter box. Two analyses remain: point 8 and point 25, both with far more MgO than the other glass analyses. Press the image button of each to see where it sits. Point 8 lies inside an olivine grain: it is a poor olivine analysis with a low total. Point 25 lies on a grain edge and mixes olivine and glass.
+5. Back on Analyses, click the first of the two rows, Shift-click the second, and press Exclude. Write the reason in Reason / note. Set the list back to All analyses.
+6. Press Build phase means. The Phases page opens with three columns: olivine, clinopyroxene and glass.
+7. Open Mass balance and press Calculate with Monte Carlo. The apparent Fe deficit is close to 20 %, and the modes are close to 55, 25 and 20 wt.%.
+
+If you drop the folder examples/demo_session on the window instead of pressing the button, the result is the same except that the Charge page is empty: type the starting composition from the table below into its first column.
+
+| Oxide | Starting composition (wt.%) |
+|---|---|
+| SiO2 | 47.525 |
+| TiO2 | 1.000 |
+| Al2O3 | 9.225 |
+| Cr2O3 | 0.1165 |
+| FeOT | 11.250 |
+| MnO | 0.1625 |
+| MgO | 18.750 |
+| CaO | 10.4875 |
+| Na2O | 1.665 |
+| K2O | 0.275 |
+| P2O5 | 0.110 |
+| Other | 0.0625 |
+
+To see the finished state without typing, open examples/demo_project.json with Open project. It holds the true phase compositions and the starting composition, and opens on the result.
+
+## 5. Step 1: Analyses
+
+The Analyses page is where the microprobe data come in, where each analysis gets a phase name, and where you decide which analyses feed the phase means.
+
+![Analyses just after import](img/02-analyses-imported.png)
+
+### Importing a JEOL session
+
+Press Import JEOL session folder and choose the folder of the session, or drop that folder on the window. Modalyx looks through the folder and every folder below it.
+
+| File | What is read from it |
+|---|---|
+| elem.qnt | The oxides measured at each point, in the instrument's order. |
+| wt.qnt | The oxide mass percentages and the total of each point. |
+| stg.qnt | The group, the sample name and the stage position (X, Y, Z in mm). |
+| summary.qnt | The comment typed at the instrument and the date and time. |
+| A picture with a .txt file of the same name | A BSE image with its magnification and stage position. |
+| .ipr and _PosInfo.xml next to the picture | The pixel size and scan rotation, and the list of points placed on that image. |
+
+Only quantified oxide mass percentages are read. Files that hold counts only are skipped: concentrations are never inferred from counts.
+
+An analysis that is imported twice, for example through two exports of the same session, is kept once. The status bar says how many were skipped.
+
+### Opening a table
+
+Open table (CSV, Excel) reads a JEOL mass-percent CSV file, a point table exported from other microprobe software such as Cameca's, or any table whose header row names the oxides. Several files can be chosen at once.
+
+| File type | What is read |
+|---|---|
+| .csv, .tsv, .txt | A comma- or tab-separated table. |
+| .xlsx, .xlsm, .xlsb, .xls, .ods | Every sheet of the workbook that holds such a table. Analyses without a sample name get the name of their sheet. |
+
+The header row must contain a SiO2 column. A sheet may hold several blocks, each under its own header row. Rows labelled Mean, Average, SD, Min, Max or Median are skipped, and so is any row with fewer than three oxide values, so a worked table with its statistics can be opened as it is. The status bar says how many analyses were read.
+
+Only oxide columns are read as analyses: a formula such as SiO2 or Al2O3, with or without a wt% unit. Columns of element percentages, atomic proportions and beam conditions are ignored. These column names are recognised besides the oxides.
+
+| Column name | Meaning |
+|---|---|
+| No., Point, Point#, Spot or ID | The point number. |
+| Sample, Sample name, Name or DataSet/Point | The sample name. |
+| Group | The group. |
+| Date or Time | When the point was measured. |
+| Comment, Phase or Label | A free comment. |
+| Total | The total as reported. When it is missing, the oxides are summed. |
+| X, Y, Z | The stage position in mm. |
+
+Iron may be given as FeO, FeOT or Fe2O3; it is carried once as total FeO (Fe2O3 is multiplied by 0.89981). Do not give both FeO and FeOT for the same analysis. Oxides outside the fourteen components of the balance, such as NiO, ZnO or V2O3, are summed into Other for the balance; their own means are still reported for each phase (Minor analytes, section 7). Any of them can be given a balance row of its own (Minor oxides on their own rows, section 8).
+
+> The reader for tables from other instruments was written from the usual layout of such exports and has been tested on synthetic tables only. Check the first import from a new instrument against the original file: the number of analyses, the totals, and one or two rows.
+
+### The columns
+
+| Column | Meaning |
+|---|---|
+| Use | Ticked analyses enter the phase mean. |
+| Spot | The image button opens the best image for this point; it is missing when no image contains the point. Then the sample name and point number. Hover to see the source folder, the time and the comment. |
+| Total | The total as reported by the instrument, not normalised. |
+| Total rule | Whether the total passes the rule for the chosen phase (see below). |
+| Outlier | The oxide in which this analysis stands apart from the other analyses of the same phase, and by how much (see Outliers below). Empty for most rows. |
+| Suggested (RockMin ID) | The best chemical match. Hover to read the evidence for every candidate. Press use to take it. |
+| Phase | The name you give the analysis, chosen from a list. |
+| Population | An optional label that splits one phase into groups, for example core and rim. |
+| Reason / note | Why an analysis was excluded or kept. Saved with the project and written to the Excel file. |
+| Mg# | 100 Mg / (Mg + Fe), molar, with all iron as FeO. |
+| The oxide columns | The analysis as reported. |
+
+Drag the line between two column titles to change a column's width. The titles stay in place while the rows scroll.
+
+### Sorting, filtering and selecting
+
+Click a column title to sort the table by that column. Click again to reverse the order, and a third time to return to the order of import. A small arrow beside the title shows the direction.
+
+The filter box above the table keeps the rows whose sample name, phase, suggestion, population, comment or note contains the text you type. The list beside it keeps one kind of row.
+
+| Entry of the list | Rows shown |
+|---|---|
+| All analyses | Every row. |
+| Unassigned | Rows without a phase name. |
+| Ambiguous (mineral or glass) | Unnamed rows whose chemistry fits a hydrous mineral and a glass. |
+| Outside the total rule | Rows marked in red in Total rule. |
+| Outliers | Rows with an entry in Outlier. |
+| Included, Excluded | Rows with or without the Use tick. |
+
+The line above the table says how many rows are shown. Filtering and sorting change only what you see: every analysis stays in the project.
+
+Click a row to select it. Ctrl-click adds a row to the selection or takes it out. Shift-click selects every row from the last one clicked to this one. With rows selected, a bar appears above the table. Analyses can also be selected on a BSE image with the lasso (section 6).
+
+| Control of the bar | What it does to the selected rows |
+|---|---|
+| Name as... | Gives them all the chosen phase name. |
+| Include, Exclude | Ticks or unticks Use. |
+| population and Set population | Writes the label typed in the box into Population. |
+| Clear selection | Deselects the rows. Nothing else changes. |
+
+![Two outliers filtered and selected, with the bar for the selection](img/14-analyses-outliers.png)
+
+### Outliers
+
+Once analyses have phase names, Modalyx compares each analysis with the others of the same phase and population. An entry such as MgO +12.4 in the Outlier column means that the MgO of this analysis lies 12.4 robust standard deviations above the median of its group. The value shown stops at 99.
+
+The measure is the modified z-score, 0.6745 x (value - median) / MAD, where MAD is the median of the absolute deviations from the median. An analysis is flagged when the score of any oxide exceeds 3.5 in either direction. Only oxides with a median of at least 0.5 wt.% are tested, and only groups of five or more analyses. The spread is never taken smaller than 1 % of the median, so that differences below microprobe precision are not flagged.
+
+A flag is a prompt to look at the point, not a rejection. Typical causes are a beam that overlapped a neighbouring grain, a wrong phase name, or real zoning. Nothing is excluded automatically: decide after looking at the image, and write the reason in Reason / note.
+
+### The chart
+
+Chart shows a scatter plot of the rows currently in the table, coloured by phase. Choose the two axes from Total, Mg# and the oxides. Groups that should be separate, and single points that fall between groups, are easy to see here.
+
+![The chart, with a mixed analysis selected](img/13-analyses-chart.png)
+
+Click a point to select its row in the table; the point gets a white ring. Drag to move the view, hold Ctrl and scroll to zoom, and double-click to see all points again. Press Chart again to hide the plot.
+
+Save SVG and Save PNG (300 dpi) write the chart as a figure (section 12). Save chart data writes the plotted points as a CSV table, one row per analysis with its phase and the two plotted values.
+
+### Naming the phases
+
+Suggestions come from the RockMin ID mineral reference. For each mineral, the analysis is compared with the range that holds the middle 80 % of reference analyses of that mineral, oxide by oxide, and the mineral formula is checked. The suggestion is evidence to review, not a decision.
+
+There are three ways to name an analysis.
+
+- Accept suggestions for unassigned takes the first suggestion for every analysis that has no name yet.
+- The use button in a row takes the suggestion for that row.
+- The Phase list in a row lets you choose any phase, whatever was suggested.
+- Name as... in the selection bar names every selected row at once.
+
+A basaltic or andesitic glass has nearly the chemistry of an amphibole. When the first suggestion is a hydrous mineral and the second is glass, Accept suggestions leaves the analysis unnamed and the status bar counts these ambiguous analyses. Texture decides between the two: look at the point on the Images page. If they are glass, press Name ambiguous as glass, or press glass in a single row.
+
+![Analyses after naming](img/03-analyses-assigned.png)
+
+### The total rule
+
+For nominally anhydrous minerals (olivine, pyroxenes, garnet, feldspars, spinels and similar) the reported total must lie between 98.5 and 101.5 wt.%, both limits included. An analysis outside this range is marked in red and is not ticked automatically.
+
+No total threshold applies to hydrous minerals, carbonates, glasses, melts and quench aggregates, because their totals are legitimately low. These are never rejected on total.
+
+Naming an analysis ticks Use when its total passes the rule or when no rule applies. You can always tick or untick by hand; write the reason in Reason / note.
+
+### Populations
+
+Type a label in Population to keep groups of one phase apart. Analyses named Olivine with the populations core and rim give two phases, Olivine (core) and Olivine (rim). Leave the box empty to pool all analyses of a phase.
+
+### Building the phase means
+
+Build phase means averages the ticked analyses of each phase (and population) and opens the Phases page. The mean is the arithmetic mean, and the standard deviation of each oxide is kept for the Monte Carlo calculation.
+
+Pressing the button again after changing names or ticks rebuilds the means. Phases you typed in by hand on the Phases page are kept; the settings of a rebuilt phase (in the balance, restore Fe, target k, domain) are kept as well.
+
+Clear analyses removes all analyses, images and image verdicts from the project. Phases already built stay.
+
+## 6. Step 2: Images
+
+The Images page shows where each analysis sits on the BSE images, so that a name can be checked against texture. Your own images need the Windows application; the web version shows the image of the demo session.
+
+![The image viewer with a point selected](img/04-images.png)
+
+### What the viewer needs
+
+A picture (bmp, tif, jpg or png) is used when a JEOL text file of the same name lies next to it and gives the magnification and the stage position of the image centre. Two more files refine it when present: the .ipr file gives the pixel size and the scan rotation, and the _PosInfo.xml file names the points that the operator placed on that image.
+
+Without an .ipr file the pixel size is taken from the magnification: 120000 / (magnification x image width in pixels) micrometres per pixel.
+
+### Two kinds of evidence
+
+Modalyx keeps two questions apart for every point and image.
+
+- The acquisition link: does the position file of this image name this point?
+- The calibrated position: does the stage position of the point fall inside the area of the image?
+
+| Marker | Meaning |
+|---|---|
+| Green circle | Named by the position file of this image and inside the field. The strongest evidence. |
+| Yellow triangle | Inside the calibrated field, but not named by the position file. |
+| Grey square | Inside the field by coordinates, but analysed on another date than the image. Probably another mount at the same stage position. |
+| White ring | You confirmed that the point belongs to this image. |
+
+The three kinds differ in shape as well as colour, so they can be told apart without colour vision and on a grey printout.
+
+A warning appears above the image when points are named by the position file but fall outside the field. That means the stage calibration or the link needs a look.
+
+### The controls
+
+| Control | What it does |
+|---|---|
+| Image list | Chooses the image. Each entry shows the magnification and how many points are linked or in the field. |
+| zoom and fit | Enlarges or reduces the picture; fit shows the whole image again. Scroll to move around an enlarged image. |
+| mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
+| reverse rotation | Shown for rotated scans. Applies the recorded scan rotation in the opposite sense. |
+| linked points only | Hides the yellow and grey points. |
+| tool: pick, ruler, lasso | What the mouse does on the picture. pick selects a point and drags an enlarged picture; ruler and lasso are described under Measuring and selecting below. |
+| brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
+| auto | Sets brightness and contrast so that the darkest and brightest 1 % of the picture reach black and white. Useful for flat, grey images in which the phases are hard to tell apart. |
+| reset | Returns to the picture as stored. |
+| outliers: previous, next | Shown when analyses are flagged as outliers (section 5). Each press selects the next flagged analysis and shows the image it lies on, so every one can be judged where it sits. The status bar names the analysis and the oxide that sets it apart. |
+| Save annotated image (SVG), (PNG) | Writes the whole image with everything drawn on it (see below). |
+
+Brightness and contrast change the display only. The image file is never altered, and the settings are not part of the project.
+
+![The same image after auto: the phases separate clearly](img/15-image-levels.png)
+
+A scale bar in the lower left corner of the picture gives the size of the field. Its length is a round number of micrometres (or millimetres) taken from the pixel size of the image, and it follows the zoom.
+
+> For a rotated scan the direction of rotation has not been checked against a reference image. Compare two or three landmarks before trusting the positions, and use reverse rotation if they are mirrored about the centre.
+
+### Measuring and selecting
+
+![A ruler drawn across the image](img/22-image-ruler.png)
+
+Choose ruler and drag across the picture to measure a distance, for example a grain size or the width of a reaction rim. The length is shown at the middle of the line in micrometres (or millimetres), from the pixel size of the image, with a number in front. Up to three distances are kept for each image; a fourth replaces the oldest, and clear rulers removes them. They are saved with the project.
+
+Choose lasso and draw an outline around a group of points. On release, every analysis drawn inside the outline is selected, and the bar of the Analyses page appears above the picture: Name as..., Include, Exclude and Set population act on all of them at once. This is the quick way to name the analyses of one grain or one layer. Hold Ctrl or Shift while drawing to add to the selection. The status bar says how many analyses were inside.
+
+Switch back to pick to click single points.
+
+### Saving the annotated image
+
+Save annotated image writes the whole image, whatever the zoom, with the analysis points and their numbers, the scale bar, the measured distances and a legend strip under the picture. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected.
+
+| Format | Use |
+|---|---|
+| SVG | The marks stay vector drawings over the photo, so they can be moved, recoloured or relabelled in a drawing program. |
+| PNG | One picture at the resolution of the photo. |
+
+### Working with a point
+
+Click a marker. The panel on the right shows the analysis and lets you act on it without leaving the image. The same analysis becomes the selected row on the Analyses page.
+
+- The phase list and the use button name the analysis, exactly as on the Analyses page.
+- Include in the phase mean is the same tick as Use.
+- Reason / note is the same note as on the Analyses page.
+- Your verdict for the image shown records whether the point belongs to this image: Belongs here, Does not belong, or clear. A box appears for the reason. A point marked Does not belong is no longer drawn on that image.
+- The oxide table shows the analysis.
+- Images lists every other image that contains the point. Click one to switch to it.
+
+Verdicts are yours. They are stored separately from the automatic evidence, saved with the project and written to the Images sheet of the Excel file, so a reader can see both.
+
+From the Analyses page, the image button in a row opens the best image for that point: an image that names the point first, otherwise the image with the highest magnification that contains it.
+
+## 7. Step 3: Phases
+
+The Phases page holds one column per phase. These compositions are what the mass balance uses.
+
+![The Phases page after building the means](img/05-phases.png)
+
+### The rows
+
+| Row | Meaning |
+|---|---|
+| Name | The name used in the results. Edit it freely. |
+| Type | The phase class. It decides which mineral formula is calculated and whether the phase counts as a melt. |
+| Domain / status | A note such as layer, reaction zone, relict or quench. It is recorded with the result and not used in the calculation. |
+| In the balance | Untick to leave a phase out of the mass balance without deleting it. |
+| Melt (Fe/Mg reference) | Selects the one phase that serves as the melt for Fe restoration. |
+| Restore Fe | Whether lost iron is given back to this phase in the restoration. |
+| Target k | Optional. Fixes the ratio (FeOT/MgO of the phase) / (FeOT/MgO of the melt) instead of taking it from the measured compositions. |
+| Analyses (n) | The number of analyses in the mean, or entered for a typed composition. Hover to list the points. |
+| Minor analytes | Shown when the analyses hold oxides outside the fourteen components, such as NiO: the mean, the standard deviation and the number of analyses of each. They are reported here, in the CSV report and on the Final sheet of the workbook. In the balance they stay together in Other, unless one is given a row of its own. |
+| NiO (own row), and others | One row for every minor oxide that has its own balance row (section 8). Build phase means fills it from the analyses; for a phase entered by hand, type the value. The amount is part of Other. |
+| SiO2 ... CO2 | The composition in wt.%. Hover over a value to see its standard deviation. |
+| Total | The sum of the column. |
+| Formula | The mineral formula on the usual oxygen basis. Hover for the full line, which for pyroxenes, garnets and spinels ends with the Fe3+/total Fe estimated from stoichiometry. |
+| Remove | Deletes the phase. |
+
+Copy table (Markdown) and Copy table (LaTeX), above the table, put the phase compositions on the clipboard as mean +/- 1 SD, with the number of analyses in the column heading, ready to paste into a manuscript. The LaTeX table uses the booktabs rules.
+
+### Ferric iron from stoichiometry
+
+The microprobe measures total iron. For pyroxenes, garnets and spinels (Mg-Al spinel, chromite, magnetite series) Modalyx estimates the ferric part after Droop (1987): with all iron taken as FeO, a mineral that holds ferric iron shows more cations than its formula allows, and Fe3+ = 2X (1 - T/S) per X oxygens, where T is the ideal number of cations and S the number found.
+
+| Mineral | Oxygens X | Cations T |
+|---|---|---|
+| Pyroxene | 6 | 4 |
+| Garnet | 12 | 8 |
+| Spinel | 4 | 3 |
+
+The value is shown on the Formula line and on the Mineral formulae sheet of the workbook. It assumes full sites, no vacancies and a complete analysis, and it is sensitive to small errors in SiO2: treat it as an estimate. The mass balance does not use it; iron is always balanced as total FeO.
+
+### Entering a phase by hand
+
+Add phase (direct entry) adds an empty column. Type the name, choose the type and enter the composition. Use this for a phase analysed elsewhere, for a published composition, or for a fluid entered as its own phase.
+
+Enter iron as FeOT, total iron as FeO. If you have FeO and Fe2O3, FeOT = FeO + 0.89981 x Fe2O3.
+
+Leave H2O and CO2 at zero when they were not measured and work on the dry basis (section 11).
+
+### The melt and the target k
+
+The restoration needs one melt as the reference for the Fe/Mg ratio. When the means are built, the first phase of a melt class is selected; change it with the round button in the Melt row.
+
+Use Target k only with an independent reason, for example an exchange coefficient from the literature for your pressure and temperature. Tick the box and enter the value. Without it, k is the measured ratio, which assumes the iron loss did not disturb the Fe/Mg exchange between the phase and the melt.
+
+## 8. Step 4: Charge
+
+The Charge page describes the run and what was loaded.
+
+![The Charge page](img/06-charge.png)
+
+### Run
+
+Run ID, pressure, temperature, duration, capsule alloy, inner liner, sample-metal contact and notes are free text. They are written to the report and the Excel file. They do not enter the calculation.
+
+> The capsule material alone does not show where iron went. A capsule assay is the independent test.
+
+### Charge geometry
+
+| Geometry | Starting materials | Use it for |
+|---|---|---|
+| Single charge (A) | One | A homogeneous starting mix. |
+| Layered (A \| B) | Two | Two layers. |
+| Sandwich (A \| B \| A) | Two | A middle layer between two layers of the same material. |
+| Sandwich (A \| B \| C) | Three | Three different layers. |
+
+With more than one material, tick Loaded masses were weighed and enter the mass of each layer, from top to bottom, in any one unit. Equal layer thickness does not mean equal mass.
+
+If the masses were not weighed, untick the box. Modalyx then solves the load fractions from the chemistry together with the phase yields and reports the range the data allow (section 10).
+
+### Starting compositions
+
+Enter the composition of each starting material as loaded, in wt.%. The two columns on the right are calculated: the whole-charge bulk, and the same on a dry basis.
+
+Include the H2O and CO2 of volatile-bearing starting materials here. Wet loads are converted to dry inventories before the layers are mixed, so a wet layer and a dry layer combine correctly.
+
+### Uncertainty of the starting composition
+
+Open Uncertainties for Monte Carlo (1 SD) under the table to enter how well the starting materials are known: one standard deviation for each oxide of each material, in wt.%, and for layered charges the weighing error of each layer mass, in the unit of the masses. Zero means exact. The Monte Carlo calculation (section 9) then varies the starting bulk as well as the phase compositions.
+
+When the load fractions are solved from the chemistry there is no weighed bulk to vary, and the starting bulk stays fixed.
+
+### Minor oxides on their own rows
+
+Oxides outside the fourteen components, such as NiO, ZnO or V2O3, are normally balanced together in the Other row. An oxide that one phase concentrates can tell the balance more when it has a row of its own: nickel, for example, sits almost entirely in olivine.
+
+![NiO given a row of its own in the starting composition](img/23-minor-oxide-row.png)
+
+Under the table of starting compositions, type the name of the oxide and press Add row, or press one of the + buttons, which offer the minor analytes measured in the phases. A new row appears at the foot of the table. Enter how much of the oxide each starting material holds. remove takes the row away again.
+
+Three things follow.
+
+- The Phases page gets a row for the oxide. Build phase means fills it with the mean of the analyses that report it. For a phase entered by hand, type the value; a phase left at zero is taken to hold none.
+- Fit settings on the Mass balance page lists the oxide after CO2, with a tick and a scale. Ticked, the oxide is a fitted row of Wet_MB, Dry_MB and the closed comparator. Unticked, it is not fitted and only its residual is reported. The two selected-oxide fits never fit it.
+- The residual chart, the residual table and the reports show the oxide as a row.
+
+The amount stays part of Other in every composition, so that totals do not change: Other must include it, in the starting materials and in the phases. When the oxide is fitted, the Other row balances what is left of Other. A note under the fit warns if a composition lists more of the oxide than its Other holds.
+
+A minor oxide at a few tenths of a percent has little weight beside SiO2 at fifty. To let it count, give it a smaller Scale in Fit settings, of the order of its analytical uncertainty. In the Monte Carlo calculation these rows are held at their phase means.
+
+Use a row of its own only when the oxide was measured in the starting material and in every phase that holds an appreciable amount of it. A value that is missing counts as zero and will pull the balance.
+
+## 9. Step 5: Mass balance
+
+Press Calculate. The page shows the headline numbers, the phase proportions, a comparison of five fits, the Fe restoration and, on request, the Monte Carlo intervals and the CIPW norm of the melt.
+
+![Headline numbers and phase modes](img/07-results.png)
+
+### The headline numbers
+
+| Tile | Meaning |
+|---|---|
+| Apparent Fe deficit | Iron missing from the phases, as a percentage of the iron loaded. Below it, grams of Fe per 100 g of starting material. A negative value is an apparent gain. |
+| Sum of yields | The total mass of the phases per unit mass loaded. 1.000 means the fitted oxides are fully accounted for. |
+| Fit RMSE | The root-mean-square misfit of the fitted oxides, in wt.%. |
+| Fit | The fit used for the headline and whether it solved. |
+
+The bars below are the retained phase modes: the yields scaled to sum to 100 wt.%.
+
+### How the balance works
+
+For each fitted oxide, the starting composition must equal the sum of the phase compositions multiplied by their yields. The yields are found by least squares and cannot be negative. Iron is never fitted. The sum of the yields is not forced to one, because a charge that lost material should not be made to close.
+
+The Fe deficit follows afterwards: D = FeOT loaded - sum of (yield x FeOT of each phase). As a percentage, 100 x D / FeOT loaded. As elemental iron, D x 55.845 / 71.844.
+
+### The five fits
+
+The comparison table gives every quantity for five fits side by side. Agreement between them is the first test of a result.
+
+![Comparison of the five fits](img/08-comparison.png)
+
+| Fit | What it does |
+|---|---|
+| Wet_MB | Uses the compositions as entered, including H2O and CO2. |
+| Dry_MB | Scales the twelve dry oxides of every composition to 100 first, then leaves iron out. |
+| Selected_raw | Fits only the oxides ticked under Subset, as entered. |
+| Selected_norm | Scales the chosen subset to 100, solves for proportions that sum to one, and converts them back to yields. |
+| Closed, Fe included | Fits iron as well and forces closure. It is a comparison only: a fit that is made to close cannot test for a deficit. |
+
+| Row | Meaning |
+|---|---|
+| Status | Solved; inspect fit, or the reason the fit is weak: Too few oxides, or Phases not resolved. |
+| Basis | Wet or dry. |
+| Fe deficit | As a percentage of the iron loaded, as g FeO equivalent per 100 g, and as g Fe per 100 g. |
+| Sum of yields | As in the tile. |
+| Weighted SS and RMSE | The misfit of the fitted oxides. |
+| Fitted oxides / phases | The number of equations and unknowns. |
+| Gram determinant | How independent the phase compositions are. A value near zero means two phases, or a combination of phases, are too alike to be told apart. |
+| Mode and yield of each phase | The result. |
+
+Notes under the table are specific to your project, for example that a wet balance treats the entered H2O and CO2 as measured.
+
+### Oxide residuals
+
+Below the comparison, a bar chart shows the residual of every oxide for the fit that feeds the headline: the calculated value minus the loaded value, in wt.%. Blue bars are fitted oxides; a good fit keeps them near zero. The orange bar is an oxide that was not fitted. For FeOT that bar is the Fe deficit itself, so it points down when iron is missing.
+
+![Oxide residuals, Fe restoration and the start of the Monte Carlo table](img/17-residuals.png)
+
+A large blue bar in one oxide points at a missing phase, a wrong phase composition or a starting composition that is off.
+
+Click a bar to see where that oxide sits: a table under the chart lists, for each phase, its content of the oxide, its yield and the product of the two, which is what the phase contributes to the calculated bulk. Show on the Analyses chart opens the scatter of the Analyses page with that oxide on the vertical axis.
+
+Save SVG and Save PNG (300 dpi), under the chart, write it as a figure (section 12).
+
+Oxide residuals as a table, under the chart, opens the same numbers for all five fits. An asterisk marks the oxides that were fitted.
+
+### Fit settings
+
+Open Fit settings above the Calculate button to change what is fitted.
+
+| Setting | Meaning |
+|---|---|
+| Basis of the selected-oxide fits | Whether Selected_raw and Selected_norm work on the dry or the wet compositions. |
+| Fit used for restoration and Monte Carlo | Which of the first four fits feeds the headline, the restoration and the Monte Carlo calculation. |
+| Full fit | The oxides fitted by Wet_MB and Dry_MB. Iron is never fitted. |
+| Subset | The oxides fitted by Selected_raw and Selected_norm. Choose well-measured oxides that the phases share out differently, typically SiO2, Al2O3, MgO, CaO and Na2O. |
+| Scale (wt.%) | The weight of each oxide: its misfit is divided by this value. A smaller value makes the oxide count more. |
+| Rows after CO2 | Minor oxides that have rows of their own (section 8): whether each is fitted, and its scale. |
+| Monte Carlo draws and Seed | The number of random repeats, and the number that makes them repeatable. |
+| Load-fraction tolerance | How much worse than the best fit a set of load fractions may be and still count as allowed (section 10). |
+| Melt Fe3+/total Fe | The fraction of the melt's iron taken as ferric. It is used for the CIPW norm and for the Fe2+-corrected K_D of the restoration table. |
+| Monte Carlo draws single analyses | Changes what the Monte Carlo calculation measures (see Monte Carlo uncertainty). |
+| Recalculate when the inputs change | Keeps the results on this page up to date without pressing Calculate. |
+
+![Fit settings](img/16-fit-settings.png)
+
+When an input changes after a calculation, a yellow line reminds you to press Calculate again. With Recalculate when the inputs change ticked, the page recalculates by itself as soon as you finish an edit of the phases, the charge or these settings. The Monte Carlo calculation is repeated only if the last calculation included it. The setting applies to the current sitting and is not saved with the project.
+
+### Fe restoration
+
+The restoration answers a what-if question: if the missing iron were put back, and each phase kept its Fe/Mg relation to the melt, what would the phases and their proportions be?
+
+For each phase, k = (FeOT/MgO of the phase) / (FeOT/MgO of the melt). Modalyx finds the melt FeOT/MgO at which the phases together hold exactly the iron that was loaded. All other oxides stay as measured.
+
+| Column | Meaning |
+|---|---|
+| k (total Fe) | The ratio used for the phase: measured, or your Target k. |
+| K_D (Fe2+-Mg) | k divided by (1 - melt Fe3+/total Fe): the exchange coefficient counted with ferrous iron only. Equal to k while Melt Fe3+/total Fe is zero. |
+| Equilibrium K_D | For olivine, orthopyroxene and clinopyroxene: whether K_D (Fe2+-Mg) lies within, below or above the published range for equilibrium with a melt. Empty for other phases. |
+| Measured FeOT, Restored FeOT | Before and after. |
+| Fe added per old mass | The FeO added to one unit of the phase. |
+| Measured mode, Restored mode | The proportions before and after. |
+
+The status reads Conditional restoration when iron is added, and Redistribution, not addition when the deficit is zero or negative.
+
+### The equilibrium check
+
+The k of a mineral is its Fe-Mg exchange coefficient with the melt, K_D = (Fe/Mg of the mineral) / (Fe/Mg of the melt), calculated here with total iron. Experiments give narrow ranges for K_D at equilibrium.
+
+| Mineral | K_D at equilibrium | Source |
+|---|---|---|
+| Olivine | 0.30 +/- 0.03 | Roeder and Emslie (1970); Putirka (2008) |
+| Orthopyroxene | 0.29 +/- 0.06 | Putirka (2008) |
+| Clinopyroxene | 0.28 +/- 0.08 | Putirka (2008) |
+| Garnet | 0.47 +/- 0.08 | Walter (1998); Grove et al. (2013) |
+
+The Equilibrium K_D column reads within in green when K_D (Fe2+-Mg) falls inside the range, and below or above in yellow when it does not. Hover over the entry for the explanation. The CSV report and the Fe_restore sheet of the workbook carry the same check: both values, the reference K_D, its half-width, the verdict and the source.
+
+The published values count only ferrous iron in the melt, while k uses total iron. Enter the Fe3+/total Fe of the melt in Fit settings, from the oxygen fugacity of the run or from a measurement, and Modalyx compares K_D = k / (1 - Fe3+/total Fe) with the range. The same value feeds the CIPW norm, so the two stay consistent. Ferric iron in the mineral is neglected: that is sound for olivine and makes the value a lower bound for pyroxene and spinel. If the ratio is unknown, leave it at zero: a value below the range can then still be an equilibrium pair in an oxidised melt, while a value above the range is not explained by ferric iron.
+
+The garnet range covers two sets of peridotite melting experiments: 0.45 +/- 0.06 at 3 to 7 GPa (Walter, 1998) and 0.51 +/- 0.02 at 2.2 to 2.8 GPa (Grove et al., 2013). Both are for basaltic to komatiitic melts above 1380 C; garnet in cooler or silica-rich melts can lie outside it and still be in equilibrium.
+
+For every plagioclase, a line under the table gives the Ca-Na exchange coefficient with the melt, K_D = (Ca/Na of plagioclase) / (Ca/Na of melt), in moles. It rises with the water dissolved in the melt: mostly below 2 in dry melts (rising with pressure, all below 2.5 up to 20 kbar), about 1.7 at 2 wt.%, 3.4 at 4 wt.% and 5.5 at 6 wt.% H2O (Sisson and Grove, 1993). Read it against the water content you expect; it is not marked as pass or fail.
+
+A mismatch has three common causes: the mineral and the melt did not equilibrate, the mineral rim grew during the quench, or the melt lost iron after the crystals formed. The last one matters here: iron lost late from the melt lowers the Fe/Mg of the melt and raises k. Treat the check as one more piece of evidence about when the iron was lost, not as a verdict.
+
+> The restoration is a sensitivity model, not a recovered equilibrium assemblage. Report it as conditional on the k values.
+
+The restoration needs a melt among the active phases with FeOT and MgO above zero. A melt-free run needs an independent way to allocate the iron.
+
+### Monte Carlo uncertainty
+
+Calculate with Monte Carlo repeats the balance many times. Each time, every phase gets a fresh mean, made by resampling its analyses with replacement. A phase typed in by hand with a standard deviation is varied by that standard deviation instead.
+
+![Fe restoration and Monte Carlo intervals](img/09-restoration-monte-carlo.png)
+
+The table gives the median, the 68 % interval and the 95 % interval of each mode, of the sum of yields and of the Fe deficit. One line above the table gives the verdict.
+
+| Verdict | Meaning |
+|---|---|
+| Fe deficit (95 % interval above zero) | The loss is resolved. |
+| Fe excess (95 % interval below zero) | An apparent gain is resolved. |
+| Indistinguishable from zero | The interval spans zero. This does not demonstrate closure. |
+| Most draws failed | The inputs do not support a balance; examine them before reporting. |
+
+The intervals describe the uncertainty of the phase means. When uncertainties of the starting compositions or of the weighing are entered on the Charge page (section 8), every draw also gets its own starting bulk, and the intervals include those errors; otherwise the starting composition is held fixed, and a note says so. A phase with a single analysis is held fixed and is named in a note.
+
+The calculation needs something to vary: a phase with two or more analyses or an entered standard deviation, or an uncertainty of the starting composition.
+
+Two charts under the table show the draws themselves.
+
+![The Monte Carlo table and its two charts](img/19-monte-carlo-charts.png)
+
+- The histogram on the left is the Fe deficit of every draw. The three vertical lines are the 2.5 %, 50 % and 97.5 % points, the same numbers as in the table. A histogram that stays clear of zero is a resolved deficit.
+- The scatter on the right plots the mode of one phase against the mode of another, one dot per draw. Choose the two phases above the chart. A round cloud means the two modes are determined independently. A narrow diagonal band means the balance trades one phase for the other: their sum is known better than either one. Report such a pair with that caveat.
+
+Save SVG and Save PNG (300 dpi) write the two charts as one figure. Save chart data writes every draw as a CSV table: the Fe deficit and the mode of each phase, one row per draw.
+
+### Uncertainty of the means, or heterogeneity
+
+The Monte Carlo calculation can answer two different questions. Choose with Monte Carlo draws single analyses in Fit settings.
+
+| Setting | Each draw uses | The intervals describe |
+|---|---|---|
+| Off (the default) | For every phase, a fresh mean of its analyses, resampled with replacement | How well the phase means are known. More analyses make the intervals narrower. |
+| On | For every phase, one of its analyses | What the result would be if any single analysis stood for the phase: the effect of zoning and of mixed populations. More analyses do not make these intervals narrower. |
+
+![The same run with single-analysis draws: wider intervals](img/18-heterogeneity.png)
+
+Report the default intervals as the uncertainty of the result. Use the second setting as a test. If the intervals grow many times wider, or the histogram shows two humps, the analyses of some phase are not one population: look at the chart on the Analyses page, and split the phase with Population or exclude the stray analyses. The note under the table always states which of the two was calculated.
+
+### CIPW norm of the melt
+
+![CIPW norm of the melt](img/10-cipw.png)
+
+For every melt among the phases, CIPW norm opens the normative minerals in wt.%, the anorthite content of plagioclase, the Mg number of the silicates and the differentiation index. The norm is volatile-free and normalised to 100 %. The Excel file also holds the volume norm and the density.
+
+## 10. Layered and sandwich charges
+
+The pictures in this section use the synthetic sandwich project crates/mb-core/tests/examples/sandwich_example.json in the repository: 30 % A and 70 % B by mass, with 25 % of the iron missing.
+
+![A sandwich charge whose layer masses were not weighed](img/11-sandwich-charge.png)
+
+When the layer masses were weighed, the whole-charge bulk is the mass-weighted sum of the starting materials, and the balance runs exactly as for a single charge.
+
+When they were not weighed, Modalyx solves the mass fraction of each starting material together with the phase yields. The result section Load fractions solved from chemistry gives the best fit and the feasible range: every set of fractions whose misfit stays within the Load-fraction tolerance of the best one.
+
+![Load fractions solved from the chemistry](img/12-sandwich-result.png)
+
+Read the range, not only the best value. A narrow range means the chemistry fixes the proportions. A wide range means the starting materials are too alike, or the phases too few, to tell.
+
+For an A | B | A sandwich only the total mass of A enters the balance. Chemistry cannot divide it between the two outer layers.
+
+Load fractions are solved on one basis. The fit on the other basis then reads Not available; enter weighed loads to compare wet and dry.
+
+A whole-charge balance assumes the charge reacted as one system. If the layers did not equilibrate, use the Domain / status row on the Phases page to record which phases belong to which layer, and treat the whole-charge modes as an average.
+
+## 11. Volatile-bearing and volatile-free samples
+
+Wet_MB treats the H2O and CO2 you entered as measured quantities. Use it when the volatile contents of the starting material and of the phases are known, for example from a measured loss on ignition and from analysed glasses.
+
+Use the dry basis when dissolved volatiles were not measured, or when a free fluid may have left the charge. Dry_MB scales the twelve dry oxides to 100 before fitting, which removes the unknown volatile content from the problem. Leave H2O and CO2 at zero in the phases in that case.
+
+A fluid that stayed in the charge can be entered as its own phase on the Phases page.
+
+Low totals of hydrous minerals, carbonates and glasses are expected and are never a reason for rejection. Record the reason for any exclusion in Reason / note.
+
+### The volatile budget of the melt
+
+When the starting composition holds H2O or CO2 and a melt is marked, the Mass balance page adds a section Melt volatile budget with two numbers.
+
+| Number | Meaning |
+|---|---|
+| Volatiles if the melt holds them all | The H2O + CO2 of the charge divided by the mass of melt plus those volatiles, in wt.%. An upper bound when hydrous minerals, carbonate or a fluid are present. |
+| By difference | 100 minus the analysed total of the melt. It also holds unanalysed elements, the oxygen of ferric iron and beam effects. |
+
+The two should roughly agree in a closed capsule. A by-difference value well below the first number points to volatile loss or a separate fluid; a value well above it points to something other than volatiles in the gap. The same two numbers are written to the report.
+
+## 12. Saving and exporting
+
+| Action | File | Content |
+|---|---|---|
+| Save, Save as | A .modalyx file of your choice | The whole project. Open it later with Open project or Open recent, or with a double-click when Modalyx was installed with the installer. |
+| Save report (CSV) | mass_balance_report.csv | Inputs, every fit, residuals, restoration, Monte Carlo and CIPW as one table. |
+| Save workbook (Excel) | mass_balance.xlsx | The same on separate sheets, plus the raw data and the image evidence. |
+
+| Save SVG | A .svg file | The chart above the button as a vector drawing on white. |
+| Save PNG (300 dpi) | A .png file | The same drawing as a picture at 300 dots per inch. |
+| Save chart data | A .csv file | The numbers behind the chart. |
+| Save annotated image on Images | A .svg or .png file | The BSE image with points, scale bar, distances and legend (section 6). |
+| Copy table, Copy summary | The clipboard | Phase compositions (Phases page) or the mass-balance summary (Mass balance page) as a Markdown or LaTeX table. |
+| Save table (CSV) on Run series | run_series.csv | The run series table. |
+| Save series on Run series | runs.modalyx-series | The whole series: a copy of every project in the table. |
+
+Chart figures are drawn from the plotted numbers, not copied from the screen. They look the same whatever the window size, the theme or the scroll position, with dark text on a white background. The SVG can be edited in a drawing program and placed in a manuscript at any size.
+
+Copy summary gives the yields and modes of the fit that feeds restoration, the sum of yields, the RMSE and the Fe deficit; after a Monte Carlo calculation the modes and the deficit carry their 68 % intervals.
+
+The two save buttons on the Mass balance page appear after a calculation.
+
+A project file is plain text in the JSON format. Files with the ending .json, as written by earlier versions and by the examples in the repository, open in the same way, and a project may be saved under either ending.
+
+Save writes to the file the project was opened from or last saved to. Save as asks for a new name. Open recent in the sidebar lists the last eight files; the list is kept between sessions on this computer.
+
+| Sheet of the workbook | Content |
+|---|---|
+| Raw data | Every imported analysis with its name, tick, reason and position. |
+| Final | Mean, standard deviation, minimum and maximum of each phase, with the minor analytes below. |
+| Mineral formulae | Cations per formula unit, end-members, and Fe3+/total Fe from stoichiometry for pyroxenes, garnets and spinels. |
+| Images | For each point and image: acquisition link, position in pixels, your verdict and reason. |
+| Inputs | Run description, charge and starting compositions. |
+| Wet_MB, Dry_MB, Selected_raw, Selected_norm, Closed_Fe | One sheet per fit. |
+| Fe_restore | The restoration, with the equilibrium K_D check of each mineral. |
+| Monte_Carlo | The intervals. |
+| Audit | The fit that feeds restoration with live formulas (see below). |
+| CIPW | Weight norm, volume norm and density of each melt. |
+| Manifest | Software version, settings and seed, so the result can be reproduced. |
+
+The Audit sheet holds the yields, the phase compositions and the starting bulk of the fit that feeds restoration as plain numbers, and calculates from them with Excel formulas: the calculated bulk of each oxide (SUMPRODUCT of the yields and the phase row), its residual, the totals, the sum of yields and the three forms of the Fe deficit. A reviewer can follow every number, and changing a yield or a composition in Excel updates the rest. The other sheets hold values only.
+
+In the web version the files are downloaded by the browser.
+
+## 13. Run series
+
+A set of experiments is easier to read side by side. The Run series page puts the results of several saved projects into one table and one chart.
+
+![Four runs compared, with the Fe deficit plotted against temperature](img/21-run-series.png)
+
+Save each run as its own project first. Then press Add project files and choose them all, or drop the files on this page. Add the open project adds the project you are working on, as it is now. The picture here uses four copies of the demo session, saved as projects with different temperatures and iron contents.
+
+Each row is one run. The run details (pressure, temperature, duration) come from its Charge page, and the name is its Run ID, or the file name when the Run ID is empty.
+
+| Column | Meaning |
+|---|---|
+| Fit, Status | The fit that the project uses for restoration and Monte Carlo (Fit settings), and whether it solved. Each run is read on its own chosen fit. |
+| Fe deficit (%), Fe deficit (g Fe / 100 g) | The apparent Fe deficit of that fit. |
+| Sum of yields, RMSE | Recovery and quality of that fit. |
+| Restored melt FeOT/MgO | From the Fe restoration, when it could be calculated. |
+| One column per phase (wt.%) | The retained mode. Phases are matched by name, so give the same phase the same name in every project. |
+
+Sort by run name orders the rows, remove takes one out, and Save table (CSV) writes the table.
+
+Under the table, the chart plots any column against the order in the table, or against temperature, pressure or duration. For these, Modalyx takes the first number in the text of the run detail and brings it to one unit.
+
+| Axis | Unit | Also understood |
+|---|---|---|
+| Temperature | degrees C | K |
+| Pressure | GPa | kbar, MPa, bar |
+| Duration | hours | min, s, d |
+
+So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. A number without a unit is taken as already in the unit of the axis. Runs without a number there are left out, and a line says how many. The CSV table carries the converted values beside the text.
+
+Every project is calculated as it was saved, with its own Monte Carlo settings. Where a run has something to propagate (analyses behind its phase means, or entered uncertainties), the chart draws error bars on the Fe deficit, the sum of yields and the modes: thick for the 68 % interval, thin for the 95 % interval. Hover over a value in the table to read the intervals.
+
+The series belongs to the session and is not stored in a project file. Save series writes it to a file of its own (.modalyx-series) that holds a copy of every project; open that file with Add project files, or drop it on the window, to get the table back.
+
+## 14. Command line
+
+The Windows program also works without its window.
+
+| Command | Result |
+|---|---|
+| modalyx | Opens the window. |
+| modalyx folder | Opens the window with the session folder imported. |
+| modalyx folder --images | The same, starting on the Images page. |
+| modalyx project.json | Opens the project with its results calculated. |
+| modalyx-cli run project.json | Prints the full report as CSV. |
+| modalyx-cli run project.json --mc | The same with the Monte Carlo calculation. |
+| modalyx-cli run project.json --xlsx out.xlsx | Also writes the Excel workbook. |
+| modalyx-cli import folder | Lists every analysis with its suggested phase, total rule and Mg number. |
+| modalyx-cli import folder --xlsx out.xlsx | Accepts every first suggestion, builds the means and writes the workbook. |
+
+`modalyx-cli` is installed beside `modalyx` and takes the same commands. Use it for the commands that print: a shell waits for it, and its output can be redirected to a file (`modalyx-cli run project.modalyx > report.csv`) or piped. `modalyx` itself is a windowed program, and PowerShell neither waits for it nor captures its output.
+
+The last command is a quick first look at a session. It accepts suggestions without review, so do not report its phase means.
+
+## 15. Reading the result
+
+Before reporting a number, go through these checks.
+
+- Do the fits agree? Wet_MB, Dry_MB and the two selected fits should give similar modes and a similar Fe deficit. A fit that disagrees usually points at one poorly measured or poorly chosen oxide.
+- Is the misfit small? An RMSE of a few tenths of a wt.% is typical of good data. A larger value means a phase is missing or a composition is wrong; open Oxide residuals to see which oxide carries it.
+- Is the sum of yields close to one? A sum well below one, beyond what the lost iron explains, means missing mass: an unanalysed phase, lost melt or volatiles.
+- Are the phases resolved? A Gram determinant near zero or the status Phases not resolved means the balance cannot separate two phases.
+- Is the deficit resolved? Run the Monte Carlo calculation and read the verdict.
+- Are the phases homogeneous? Look for entries in the Outlier column, and compare the Monte Carlo intervals with and without single-analysis draws.
+- Do the minerals and the melt agree? The Equilibrium K_D column should read within for olivine and pyroxenes that grew from the melt you analysed.
+
+An apparent Fe deficit is the iron not found in the analysed phases. It is evidence of loss to the capsule only together with independent evidence, such as a capsule assay or an iron-bearing alloy rim. Unanalysed iron-rich phases (sulfide, metal, oxide) also produce an apparent deficit.
+
+A negative deficit, an apparent gain, most often means the starting composition has less iron than was actually loaded, or that an iron-poor phase is over-represented in the means.
+
+## 16. Troubleshooting
+
+| What you see | Likely cause and what to do |
+|---|---|
+| The folder imports no analyses | The folder holds no elem.qnt and wt.qnt files. Choose the session folder, or a folder above it. |
+| A table imports no analyses | The header row has no SiO2 column, or the oxides are in rows instead of columns. |
+| No images are found | The pictures have no JEOL text file of the same name beside them, or that file has no stage position. |
+| Points are mirrored on the image | The instrument maps stage axes the other way. Use mirror X or mirror Y and compare landmarks. |
+| Points are named by the position file but fall outside the field | The stage was recalibrated between the image and the analyses, or the link refers to another image. Do not rely on that image. |
+| Many yellow or grey points on one image | Other samples were analysed at the same stage coordinates. Tick linked points only, or mark them Does not belong. |
+| Glass is suggested as amphibole | The two overlap chemically. Check the texture and use Name ambiguous as glass. |
+| An analysis is red in Total rule | A nominally anhydrous mineral with a total outside 98.5 to 101.5 wt.%. Leave it out, or tick it and write the reason. |
+| Enter the starting composition | The Charge page has no composition for a starting material. |
+| No active phase | Every phase is unticked in the row In the balance. |
+| No feasible non-negative solution | No mixture of the phases with positive amounts matches the starting composition. Check the phase names and the starting composition. |
+| Too few oxides | Fewer fitted oxides than phases. Tick more oxides in Fit settings. |
+| Phases not resolved | Two phases are too alike in the fitted oxides. Add oxides that separate them, or combine the phases. |
+| Restoration is not run | No melt is selected, or the melt has no FeOT or MgO. Select the melt on the Phases page. |
+| Monte Carlo has nothing to propagate | Every phase has a single analysis. Include more analyses. |
+| Results look out of date | A yellow line says the inputs changed. Press Calculate again, or tick Recalculate when the inputs change in Fit settings. |
+| Something was changed or cleared by mistake | Press Ctrl+Z. Click outside any text box first. |
+| The table shows fewer rows than were imported | A filter is active. Empty the filter box and set the list beside it to All analyses. |
+| Many analyses of one phase are flagged as outliers | The phase holds two populations, for example cores and rims. Give them Population labels; each population is then tested on its own. |
+| The BSE image is flat and grey | Press auto on the Images page. |
+| Equilibrium K_D reads above or below | See The equilibrium check in section 9. Check the phase names, and whether rims or quench crystals entered the mean. |
+| Windows warns when the installer starts | The installer is not signed. Choose More info, then Run anyway. |
+
+## 17. Methods and sources
+
+| Quantity | Definition |
+|---|---|
+| Yield | y, grams of a phase per gram loaded. Not forced to sum to one. |
+| Retained mode | The yield of a phase divided by the sum of the yields. |
+| Fit | Minimises the sum over fitted oxides of ((calculated - loaded) / scale) squared, with every yield zero or positive. |
+| Fe deficit | D = FeOT loaded - sum of (yield x FeOT). Percent = 100 D / FeOT loaded. Elemental Fe = D x 55.845 / 71.844. |
+| Total iron | FeOT = FeO + 0.89981 x Fe2O3. |
+| Fe restoration | k = (FeOT/MgO) phase / (FeOT/MgO) melt. Restored FeOT of a phase = k x z x MgO, with z, the melt FeOT/MgO, solved so that the phases hold the loaded iron. |
+| Total rule | 98.5 to 101.5 wt.% inclusive, nominally anhydrous minerals only. |
+| Outlier flag | Modified z-score 0.6745 x (value - median) / MAD above 3.5 in any oxide with a median of at least 0.5 wt.%, within one phase and population of five or more analyses. |
+| Monte Carlo | Default: each draw resamples the analyses of a phase with replacement and averages them. Single-analysis draws: each draw takes one analysis per phase. With entered uncertainties, each draw also varies the starting compositions and the weighed masses. Intervals are percentiles of the draws. |
+| Equilibrium check | K_D(Fe2+-Mg) = k / (1 - melt Fe3+/total Fe), compared with 0.30 +/- 0.03 for olivine, 0.29 +/- 0.06 for orthopyroxene and 0.28 +/- 0.08 for clinopyroxene. |
+| Plagioclase-melt exchange | K_D(Ca-Na) = (Ca/Na) plagioclase / (Ca/Na) melt, in moles. |
+| Fe3+ from stoichiometry | Fe3+ = 2X (1 - T/S) per X oxygens, with T the ideal and S the found number of cations (all Fe as FeO). |
+| Melt volatile budget | 100 V / (M + V), with V the H2O + CO2 of the charge and M the volatile-free mass of melt, compared with 100 minus the analysed total of the melt. |
+| CIPW norm | Standard norm calculation (steps after Johannsen, 1931, as set out by K. Hollocher), volatile-free. |
+
+Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers.
+
+Phase suggestions use the mineral reference of RockMin ID (rockminid.github.io). Cite RockMin ID when you use the suggestions.
+
+## 18. Glossary
+
+| Term | Meaning |
+|---|---|
+| Analysis, spot, point | One microprobe measurement at one position. |
+| BSE image | Back-scattered electron image; brightness follows the mean atomic number. |
+| Bulk | The composition of everything that was loaded. |
+| Charge | The material inside the capsule. |
+| Dry basis | Compositions without H2O and CO2, scaled to 100. |
+| FeOT | Total iron expressed as FeO. |
+| K_D | Exchange coefficient: the Fe/Mg ratio of a mineral divided by that of the melt. |
+| MAD | Median absolute deviation, a measure of spread that single stray values do not inflate. |
+| Mode | The proportion of a phase, in wt.%. |
+| Outlier | An analysis that stands apart from the others of its phase. |
+| Population | A named group of analyses within one phase. |
+| Residual | Calculated minus loaded value of an oxide. |
+| Session | All analyses and images acquired in one sitting at the instrument. |
+| Yield | The mass of a phase per unit mass loaded. |

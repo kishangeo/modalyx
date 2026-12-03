@@ -1,0 +1,208 @@
+//! Charts of the Mass balance page: oxide residuals, and the Monte Carlo draws.
+//! Every chart can be saved as a vector drawing (SVG) or a 300-dpi picture, both drawn from
+//! the numbers and not from the screen; those with many points also as a table.
+//!
+//! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
+
+use crate::svg::{self, Kind, Series};
+use crate::theme;
+use eframe::egui::{self, RichText};
+use egui_plot::{Bar, BarChart, Plot, Points, VLine};
+use mb_core::balance::Fit;
+use mb_core::comp::{NAMES, NDRY};
+use mb_core::mc::McOut;
+
+/// What a chart asks the application to save.
+pub enum Export {
+    /// A text file (SVG drawing or CSV table): file name and content.
+    Data(String, String),
+    /// A PNG picture drawn from this SVG: file name, drawing, pixels per drawing unit.
+    Png(String, String, f32),
+}
+
+/// The "save" buttons under a chart. `drawing` builds its SVG and `data` its CSV when asked for; files are named after `stem`.
+pub fn export_buttons(ui: &mut egui::Ui, stem: &str, drawing: &dyn Fn() -> String, data: Option<&dyn Fn() -> String>, out: &mut Option<Export>) {
+    ui.horizontal(|ui| {
+        if ui.small_button("Save SVG").on_hover_text("Vector drawing on white, for a manuscript figure. It is drawn from the plotted values: window size, theme and scrolling do not matter.").clicked() {
+            *out = Some(Export::Data(format!("{stem}.svg"), drawing()));
+        }
+        if ui.small_button("Save PNG (300 dpi)").on_hover_text("The same drawing as a picture at 300 dots per inch.").clicked() {
+            *out = Some(Export::Png(format!("{stem}.png"), drawing(), 3.125));
+        }
+        if let Some(build) = data {
+            if ui.small_button("Save chart data").on_hover_text("CSV table of the plotted values, for your own plotting program.").clicked() {
+                *out = Some(Export::Data(format!("{stem}.csv"), build()));
+            }
+        }
+    });
+}
+
+fn rgb(c: egui::Color32) -> svg::Rgb {
+    [c.r(), c.g(), c.b()]
+}
+
+/// A plot that leaves the mouse wheel to the page.
+fn plot(id: &str, height: f32) -> Plot<'_> {
+    Plot::new(id).height(height).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false).show_x(false)
+}
+
+/// Calculated minus loaded, per oxide: which oxide carries the misfit. Fe is not fitted, so its bar is the deficit.
+/// A click on a bar puts that oxide in `drill`, for the table of phase contributions.
+pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &mut Option<Export>) {
+    let c = theme::pal(ui);
+    // The dry components, then the minor oxides that have rows of their own.
+    let rows: Vec<(&str, f64, bool)> = (0..NDRY)
+        .map(|i| (NAMES[i], f.resid[i], f.fitted[i]))
+        .chain(f.extra.iter().map(|e| (e.name.as_str(), e.resid, e.fitted)))
+        .filter(|r| r.2 || r.1.abs() > 1e-9)
+        .collect();
+    let bars: Vec<Bar> =
+        rows.iter().enumerate().map(|(k, r)| Bar::new(k as f64, r.1).width(0.6).name(r.0).fill(if r.2 { c.blue } else { c.accent })).collect();
+    let names: Vec<String> = rows.iter().map(|r| r.0.to_string()).collect();
+    ui.label(RichText::new("Calculated minus loaded, wt.%. Blue: fitted oxides. Orange: not fitted (FeOT is the deficit). Click a bar to see what each phase contributes.").size(12.5).color(c.weak));
+    let axis = names.clone();
+    let resp = plot("residual chart", 190.0)
+        .x_axis_formatter(move |mark, _| {
+            let k = mark.value.round();
+            if (mark.value - k).abs() < 1e-6 && k >= 0.0 { axis.get(k as usize).cloned().unwrap_or_default() } else { String::new() }
+        })
+        .show(ui, |pu| pu.bar_chart(BarChart::new(bars)));
+    if let Some(at) = resp.response.interact_pointer_pos().filter(|_| resp.response.clicked()) {
+        let k = resp.transform.value_from_position(at).x.round();
+        *drill = names.get(k as usize).filter(|_| k >= 0.0).cloned();
+    }
+    let drawing = || {
+        let bars = |fitted: bool, col| Series {
+            name: if fitted { "fitted" } else { "not fitted" }.into(),
+            color: rgb(col),
+            kind: Kind::Bars(0.6),
+            pts: rows.iter().enumerate().filter(|(_, r)| r.2 == fitted).map(|(k, r)| [k as f64, r.1]).collect(),
+        };
+        svg::chart(&[svg::Chart {
+            title: format!("Oxide residuals ({})", f.mode.label()),
+            y: "Calculated - loaded (wt.%)".into(),
+            cats: names.clone(),
+            series: vec![bars(true, c.blue), bars(false, c.accent)],
+            ..Default::default()
+        }])
+    };
+    export_buttons(ui, "oxide_residuals", &drawing, None, out);
+}
+
+/// What each phase contributes to one of the fourteen components: yield times its content.
+pub fn contributions(ui: &mut egui::Ui, f: &Fit, oxide: &str) {
+    let Some(i) = NAMES.iter().position(|n| *n == oxide) else {
+        ui.label(format!("{oxide} is a minor-oxide row: its phase values are on the Phases page."));
+        return;
+    };
+    egui::Grid::new("contributions").striped(true).show(ui, |ui| {
+        for h in ["Phase", &format!("{oxide} in the phase (wt.%)"), "Yield", "Contribution (wt.%)", "Share of calculated (%)"] {
+            ui.strong(h);
+        }
+        ui.end_row();
+        for j in 0..f.names.len() {
+            let part = f.y[j] * f.comps[j][i];
+            ui.label(&f.names[j]);
+            ui.label(format!("{:.3}", f.comps[j][i]));
+            ui.label(format!("{:.4}", f.y[j]));
+            ui.label(format!("{part:.3}"));
+            ui.label(if f.calc[i] != 0.0 { format!("{:.1}", 100.0 * part / f.calc[i]) } else { "-".into() });
+            ui.end_row();
+        }
+        for (label, v) in [("Calculated", f.calc[i]), ("Loaded (target)", f.bulk[i]), ("Calculated - loaded", f.resid[i])] {
+            ui.strong(label);
+            ui.label("");
+            ui.label("");
+            ui.label(format!("{v:+.3}"));
+            ui.end_row();
+        }
+    });
+}
+
+/// The feasible draws as a table: Fe deficit and the retained mode of every phase.
+fn draws_csv(m: &McOut) -> String {
+    let mut s = format!("draw,Fe deficit (%),{}\n", m.names.iter().map(|n| format!("\"{} mode (wt.%)\"", n.replace('"', "'"))).collect::<Vec<_>>().join(","));
+    for (k, fe) in m.fe_draws.iter().enumerate() {
+        let modes: Vec<String> = m.mode_draws.iter().map(|d| d.get(k).map_or(String::new(), |v| format!("{:.6}", 100.0 * v))).collect();
+        s += &format!("{},{fe:.6},{}\n", k + 1, modes.join(","));
+    }
+    s
+}
+
+fn histogram(values: &[f64], bins: usize, color: egui::Color32) -> Vec<Bar> {
+    let (lo, hi) = values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(*v), b.max(*v)));
+    if !lo.is_finite() || hi <= lo {
+        return vec![];
+    }
+    let w = (hi - lo) / bins as f64;
+    let mut count = vec![0usize; bins];
+    for v in values {
+        count[(((v - lo) / w) as usize).min(bins - 1)] += 1;
+    }
+    count.iter().enumerate().map(|(k, n)| Bar::new(lo + (k as f64 + 0.5) * w, *n as f64).width(w).fill(color)).collect()
+}
+
+/// Distribution of the Fe deficit over the draws, and any two phase modes against each other.
+/// `pair` holds the two phases of the scatter.
+pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out: &mut Option<Export>) {
+    if m.fe_draws.len() < 10 {
+        return;
+    }
+    let c = theme::pal(ui);
+    let np = m.mode_draws.len();
+    pair.0 = pair.0.min(np.saturating_sub(1));
+    pair.1 = pair.1.min(np.saturating_sub(1));
+    if np > 1 && pair.0 == pair.1 {
+        *pair = (0, 1);
+    }
+    ui.columns(2, |col| {
+        col[0].label(RichText::new("Fe deficit over the draws (%). Lines: 2.5 %, median, 97.5 %.").size(12.5).color(c.weak));
+        plot("mc fe", 200.0).show(&mut col[0], |pu| {
+            pu.bar_chart(BarChart::new(histogram(&m.fe_draws, 30, c.accent.gamma_multiply(0.75))));
+            for (x, col) in [(m.fe_pct.lo95, c.weak), (m.fe_pct.median, c.text), (m.fe_pct.hi95, c.weak)] {
+                pu.vline(VLine::new(x).color(col));
+            }
+        });
+        if np > 1 {
+            col[1].horizontal(|ui| {
+                ui.label(RichText::new("Modes against each other (wt.%):").size(12.5).color(c.weak));
+                for (salt, v) in [("mc x", &mut pair.0), ("mc y", &mut pair.1)] {
+                    egui::ComboBox::from_id_salt(salt).selected_text(m.names[*v].clone()).show_ui(ui, |ui| {
+                        for (k, n) in m.names.iter().enumerate() {
+                            ui.selectable_value(v, k, n);
+                        }
+                    });
+                }
+            });
+            // ponytail: at most 3000 points drawn; thin the draws further if a larger run makes this slow.
+            let pts: Vec<[f64; 2]> = m.mode_draws[pair.0].iter().zip(&m.mode_draws[pair.1]).take(3000).map(|(a, b)| [100.0 * a, 100.0 * b]).collect();
+            plot("mc pair", 200.0).x_axis_label(m.names[pair.0].clone()).y_axis_label(m.names[pair.1].clone()).show(&mut col[1], |pu| {
+                pu.points(Points::new(pts).radius(1.5_f32).color(c.teal.gamma_multiply(0.7)));
+            });
+            col[1].label(RichText::new("A narrow diagonal band means the two phases trade off against each other: the fit separates them poorly.").size(12.5).color(c.weak));
+        }
+    });
+    let drawing = || {
+        let hist = histogram(&m.fe_draws, 30, c.accent);
+        let w = if hist.len() > 1 { hist[1].argument - hist[0].argument } else { 1.0 };
+        let mut panels = vec![svg::Chart {
+            title: "Fe deficit over the Monte Carlo draws".into(),
+            x: "Fe deficit (% of initial Fe); lines: 2.5 %, median, 97.5 %".into(),
+            y: "Draws".into(),
+            series: vec![Series { name: String::new(), color: rgb(c.accent), kind: Kind::Bars(w), pts: hist.iter().map(|b| [b.argument, b.value]).collect() }],
+            vlines: vec![m.fe_pct.lo95, m.fe_pct.median, m.fe_pct.hi95],
+            ..Default::default()
+        }];
+        if np > 1 {
+            panels.push(svg::Chart {
+                title: "Phase modes against each other".into(),
+                x: format!("{} (wt.%)", m.names[pair.0]),
+                y: format!("{} (wt.%)", m.names[pair.1]),
+                series: vec![Series { name: String::new(), color: rgb(c.teal), kind: Kind::Points(1.6), pts: m.mode_draws[pair.0].iter().zip(&m.mode_draws[pair.1]).take(3000).map(|(a, b)| [100.0 * a, 100.0 * b]).collect() }],
+                ..Default::default()
+            });
+        }
+        svg::chart(&panels)
+    };
+    export_buttons(ui, "monte_carlo", &drawing, Some(&|| draws_csv(m)), out);
+}

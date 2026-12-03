@@ -8,7 +8,7 @@
 //!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 
-use crate::comp::{self, Comp, CO2, FE, H2O, N, NAMES};
+use crate::comp::{self, Comp, CO2, FE, H2O, N, NAMES, OTHER};
 use crate::solve::{bounded_ls, det};
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,35 @@ pub struct Spec {
     pub subset: [bool; N],
     /// Scalar oxide scales a_i; 1 = ordinary least squares. A scale <= 0 drops the row.
     pub scale: [f64; N],
+    /// Minor oxides balanced on rows of their own (NiO, ZnO ...), after the 14 components.
+    #[serde(default)]
+    pub extra: Vec<Extra>,
+}
+
+/// A minor oxide with its own balance row. Its amount is part of "Other" in every
+/// composition; when the row is fitted, that amount is taken out of the Other row.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Extra {
+    pub name: String,
+    /// Fitted in the full-selector fits (Wet_MB, Dry_MB, closed comparator); otherwise reported only.
+    pub fit: bool,
+    pub scale: f64,
+    /// wt.% in the whole-charge bulk as loaded; filled by `project::run`.
+    #[serde(skip)]
+    pub bulk: f64,
+    /// wt.% in each phase, in the order of the phase slice; filled by `project::run`.
+    #[serde(skip)]
+    pub phases: Vec<f64>,
+}
+
+/// One minor-oxide row of a fit, on the fitted basis.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ExtraFit {
+    pub name: String,
+    pub bulk: f64,
+    pub calc: f64,
+    pub resid: f64,
+    pub fitted: bool,
 }
 
 impl Default for Spec {
@@ -72,7 +101,7 @@ impl Default for Spec {
         for n in ["SiO2", "Al2O3", "MgO", "CaO", "Na2O"] {
             subset[comp::index(n).unwrap()] = true;
         }
-        Spec { selected_dry: true, full, subset, scale: [1.0; N] }
+        Spec { selected_dry: true, full, subset, scale: [1.0; N], extra: vec![] }
     }
 }
 
@@ -100,6 +129,9 @@ pub struct Fit {
     pub calc: Comp,
     /// calc - bulk for every component, including held-out ones (FeOT among them).
     pub resid: Comp,
+    /// Minor-oxide rows (`Spec::extra`), fitted or reported only.
+    #[serde(default)]
+    pub extra: Vec<ExtraFit>,
     /// Signed apparent deficit D = B_FeOT - sum(y_j C_FeOT,j), g FeO equivalent per 100 g initial.
     pub fe_d: f64,
     /// 100 D / B_FeOT; None when the initial FeOT is zero.
@@ -154,6 +186,28 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
     let np = idx.len();
     let all: Vec<usize> = (0..np).collect();
 
+    // Minor-oxide rows, on the fitted basis: they scale with the dry total like every dry row.
+    let factor = |c: &Comp| if dry_basis { 100.0 / comp::dry_total(c) } else { 1.0 };
+    let full_selector = !matches!(mode, Mode::SelectedRaw | Mode::SelectedNorm);
+    // (bulk, value in each fitted phase, fitted, scale)
+    let ex: Vec<(f64, Vec<f64>, bool, f64)> = spec
+        .extra
+        .iter()
+        .map(|e| {
+            let per = idx.iter().map(|&j| e.phases.get(j).copied().unwrap_or(0.0) * factor(&phases[j].comp)).collect();
+            (e.bulk * factor(bulk), per, full_selector && e.fit && e.scale > 0.0, e.scale)
+        })
+        .collect();
+    let exf: Vec<&(f64, Vec<f64>, bool, f64)> = ex.iter().filter(|e| e.2).collect();
+    let mut notes = vec![];
+    // A fitted minor oxide leaves the Other row, which then balances the rest of Other.
+    let rest = |c: &Comp, i: usize, minor: f64| if i == OTHER { (c[i] - minor).max(0.0) } else { c[i] };
+    let b_minor: f64 = exf.iter().map(|e| e.0).sum();
+    let c_minor: Vec<f64> = (0..np).map(|j| exf.iter().map(|e| e.1[j]).sum()).collect();
+    if b_minor > b[OTHER] + 1e-9 || (0..np).any(|j| c_minor[j] > comps[j][OTHER] + 1e-9) {
+        notes.push("A minor oxide with its own row exceeds the Other of a composition: Other must include the minor oxides. The rest of Other was taken as zero there.".into());
+    }
+
     // Columns and target in the fitted space (subset-normalised for Selected_norm).
     let (cols, target, back): (Vec<Vec<f64>>, Vec<f64>, Vec<f64>) = if mode == Mode::SelectedNorm {
         let sb: f64 = rows.iter().map(|&i| b[i]).sum();
@@ -176,23 +230,24 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
         (cols, rows.iter().map(|&i| 100.0 * b[i] / sb).collect(), back)
     } else {
         (
-            comps.iter().map(|c| rows.iter().map(|&i| c[i]).collect()).collect(),
-            rows.iter().map(|&i| b[i]).collect(),
+            (0..np).map(|j| rows.iter().map(|&i| rest(&comps[j], i, c_minor[j])).chain(exf.iter().map(|e| e.1[j])).collect()).collect(),
+            rows.iter().map(|&i| rest(&b, i, b_minor)).chain(exf.iter().map(|e| e.0)).collect(),
             vec![1.0; np],
         )
     };
-    let a: Vec<Vec<f64>> = (0..rows.len())
-        .map(|r| (0..np).map(|j| cols[j][r] / spec.scale[rows[r]]).collect())
-        .collect();
-    let t: Vec<f64> = (0..rows.len()).map(|r| target[r] / spec.scale[rows[r]]).collect();
+    // One scale per fitted row: the selected components, then the fitted minor oxides.
+    let scales: Vec<f64> = rows.iter().map(|&i| spec.scale[i]).chain(exf.iter().map(|e| e.3)).take(target.len()).collect();
+    let nr = target.len();
+    let a: Vec<Vec<f64>> = (0..nr).map(|r| (0..np).map(|j| cols[j][r] / scales[r]).collect()).collect();
+    let t: Vec<f64> = (0..nr).map(|r| target[r] / scales[r]).collect();
     let closed = matches!(mode, Mode::SelectedNorm | Mode::ClosedFe);
     let sol = bounded_ls(&a, &t, np, closed.then_some(&all[..]))
         .ok_or("No feasible non-negative solution")?;
 
-    let rmse = ((0..rows.len())
+    let rmse = ((0..nr)
         .map(|r| ((0..np).map(|j| cols[j][r] * sol.x[j]).sum::<f64>() - target[r]).powi(2))
         .sum::<f64>()
-        / rows.len() as f64)
+        / nr as f64)
         .sqrt();
     let y: Vec<f64> = (0..np).map(|j| sol.x[j] * back[j]).collect();
     let sum_y: f64 = y.iter().sum();
@@ -204,11 +259,19 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
         resid[i] = calc[i] - b[i];
     }
     let fe_d = b[FE] - calc[FE];
+    let extra: Vec<ExtraFit> = spec
+        .extra
+        .iter()
+        .zip(&ex)
+        .map(|(e, x)| {
+            let calc: f64 = (0..np).map(|j| y[j] * x.1[j]).sum();
+            ExtraFit { name: e.name.clone(), bulk: x.0, calc, resid: calc - x.0, fitted: x.2 }
+        })
+        .collect();
 
     // Scaled Gram matrix (cosines between weighted phase vectors), as in the workbook.
-    let dot = |p: usize, q: usize| -> f64 { (0..rows.len()).map(|r| a[r][p] * a[r][q]).sum() };
+    let dot = |p: usize, q: usize| -> f64 { (0..nr).map(|r| a[r][p] * a[r][q]).sum() };
     let mut gram = vec![vec![0.0; np]; np];
-    let mut notes = vec![];
     for p in 0..np {
         for q in 0..np {
             let d = (dot(p, p) * dot(q, q)).sqrt();
@@ -233,7 +296,7 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
     if b[FE] > 0.0 && comps.iter().any(|c| c[FE] > 50.0) && mode != Mode::ClosedFe {
         notes.push("An Fe-dominated phase is present: excluding Fe from the fit removes most of the leverage on its amount.".into());
     }
-    let status = if rows.len() < np {
+    let status = if nr < np {
         "Too few oxides".to_string()
     } else if gram_det.abs() < 1e-12 {
         "Phases not resolved".to_string()
@@ -250,12 +313,13 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
         sum_y,
         wss: sol.ss,
         rmse,
-        n_fit: rows.len(),
+        n_fit: nr,
         fitted,
         bulk: b,
         comps,
         calc,
         resid,
+        extra,
         fe_d,
         fe_pct: (b[FE] > 0.0).then(|| 100.0 * fe_d / b[FE]),
         fe_elem: fe_d * 55.845 / 71.844,
@@ -267,5 +331,56 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
 
 /// Residual table as text lines "oxide, target, calculated, calc - target, fitted".
 pub fn residual_rows(f: &Fit) -> Vec<(String, f64, f64, f64, bool)> {
-    (0..N).map(|i| (NAMES[i].to_string(), f.bulk[i], f.calc[i], f.resid[i], f.fitted[i])).collect()
+    (0..N)
+        .map(|i| (NAMES[i].to_string(), f.bulk[i], f.calc[i], f.resid[i], f.fitted[i]))
+        .chain(f.extra.iter().map(|e| (e.name.clone(), e.bulk, e.calc, e.resid, e.fitted)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A minor oxide on its own row: exact when consistent, and it carries weight when fitted.
+    #[test]
+    fn minor_oxide_rows() {
+        let c = |pairs: &[(&str, f64)]| comp::from_pairs(pairs.iter().copied());
+        let ol = c(&[("SiO2", 40.0), ("MgO", 45.0), ("FeO", 14.0), ("NiO", 0.4), ("ZnO", 0.6)]);
+        let melt = c(&[("SiO2", 50.0), ("Al2O3", 15.0), ("CaO", 10.0), ("MgO", 10.0), ("FeO", 10.0), ("NiO", 0.05), ("ZnO", 0.45), ("H2O", 4.5)]);
+        let phases: Vec<Phase> =
+            [("Olivine", ol), ("Melt", melt)].map(|(n, comp)| Phase { name: n.into(), comp, active: true, restore: true, k_override: None }).into();
+        let mut bulk = [0.0; N];
+        for i in 0..N {
+            bulk[i] = 0.3 * ol[i] + 0.7 * melt[i];
+        }
+        bulk[FE] += 2.0; // iron that is no longer in the phases
+        let nio = 0.3 * 0.4 + 0.7 * 0.05;
+        let mut spec = Spec::default();
+        spec.extra = vec![Extra { name: "NiO".into(), fit: true, scale: 1.0, bulk: nio, phases: vec![0.4, 0.05] }];
+        let base = Spec::default();
+        for mode in [Mode::Wet, Mode::Dry] {
+            let (f, f0) = (fit(&bulk, &phases, &spec, mode).unwrap(), fit(&bulk, &phases, &base, mode).unwrap());
+            assert_eq!((f.n_fit, f.extra.len(), f.extra[0].fitted), (f0.n_fit + 1, 1, true));
+            assert!(f.rmse < 1e-9 && f.extra[0].resid.abs() < 1e-9, "{mode:?} {} {}", f.rmse, f.extra[0].resid);
+            assert!(f.y.iter().zip(&f0.y).all(|(a, b)| (a - b).abs() < 1e-9));
+            assert!(f.notes.iter().all(|n| !n.contains("exceeds")));
+        }
+        // Reported only: not a fitted row, and not fitted in the subset fits.
+        spec.extra[0].fit = false;
+        let f = fit(&bulk, &phases, &spec, Mode::Wet).unwrap();
+        assert!(!f.extra[0].fitted && f.extra[0].resid.abs() < 1e-9 && f.n_fit == 11);
+        spec.extra[0].fit = true;
+        assert!(!fit(&bulk, &phases, &spec, Mode::SelectedRaw).unwrap().extra[0].fitted);
+        // A wrong bulk value shows as a residual of that row; a small scale gives the row weight on the yields.
+        spec.extra[0].bulk = nio + 0.1;
+        let f = fit(&bulk, &phases, &spec, Mode::Wet).unwrap();
+        assert!(f.extra[0].resid < -0.05 && f.rmse > 1e-3);
+        spec.extra[0].scale = 0.01;
+        let g = fit(&bulk, &phases, &spec, Mode::Wet).unwrap();
+        assert!(g.extra[0].resid.abs() < f.extra[0].resid.abs() && (g.y[0] - f.y[0]).abs() > 1e-3);
+        // More of the minor oxide than Other holds is flagged.
+        spec.extra[0].bulk = 5.0;
+        assert!(fit(&bulk, &phases, &spec, Mode::Wet).unwrap().notes.iter().any(|n| n.contains("exceeds")));
+        assert_eq!(residual_rows(&f).len(), N + 1);
+    }
 }

@@ -203,7 +203,8 @@ pub fn bar(ui: &mut egui::Ui, label: &str, frac: f64, value: &str, color: Color3
 }
 
 /// Sidebar row: step badge, label and a quiet count. Returns true when clicked.
-pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &str) -> bool {
+/// `flag` puts a dot on the badge (something on that page needs a look) and gives the reason on hover.
+pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &str, flag: Option<(egui::Color32, String)>) -> bool {
     let p = pal(ui);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
     let painter = ui.painter();
@@ -218,7 +219,15 @@ pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &
     painter.text(c, egui::Align2::CENTER_CENTER, badge, bold(12.0), if selected { p.on_accent } else { p.text });
     painter.text(rect.left_center() + egui::vec2(46.0, 0.0), egui::Align2::LEFT_CENTER, label, if selected { bold(14.5) } else { FontId::proportional(14.5) }, p.text);
     painter.text(rect.right_center() - egui::vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, count, FontId::proportional(12.0), p.weak);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    match flag {
+        Some((col, why)) => {
+            painter.circle_filled(c + egui::vec2(9.0, -9.0), 5.0, p.panel);
+            painter.circle_filled(c + egui::vec2(9.0, -9.0), 3.8, col);
+            resp.on_hover_text(why).clicked()
+        }
+        None => resp.clicked(),
+    }
 }
 
 /// Logo mark: a ring of phase proportions that does not close; the gap is the iron

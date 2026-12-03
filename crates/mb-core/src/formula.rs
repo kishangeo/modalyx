@@ -1,5 +1,5 @@
 //! Atoms per formula unit on an oxygen basis and simple endmember proportions.
-//! All Fe is taken as Fe2+ (total iron as FeO); nothing here estimates Fe3+.
+//! Formulae take all Fe as Fe2+ (total iron as FeO); `droop` estimates Fe3+ from the cation excess.
 //!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 
@@ -61,6 +61,22 @@ pub fn ideal(choice: &str) -> Option<(f64, f64)> {
     })
 }
 
+/// Stoichiometric Fe3+/total Fe after Droop (1987): F = 2X(1 - T/S) Fe3+ per X oxygens,
+/// with T the ideal cation sum and S the cation sum found with all Fe as FeO.
+/// For spinels, pyroxenes and garnets; None for other choices or without Fe. Clamped to 0..1:
+/// a cation deficit (S < T) gives 0. It assumes full sites, no vacancies and a complete analysis.
+pub fn droop(choice: &str, c: &Comp) -> Option<f64> {
+    let (x, t) = match choice {
+        "Orthopyroxene" | "Clinopyroxene" => (6.0, 4.0),
+        "Garnet" => (12.0, 8.0),
+        "Mg-Al spinel" | "Chromite/Cr-spinel" | "Magnetite series" => (4.0, 3.0),
+        _ => return None,
+    };
+    let (a, s) = apfu(c, x)?;
+    let fe = a[FE] * t / s;
+    (fe > 0.0).then(|| (2.0 * x * (1.0 - t / s) / fe).clamp(0.0, 1.0))
+}
+
 /// Relative departure of the cation sum from the ideal; None when the choice has no fixed formula.
 pub fn stoich_error(choice: &str, c: &Comp) -> Option<f64> {
     let (o, ideal) = ideal(choice)?;
@@ -76,8 +92,9 @@ pub fn mg_number(c: &Comp) -> Option<f64> {
 
 /// One-line formula summary for the review tables.
 pub fn summary(choice: &str, c: &Comp) -> String {
+    let fe3 = droop(choice, c).map_or(String::new(), |f| format!("; Fe3+/total Fe {f:.2} from stoichiometry (Droop 1987)"));
     let Some((o, ideal)) = ideal(choice) else {
-        return mg_number(c).map_or(String::new(), |m| format!("Mg# {m:.1}"));
+        return mg_number(c).map_or(String::new(), |m| format!("Mg# {m:.1}{fe3}"));
     };
     let Some((a, sum)) = apfu(c, o) else { return String::new() };
     let pct = |x: f64, t: f64| if t > 0.0 { 100.0 * x / t } else { 0.0 };
@@ -103,7 +120,7 @@ pub fn summary(choice: &str, c: &Comp) -> String {
         }
         _ => format!("Si {:.3} Al {:.3}", a[SI], a[AL]),
     };
-    format!("{detail}; cations {sum:.3} per {o:.0} O (ideal {ideal:.0}); all Fe as Fe2+")
+    format!("{detail}; cations {sum:.3} per {o:.0} O (ideal {ideal:.0}); all Fe as Fe2+{fe3}")
 }
 
 #[cfg(test)]
@@ -120,5 +137,12 @@ mod tests {
         let di = from_pairs([("SiO2", 55.49), ("MgO", 18.61), ("CaO", 25.90)]);
         assert!(stoich_error("Clinopyroxene", &di).unwrap().abs() < 1e-3);
         assert!(summary("Clinopyroxene", &di).starts_with("En 50.0 Fs 0.0 Wo 50.0"));
+        // Magnetite Fe3O4 reported as FeO: two of three Fe are ferric. Fayalite-free diopside has no Fe; hedenbergite has none ferric.
+        let mt = from_pairs([("FeO", 93.09)]);
+        assert!((droop("Magnetite series", &mt).unwrap() - 2.0 / 3.0).abs() < 1e-3);
+        let hd = from_pairs([("SiO2", 48.44), ("FeO", 28.96), ("CaO", 22.60)]);
+        assert!(droop("Clinopyroxene", &hd).unwrap() < 0.01);
+        assert_eq!(droop("Clinopyroxene", &di), None);
+        assert_eq!(droop("Olivine", &fo), None);
     }
 }

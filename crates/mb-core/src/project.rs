@@ -7,7 +7,7 @@
 use crate::balance::{fit, Fit, Mode, Phase, Spec};
 use crate::charge::{joint, Charge, Joint};
 use crate::cipw::{self, Norm};
-use crate::comp::{Comp, N, NAMES};
+use crate::comp::{Comp, NAMES};
 use crate::mc::{self, McOut};
 use crate::restore::{restore, Restore};
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,10 @@ pub struct PhaseEntry {
     pub spot_ids: Vec<String>,
     /// Sample SD of the mean's analyses, or a user-entered uncertainty.
     pub sd: Option<Comp>,
+    /// Minor analytes of the analyses that have no row of their own (NiO, BaO, F ...):
+    /// (name, mean wt.%, sample SD, analyses that report it). Balanced together as "Other".
+    #[serde(default)]
+    pub minor: Vec<(String, f64, Option<f64>, usize)>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -53,15 +57,18 @@ pub struct Project {
     pub joint_tol: f64,
     pub seed: u64,
     pub draws: usize,
-    /// Fe3+/(total Fe) used for the CIPW norm of the melt (0 = all Fe as FeO).
+    /// Melt Fe3+/(total Fe): used for the CIPW norm of the melt and for the Fe2+-corrected K_D (0 = all Fe as FeO).
     #[serde(default)]
     pub cipw_fe3: f64,
+    /// Monte Carlo draws one analysis per phase (heterogeneity) instead of a resampled mean.
+    #[serde(default)]
+    pub mc_single: bool,
 }
 
 impl Default for Project {
     fn default() -> Self {
         Project {
-            software: format!("mb-core {}", env!("CARGO_PKG_VERSION")),
+            software: SOFTWARE.into(),
             meta: Meta::default(),
             charge: Charge::default(),
             phases: vec![],
@@ -72,6 +79,7 @@ impl Default for Project {
             seed: 20261202,
             draws: 2000,
             cipw_fe3: 0.0,
+            mc_single: false,
         }
     }
 }
@@ -112,6 +120,19 @@ pub fn run(p: &Project, with_mc: bool) -> Results {
         }
     }
     let Ok(bulk) = out.bulk.clone() else { return out };
+    // Minor-oxide rows: the whole-charge value mixes the materials like every other component.
+    let mut spec = p.spec.clone();
+    let mats = &p.charge.materials;
+    let shares: Vec<f64> = match &out.joint {
+        // Solved fractions are on the fitted basis: on the dry basis each material's value is scaled with its dry total.
+        Some(Ok(j)) => (0..j.s.len()).map(|k| j.s[k] * if j.dry_basis { 100.0 / crate::comp::dry_total(&mats[k].comp) } else { 1.0 }).collect(),
+        _ => out.load_fractions.clone(),
+    };
+    for e in &mut spec.extra {
+        e.bulk = shares.iter().enumerate().map(|(k, s)| s * mats[k].minor_of(&e.name)).sum();
+        e.phases = p.phases.iter().map(|x| x.minor.iter().find(|m| m.0.eq_ignore_ascii_case(&e.name)).map_or(0.0, |m| m.1)).collect();
+    }
+    let p = &Project { spec, ..p.clone() };
     for mode in Mode::ALL {
         // Load fractions solved on one basis give a bulk on that basis only.
         let wet_fit = mode == Mode::Wet || (!p.spec.selected_dry && matches!(mode, Mode::SelectedRaw | Mode::SelectedNorm));
@@ -128,10 +149,48 @@ pub fn run(p: &Project, with_mc: bool) -> Results {
         if with_mc {
             let spots: Vec<Vec<Comp>> = p.phases.iter().map(|e| e.spots.clone()).collect();
             let sds: Vec<Option<Comp>> = p.phases.iter().map(|e| e.sd).collect();
-            out.mc = Some(mc::run(&bulk, None, &phases, &spots, &sds, &p.spec, p.source, p.seed, p.draws));
+            // Solved load fractions have no weighed bulk to perturb: the bulk stays fixed then.
+            let draw = |rng: &mut mc::Rng| p.charge.draw(rng);
+            let bulk_draw: Option<&dyn Fn(&mut mc::Rng) -> Option<Comp>> = if !unknown && p.charge.uncertain() { Some(&draw) } else { None };
+            out.mc = Some(mc::run(&bulk, bulk_draw, &phases, &spots, &sds, &p.spec, p.source, p.seed, p.draws, p.mc_single));
         }
     }
     out
+}
+
+/// Apparent k (total Fe) turned into the Fe2+-Mg exchange coefficient with the melt:
+/// K_D = k / (1 - melt Fe3+/total Fe). Fe3+ in the mineral is neglected (good for olivine, a lower bound for pyroxene and spinel).
+pub fn kd_fe2(p: &Project, k: f64) -> f64 {
+    k / (1.0 - p.cipw_fe3).max(1e-9)
+}
+
+/// Volatile budget of the melt on the fit that feeds restoration, for a volatile-bearing charge:
+/// (wt.% H2O + CO2 the melt would hold if it kept all of the charge's volatiles, 100 - analysed total of the melt).
+/// The first is an upper bound when hydrous minerals, carbonate or a fluid are present; the second also
+/// holds unanalysed elements, Fe3+ oxygen and beam effects. None without volatiles, melt or yield.
+pub fn melt_volatiles(p: &Project, r: &Results) -> Option<(f64, f64)> {
+    let bulk = r.bulk.as_ref().ok()?;
+    let v = bulk[crate::comp::H2O] + bulk[crate::comp::CO2];
+    let f = r.fits.iter().find(|(m, _)| *m == p.source)?.1.as_ref().ok()?;
+    let melt = p.melt?;
+    let y = f.y[f.idx.iter().position(|&j| j == melt)?];
+    let c = &p.phases[melt].phase.comp;
+    // Volatile-free melt mass per 100 g of loaded charge.
+    let m = y * if f.dry_basis { crate::comp::dry_total(bulk) } else { 100.0 * crate::comp::dry_total(c) / crate::comp::total(c).max(1e-9) };
+    (v > 0.0 && m > 0.0).then(|| (100.0 * v / (m + v), 100.0 - crate::comp::total(c)))
+}
+
+/// Mineral-melt exchange checks that are not part of the restoration table: one line per plagioclase.
+pub fn exchange_notes(p: &Project) -> Vec<String> {
+    let Some(melt) = p.melt.and_then(|m| p.phases.get(m)) else { return vec![] };
+    p.phases
+        .iter()
+        .filter(|e| e.choice == "Plagioclase")
+        .filter_map(|e| {
+            let k = crate::qc::kd_ca_na(&e.phase.comp, &melt.phase.comp)?;
+            Some(format!("{}: plagioclase-melt K_D(Ca-Na) = {k:.2}. Equilibrium values: {}.", e.phase.name, crate::qc::KD_CA_NA_GUIDE))
+        })
+        .collect()
 }
 
 fn num(v: f64) -> String {
@@ -162,13 +221,16 @@ pub fn report_csv(p: &Project, r: &Results) -> String {
     s
 }
 
+pub const SOFTWARE: &str = concat!("mb-core ", env!("CARGO_PKG_VERSION"));
+
 /// The report as rows of cells: the CSV and the Excel export are both written from this.
 pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
     let mut s: Vec<Vec<String>> = vec![];
     let mut line = |cells: Vec<String>| s.push(cells);
     line(vec!["Phase mass balance and Fe deficit report".into()]);
-    line(vec!["Author".into(), "Kishan Tiwari".into()]);
-    line(vec!["Software".into(), p.software.clone()]);
+    line(vec!["Author".into(), "Modalyx user".into()]);
+    // The version that calculated this report, not the one that first saved the project.
+    line(vec!["Software".into(), SOFTWARE.into()]);
     for (k, v) in [
         ("Run ID", &p.meta.run_id),
         ("Pressure", &p.meta.pressure),
@@ -204,6 +266,23 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
             .chain(e.phase.comp.iter().map(|v| num(*v)))
             .collect());
     }
+    if p.phases.iter().any(|e| !e.minor.is_empty()) {
+        line(vec![]);
+        line(vec!["Minor analytes (part of Other; those listed under Minor-oxide rows are balanced on their own)".into()]);
+        line(vec!["Phase".into(), "Analyte".into(), "Mean (wt.%)".into(), "SD".into(), "n".into()]);
+        for e in &p.phases {
+            for (name, mean, sd, n) in &e.minor {
+                line(vec![e.phase.name.clone(), name.clone(), num(*mean), sd.map_or(String::new(), num), n.to_string()]);
+            }
+        }
+    }
+    if !p.spec.extra.is_empty() {
+        line(vec![]);
+        line(vec!["Minor-oxide rows".into(), "Fitted".into(), "Scale".into()].into_iter().chain(p.charge.materials.iter().take(p.charge.geometry.n_materials()).map(|m| format!("{} (wt.%)", m.name))).collect());
+        for e in &p.spec.extra {
+            line(vec![e.name.clone(), (e.fit as u8).to_string(), num(e.scale)].into_iter().chain(p.charge.materials.iter().take(p.charge.geometry.n_materials()).map(|m| num(m.minor_of(&e.name)))).collect());
+        }
+    }
     for (mode, f) in &r.fits {
         line(vec![]);
         line(vec![format!("Fit: {}", mode.label())]);
@@ -229,8 +308,8 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
             line(vec![f.names[j].clone(), num(f.y[j]), num(100.0 * f.modes[j])]);
         }
         line(vec!["Oxide".into(), "Target".into(), "Calculated".into(), "Calc - target".into(), "Fitted".into()]);
-        for i in 0..N {
-            line(vec![NAMES[i].into(), num(f.bulk[i]), num(f.calc[i]), num(f.resid[i]), (f.fitted[i] as u8).to_string()]);
+        for (name, bulk, calc, resid, fitted) in crate::balance::residual_rows(f) {
+            line(vec![name, num(bulk), num(calc), num(resid), (fitted as u8).to_string()]);
         }
         for n in &f.notes {
             line(vec!["Note".into(), n.clone()]);
@@ -247,9 +326,29 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
                 line(vec!["Restored melt FeOT/MgO (bisection)".into(), num(x.z)]);
                 line(vec!["Analytic root".into(), num(x.z_direct)]);
                 line(vec!["Fe closure".into(), format!("{:e}", x.fe_closure)]);
-                line(vec!["Phase".into(), "k".into(), "Fe addition per old mass".into(), "Restored yield".into(), "Restored mode (wt.%)".into()]);
+                line(vec![
+                    "Phase".into(),
+                    "k (total Fe)".into(),
+                    "K_D (Fe2+-Mg)".into(),
+                    "Fe addition per old mass".into(),
+                    "Restored yield".into(),
+                    "Restored mode (wt.%)".into(),
+                    "Equilibrium K_D".into(),
+                    "K_D half-width".into(),
+                    "K_D (Fe2+-Mg) against equilibrium".into(),
+                    "K_D source".into(),
+                ]);
                 for j in 0..f.names.len() {
-                    line(vec![f.names[j].clone(), num(x.k[j]), num(x.delta[j]), num(x.y[j]), num(100.0 * x.modes[j])]);
+                    let mut row = vec![f.names[j].clone(), num(x.k[j]), num(kd_fe2(p, x.k[j])), num(x.delta[j]), num(x.y[j]), num(100.0 * x.modes[j])];
+                    let choice = p.phases.iter().find(|e| e.phase.name == f.names[j]).map(|e| e.choice.as_str());
+                    if let Some((word, mid, half, source)) = choice.and_then(|c| crate::qc::kd_check(c, kd_fe2(p, x.k[j]))) {
+                        row.extend([num(mid), num(half), word.to_string(), source.to_string()]);
+                    }
+                    line(row);
+                }
+                line(vec!["Note".into(), format!("k uses total Fe. K_D (Fe2+-Mg) = k / (1 - melt Fe3+/total Fe), with melt Fe3+/total Fe = {} (the value also used for the CIPW norm); Fe3+ in the minerals is neglected.", p.cipw_fe3)]);
+                for n in exchange_notes(p) {
+                    line(vec!["Note".into(), n]);
                 }
                 line(std::iter::once("Restored composition".to_string()).chain(NAMES.iter().map(|n| n.to_string())).collect());
                 for j in 0..f.names.len() {
@@ -257,6 +356,13 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
                 }
             }
         }
+    }
+    if let Some((implied, by_diff)) = melt_volatiles(p, r) {
+        line(vec![]);
+        line(vec!["Melt volatile budget".into()]);
+        line(vec!["H2O + CO2 in the melt if it holds all volatiles of the charge (wt.%)".into(), num(implied)]);
+        line(vec!["100 - analysed total of the melt (wt.%)".into(), num(by_diff)]);
+        line(vec!["Note".into(), "The first value is an upper bound when hydrous minerals, carbonate or a fluid are present. A by-difference value well below it points to volatile loss or a fluid; well above it, to unanalysed elements, Fe3+ or beam damage.".into()]);
     }
     if let Some(Ok(m)) = &r.mc {
         line(vec![]);
@@ -313,4 +419,49 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
         line(col("Differentiation index", &|x| num(x.1.di)));
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::comp::{from_pairs, Comp, N};
+
+    /// A charge of 60 % olivine and 40 % melt, with 2 wt.% H2O loaded: the checks added with the bulk uncertainty.
+    #[test]
+    fn bulk_uncertainty_volatiles_and_corrected_kd() {
+        let ol: Comp = from_pairs([("SiO2", 40.0), ("FeO", 12.0), ("MgO", 48.0)]);
+        let gl: Comp = from_pairs([("SiO2", 52.0), ("Al2O3", 16.0), ("FeO", 9.0), ("MgO", 9.0), ("CaO", 11.0), ("Na2O", 3.0)]);
+        let mut p = Project::default();
+        let mut bulk = [0.0; N];
+        for i in 0..N {
+            bulk[i] = 0.98 * (0.6 * ol[i] + 0.4 * gl[i]);
+        }
+        bulk[crate::comp::H2O] = 2.0;
+        p.charge.materials[0].comp = bulk;
+        for (name, c, choice) in [("Olivine", ol, "Olivine"), ("Glass", gl, "Silicate glass/melt")] {
+            p.phases.push(PhaseEntry {
+                phase: Phase { name: name.into(), comp: c, active: true, restore: true, k_override: None },
+                choice: choice.into(),
+                domain: String::new(),
+                spots: vec![],
+                spot_ids: vec![],
+                sd: None,
+                minor: vec![],
+            });
+        }
+        p.melt = Some(1);
+        p.draws = 300;
+        // Nothing varies yet.
+        assert!(run(&p, true).mc.unwrap().is_err());
+        p.charge.materials[0].sd[0] = 0.5;
+        let r = run(&p, true);
+        let m = r.mc.clone().unwrap().unwrap();
+        assert!(m.modes[0].hi95 > m.modes[0].lo95, "bulk SD widens the modes");
+        assert!(m.notes.iter().any(|n| n.starts_with("The starting bulk varies")));
+        // 2 g H2O with 0.4 x 98 g of melt: 2 / 41.2 = 4.85 wt.%; the glass total is 100, so nothing by difference.
+        let (implied, by_diff) = melt_volatiles(&p, &r).unwrap();
+        assert!((implied - 100.0 * 2.0 / 41.2).abs() < 0.05 && by_diff.abs() < 1e-9, "{implied} {by_diff}");
+        p.cipw_fe3 = 0.2;
+        assert!((kd_fe2(&p, 0.24) - 0.30).abs() < 1e-12);
+    }
 }

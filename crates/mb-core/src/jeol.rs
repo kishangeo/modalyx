@@ -110,8 +110,43 @@ pub fn parse_qnt(elem: &str, wt: &str, stg: Option<&str>, summary: Option<&str>,
     spots
 }
 
-/// A JEOL `*_mass.csv` / summary table, or any tidy CSV/TSV whose header row names
-/// the oxides. With JEOL `*_all.csv` only the `(Mass%)` columns are taken.
+/// The analyte named by a column header, or None when the column is not an oxide wt.% column.
+/// Taken: an oxide formula (SiO2, Fe2O3, H2O ...), total-iron spellings, and F, Cl, S;
+/// a wt.% unit after the name is allowed. Element wt.%, atom %, k-ratios, beam and
+/// stage columns of instrument exports are left out: they must not reach the total.
+fn analyte(header: &str) -> Option<&str> {
+    let mut n = header.trim();
+    n = n.strip_prefix("Oxide ").unwrap_or(n);
+    for unit in ["(Mass%)", "(mass%)", "(wt%)", "(wt.%)", "(Wt%)", "wt.%", "wt%", "Wt%", "WT%"] {
+        n = n.strip_suffix(unit).unwrap_or(n).trim();
+    }
+    if matches!(n.to_ascii_lowercase().as_str(), "feo*" | "feot" | "feo(t)" | "fe2o3t" | "fe2o3(t)" | "f" | "cl" | "s") {
+        return Some(n);
+    }
+    // Element symbol, optional count, O, optional count.
+    let b = n.as_bytes();
+    if !b.first()?.is_ascii_uppercase() {
+        return None;
+    }
+    let mut i = 1;
+    if b.get(i).is_some_and(u8::is_ascii_lowercase) {
+        i += 1;
+    }
+    while b.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    if b.get(i) != Some(&b'O') {
+        return None;
+    }
+    i += 1;
+    while b.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    (i == b.len()).then_some(n)
+}
+
+/// A JEOL `*_mass.csv` / summary table, a Cameca-style point table, or any tidy CSV/TSV
+/// whose header row names the oxides. With JEOL `*_all.csv` only the `(Mass%)` columns are taken.
 pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
     let split = |l: &str| -> Vec<String> {
         let sep = if l.contains('\t') { '\t' } else { ',' };
@@ -122,6 +157,11 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
     let mut spots = vec![];
     for line in text.lines() {
         let f = split(line);
+        // A sheet can hold several blocks, each under its own header row.
+        if f.iter().any(|c| c.to_ascii_lowercase().starts_with("sio2")) {
+            header = Some(f);
+            continue;
+        }
         let Some(h) = &header else {
             for cell in &f {
                 if let Some(v) = cell.strip_prefix("Group").map(|v| v.trim_start_matches([' ', ':'])) {
@@ -131,11 +171,12 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
                     sample = v.trim().to_string();
                 }
             }
-            if f.iter().any(|c| c.to_ascii_lowercase().starts_with("sio2")) {
-                header = Some(f);
-            }
             continue;
         };
+        // Summary rows of a worked table are not analyses.
+        if f.iter().any(|c| matches!(c.to_ascii_lowercase().as_str(), "mean" | "average" | "avg" | "sd" | "stdev" | "std" | "std dev" | "min" | "max" | "minimum" | "maximum" | "median")) {
+            continue;
+        }
         let mass_only = h.iter().any(|c| c.ends_with("(Mass%)"));
         let mut s = Spot { group: group.clone(), sample: sample.clone(), source: source.to_string(), ..Default::default() };
         let mut xyz = [f64::NAN; 3];
@@ -148,21 +189,24 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
                 None => name.as_str(),
             };
             match lower.trim_end_matches("(mass%)") {
-                "no." | "no" | "point" | "spot" | "id" => s.no = cell.parse().unwrap_or(spots.len() as u32 + 1),
+                "no." | "no" | "point" | "spot" | "id" | "point#" | "point #" | "#" => s.no = cell.parse().unwrap_or(spots.len() as u32 + 1),
                 "comment" | "phase" | "label" => s.comment = cell.clone(),
+                "dataset/point" | "sample" | "sample name" | "name" if !cell.is_empty() => s.sample = cell.clone(),
+                "group" if !cell.is_empty() => s.group = cell.clone(),
+                "date" | "time" | "date/time" => s.time = cell.clone(),
                 "total" => s.total = num.unwrap_or(f64::NAN),
                 "x" => xyz[0] = num.unwrap_or(f64::NAN),
                 "y" => xyz[1] = num.unwrap_or(f64::NAN),
                 "z" => xyz[2] = num.unwrap_or(f64::NAN),
-                l if l.starts_with("delta") || l.is_empty() => {}
                 _ => {
-                    if let Some(v) = num {
-                        s.oxides.push((name.to_string(), v));
+                    if let (Some(a), Some(v)) = (analyte(name), num) {
+                        s.oxides.push((a.to_string(), v));
                     }
                 }
             }
         }
-        if s.oxides.is_empty() {
+        // A row with one or two numbers under oxide headings is a note or a statistic, not an analysis.
+        if s.oxides.len() < 3 {
             continue;
         }
         if s.no == 0 {
@@ -198,6 +242,27 @@ mod tests {
         assert_eq!(s[0].comment, "cpx core");
         assert_eq!(s[0].time, "2024/02/10 04:40:23");
         assert_eq!(s[1].comp()[crate::comp::FE], 2.436);
+    }
+
+    #[test]
+    fn reads_instrument_point_table() {
+        // Cameca-style export: a label per point, element and beam columns beside the oxides.
+        let t = "DataSet/Point\tNa2O\tSiO2 wt%\tFeO\tNiO\tTotal\tX\tY\tZ\tBeam X\tSi WT%\tComment\tPoint#\tDate\n\
+                 1 / 1 . \t0.5\t40.1\t10.2\t0.3\t51.1\t100\t200\t30\t512\t18.7\tol core\t7\t03/12/2026\n";
+        let s = parse_table(t, "test");
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].oxides, vec![("Na2O".into(), 0.5), ("SiO2".into(), 40.1), ("FeO".into(), 10.2), ("NiO".into(), 0.3)]);
+        assert_eq!((s[0].sample.as_str(), s[0].no, s[0].comment.as_str(), s[0].total), ("1 / 1 .", 7, "ol core", 51.1));
+        assert_eq!(s[0].stage, Some([100.0, 200.0, 30.0]));
+        assert_eq!(s[0].time, "03/12/2026");
+        // Two blocks with their own headers and column order; the Mean row is not an analysis.
+        let t = "Spot,SiO2,MgO,FeO\na,40,45,14\nMean,40,45,14\nNiO mean,0.3,,\n\nSpot,MgO,SiO2,FeO\nb,30,55,12\n";
+        let s = parse_table(t, "test");
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[1].oxides, vec![("MgO".into(), 30.0), ("SiO2".into(), 55.0), ("FeO".into(), 12.0)]);
+        for (h, want) in [("H2O", true), ("CO2", true), ("P2O5", true), ("Cl", true), ("No", false), ("Si", false), ("SiO2(Atom%)", false), ("Beam Current", false)] {
+            assert_eq!(analyte(h).is_some(), want, "{h}");
+        }
     }
 
     #[test]

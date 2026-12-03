@@ -16,3 +16,6 @@
 
 # Local tool settings
 /.claude/
+
+# Copyrighted papers: never commit
+Papers_Mass balance/

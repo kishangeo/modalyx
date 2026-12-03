@@ -36,6 +36,17 @@ pub struct Quant {
     pub hi95: f64,
 }
 
+/// `c` with a normal error of `sd` on every component that has one, floored at zero.
+pub fn jitter(rng: &mut Rng, c: &Comp, sd: &Comp) -> Comp {
+    let mut o = *c;
+    for i in 0..N {
+        if sd[i] > 0.0 {
+            o[i] = (c[i] + sd[i] * rng.normal()).max(0.0);
+        }
+    }
+    o
+}
+
 fn quant(mut v: Vec<f64>) -> Quant {
     v.sort_by(f64::total_cmp);
     let q = |p: f64| {
@@ -64,15 +75,26 @@ pub struct McOut {
     pub fe_pct: Quant,
     pub verdict: String,
     pub notes: Vec<String>,
+    /// Feasible draws, kept for the charts only: Fe deficit (%) and, per phase, the retained mode (fraction).
+    #[serde(skip)]
+    pub fe_draws: Vec<f64>,
+    #[serde(skip)]
+    pub mode_draws: Vec<Vec<f64>>,
 }
 
 /// Uncertainty in the phase means (not phase heterogeneity). Per phase and draw:
 /// with two or more approved analyses, whole analyses are resampled with
 /// replacement and averaged; otherwise the mean is perturbed by `sd` if given;
-/// otherwise the phase is held fixed. `bulk_sd` perturbs the starting bulk.
+/// otherwise the phase is held fixed. `bulk_draw` gives the starting bulk of a draw
+/// (analytical and weighing errors of the starting materials); None holds it fixed.
+///
+/// With `single`, one analysis is drawn per phase instead of a resampled mean: the
+/// intervals then show what phase heterogeneity (zoning, mixed populations) does to
+/// the result, which is wider than the uncertainty of the means.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     bulk: &Comp,
-    bulk_sd: Option<&Comp>,
+    bulk_draw: Option<&dyn Fn(&mut Rng) -> Option<Comp>>,
     phases: &[Phase],
     spots: &[Vec<Comp>],
     sds: &[Option<Comp>],
@@ -80,32 +102,24 @@ pub fn run(
     mode: Mode,
     seed: u64,
     draws: usize,
+    single: bool,
 ) -> Result<McOut, String> {
     let central = fit(bulk, phases, spec, mode)?;
     let np = central.idx.len();
     let varies = |j: usize| spots.get(j).map_or(0, |s| s.len()) >= 2 || matches!(sds.get(j), Some(Some(_)));
-    if bulk_sd.is_none() && !central.idx.iter().any(|&j| varies(j)) {
+    if bulk_draw.is_none() && !central.idx.iter().any(|&j| varies(j)) {
         return Err("Nothing to propagate: Monte Carlo needs at least one phase with two or more approved analyses or an entered SD.".into());
     }
     let mut rng = Rng(seed);
     let mut modes = vec![vec![]; np];
     let (mut sum_y, mut fe, mut boundary) = (vec![], vec![], 0usize);
-    let jitter = |rng: &mut Rng, c: &Comp, sd: &Comp| -> Comp {
-        let mut o = *c;
-        for i in 0..N {
-            if sd[i] > 0.0 {
-                o[i] = (c[i] + sd[i] * rng.normal()).max(0.0);
-            }
-        }
-        o
-    };
     let mut drawn = phases.to_vec();
     for _ in 0..draws {
         for (j, p) in phases.iter().enumerate() {
             let sp = spots.get(j).map_or(&[][..], |v| &v[..]);
             drawn[j].comp = if sp.len() >= 2 {
                 let pick: Vec<Comp> =
-                    (0..sp.len()).map(|_| sp[(rng.uniform() * sp.len() as f64) as usize]).collect();
+                    (0..if single { 1 } else { sp.len() }).map(|_| sp[(rng.uniform() * sp.len() as f64) as usize]).collect();
                 comp::mean(&pick)
             } else if let Some(Some(sd)) = sds.get(j) {
                 jitter(&mut rng, &p.comp, sd)
@@ -113,7 +127,7 @@ pub fn run(
                 p.comp
             };
         }
-        let b = bulk_sd.map_or(*bulk, |sd| jitter(&mut rng, bulk, sd));
+        let Some(b) = bulk_draw.map_or(Some(*bulk), |d| d(&mut rng)) else { continue };
         let Ok(f) = fit(&b, &drawn, spec, mode) else { continue };
         let Some(pct) = f.fe_pct else { continue };
         for j in 0..np {
@@ -124,6 +138,7 @@ pub fn run(
         boundary += f.y.iter().any(|v| *v == 0.0) as usize;
     }
     let feasible = fe.len();
+    let (fe_draws, mode_draws) = (fe.clone(), modes.clone());
     let fe_q = quant(fe);
     let verdict = if feasible < draws / 2 {
         "Most draws failed: examine the inputs before reporting".to_string()
@@ -135,6 +150,11 @@ pub fn run(
         "Indistinguishable from zero (95 % interval spans zero); this is not a demonstration of closure".to_string()
     };
     let mut notes = vec![];
+    notes.push(if single {
+        "One analysis per phase and draw: the intervals show the effect of phase heterogeneity and are wider than the uncertainty of the means.".to_string()
+    } else {
+        "Intervals describe uncertainty in the phase means, not phase heterogeneity.".to_string()
+    });
     let fixed: Vec<&str> = central
         .idx
         .iter()
@@ -147,9 +167,14 @@ pub fn run(
             fixed.join(", ")
         ));
     }
-    if bulk_sd.is_none() {
-        notes.push("Starting bulk held fixed: weighing and bulk-analysis errors are not in the intervals.".into());
+    if !spec.extra.is_empty() {
+        notes.push("Minor-oxide rows are held at their phase means in every draw.".into());
     }
+    notes.push(if bulk_draw.is_none() {
+        "Starting bulk held fixed: weighing and bulk-analysis errors are not in the intervals (enter them on the Charge page).".to_string()
+    } else {
+        "The starting bulk varies with the entered uncertainties of the starting compositions and the weighed masses.".to_string()
+    });
     Ok(McOut {
         mode,
         seed,
@@ -162,5 +187,7 @@ pub fn run(
         fe_pct: fe_q,
         verdict,
         notes,
+        fe_draws,
+        mode_draws,
     })
 }

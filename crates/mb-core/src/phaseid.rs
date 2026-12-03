@@ -1,9 +1,8 @@
-//! Phase suggestions from the GEOROC mineral reference prepared for RockMin ID:
+//! Phase suggestions from the RockMin ID mineral reference (https://rockminid.github.io):
 //! per-mineral percentile bands (p10-p90) of about 1.1 million accepted analyses.
 //! A suggestion is evidence to review; the user keeps authority over identification.
 //!
-//! Data: GEOROC precompiled archives (DIGIS, Georg-August-Universitaet Goettingen).
-//! Cite GEOROC and the original publications when the reference is used.
+//! Cite RockMin ID, which documents the sources of its data, when the reference is used.
 //!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 
@@ -38,14 +37,14 @@ struct Library {
 fn library() -> &'static Library {
     static LIB: OnceLock<Library> = OnceLock::new();
     LIB.get_or_init(|| {
-        serde_json::from_str(include_str!("../data/georoc-minerals.json"))
-            .expect("bundled GEOROC library")
+        serde_json::from_str(include_str!("../data/rockmin-id-minerals.json"))
+            .expect("bundled RockMin ID library")
     })
 }
 
-/// GEOROC mineral name -> one of the application's mineral choices.
-fn choice_of(georoc: &str) -> Option<&'static str> {
-    Some(match georoc {
+/// RockMin ID mineral name -> one of the application's mineral choices.
+fn choice_of(name: &str) -> Option<&'static str> {
+    Some(match name {
         "OLIVINE" | "FORSTERITE" | "FAYALITE" => "Olivine",
         "ORTHOPYROXENE" | "ENSTATITE" => "Orthopyroxene",
         "CLINOPYROXENE" | "AUGITE" | "DIOPSIDE" | "PIGEONITE" | "OMPHACITE" | "CR-DIOPSIDE"
@@ -80,10 +79,10 @@ fn choice_of(georoc: &str) -> Option<&'static str> {
 #[derive(Clone, Debug)]
 pub struct Suggestion {
     pub choice: &'static str,
-    /// GEOROC group that matched best within this choice, and its analysis count.
-    pub georoc: String,
+    /// Reference group that matched best within this choice, and its analysis count.
+    pub group: String,
     pub n: u64,
-    /// RMS distance from the GEOROC median in units of the p10-p90 half-width. Below 1.5 is a close match.
+    /// RMS distance from the reference median in units of the p10-p90 half-width. Below 1.5 is a close match.
     pub distance: f64,
     /// Relative cation-sum error against the ideal formula, when the choice has one.
     pub stoich: Option<f64>,
@@ -139,10 +138,10 @@ pub fn suggest(c: &Comp) -> Vec<Suggestion> {
         let distance = (sum / n as f64).sqrt();
         let stoich = formula::stoich_error(choice, c);
         let reason = format!(
-            "{} of {} oxides inside the p10-p90 band of {} GEOROC {} analyses; largest departure {} ({:+.1} half-widths)",
+            "{} of {} oxides inside the p10-p90 band of {} RockMin ID {} analyses; largest departure {} ({:+.1} half-widths)",
             inside, n, e.n, e.name.to_lowercase(), worst.1, worst.0
         );
-        let mut s = Suggestion { choice, georoc: e.name.clone(), n: e.n, distance, stoich, total_ok: true, reason };
+        let mut s = Suggestion { choice, group: e.name.clone(), n: e.n, distance, stoich, total_ok: true, reason };
         let (lo, hi) = total_window(choice);
         if total < lo || total > hi {
             s.total_ok = false;
@@ -170,7 +169,7 @@ pub fn suggest(c: &Comp) -> Vec<Suggestion> {
                 out[0].choice
             )
         } else {
-            "No mineral in the GEOROC reference fits both the chemistry and its formula".to_string()
+            "No mineral in the RockMin ID reference fits both the chemistry and its formula".to_string()
         };
         if total < 97.0 {
             reason += &format!(
@@ -181,7 +180,7 @@ pub fn suggest(c: &Comp) -> Vec<Suggestion> {
             good as usize,
             Suggestion {
                 choice: "Silicate glass/melt",
-                georoc: String::new(),
+                group: String::new(),
                 n: 0,
                 distance: f64::NAN,
                 stoich: None,

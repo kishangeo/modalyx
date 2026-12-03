@@ -5,13 +5,34 @@ single, layered (A | B) and sandwich (A | B | A, A | B | C) experiments, on wet 
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## User manual
+
+The full manual with screenshots is in [docs/manual.md](docs/manual.md) and inside the application under Manual.
+`examples/demo_session` is a synthetic JEOL session to practise on (25 invented analyses and a drawn BSE image);
+`examples/demo_project.json` is its finished project. Both are written by `examples/make_demo_session.py`.
+The same session is built into the program: press Load demo session in the sidebar, in the desktop or the web version.
+
+## Features
+
+- Import of JEOL session folders, CSV tables and Excel workbooks, including point tables from other microprobe software; phase suggestions from the RockMin ID mineral reference.
+- Analyses table with sorting, filtering, multi-row selection, bulk naming, outlier flags and a chemistry chart.
+- BSE image viewer with analysis points, scale bar, ruler, lasso selection, brightness and contrast.
+- Minor oxides (NiO, ZnO ...) reported per phase and, on request, balanced on rows of their own.
+- Mass balance with Fe left out of the fit (five fits side by side), Fe restoration with an Fe-Mg K_D equilibrium check, and the CIPW norm of the melt.
+- Monte Carlo uncertainty of the phase means, or of phase heterogeneity, with charts of the draws.
+- Run series: several saved projects compared in one table and chart.
+- Undo and redo, keyboard shortcuts, and a warning before unsaved changes are discarded.
+- Export to CSV and Excel, charts as PNG or CSV; a command line for batch use.
+
+Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Layout
 
 | Path | Content |
 |---|---|
 | `crates/mb-core` | Numerical engine, no interface code. Compiles natively and to WebAssembly. |
 | `crates/mb-app` | Desktop and web interface (egui), plus the command line. |
-| `crates/mb-core/data` | GEOROC mineral percentile reference prepared for RockMin ID. |
+| `crates/mb-core/data` | Mineral percentile reference from RockMin ID. |
 | `private_fixtures` | Laboratory reference cases. Not tracked by git. |
 
 ## Build and run
@@ -35,10 +56,10 @@ The web version runs entirely in the browser; no data leaves the computer.
 ## Command line
 
 ```powershell
-modalyx run project.json --mc
+modalyx-cli run project.json --mc
 ```
 
-prints the full report as CSV from a project saved in the interface. Add `--xlsx out.xlsx` for the
+prints the full report as CSV from a project saved in the interface. `modalyx-cli` is the console front of the same program, so its output can be redirected or piped. Add `--xlsx out.xlsx` for the
 Excel workbook (sheets Raw data, Final, Inputs, Wet_MB, Dry_MB, Selected_raw, Selected_norm, Closed_Fe,
 Fe_restore, Monte_Carlo, CIPW, Manifest); the interface has the same export on the Mass balance tab.
 
@@ -50,7 +71,7 @@ The CIPW norm of the melt follows Kurt Hollocher's norm workbook (steps after Jo
 checked against the lab's 'CIPW workings' sheets to the printed two decimals.
 
 ```powershell
-modalyx import "path\to\session folder"
+modalyx-cli import "path\to\session folder"
 ```
 
 lists every analysis below a JEOL session folder with its suggested phase and total-rule flag.
@@ -69,8 +90,8 @@ present, against a laboratory run to 1e-6 relative.
 | Fe deficit | D = B_FeOT - sum(y_j C_FeOT,j); percent = 100 D / B_FeOT; g Fe = D x 55.845 / 71.844 |
 | Total rule | 98.5-101.5 wt.% inclusive for nominally anhydrous minerals only |
 
-Phase suggestions use GEOROC data (DIGIS, Georg-August-Universitaet Goettingen). Cite GEOROC
-and the original publications when the reference is used.
+Phase suggestions use the mineral reference of [RockMin ID](https://rockminid.github.io). Cite RockMin ID
+when the suggestions are used.
 
 ## Installer
 
