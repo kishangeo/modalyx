@@ -1,0 +1,242 @@
+Phase mass balance and Fe deficit report
+Author,Modalyx user
+Run ID,Demo session
+Pressure,1.0 GPa
+Temperature,1250 C
+Duration,24 h
+Capsule,Pt
+Liner,
+Sample-metal contact,direct
+Notes,"Synthetic. Truth: yields 0.55, 0.25, 0.20; Fe deficit 20 %"
+Charge,Single charge (A)
+Loads,weighed
+
+Component,SiO2,TiO2,Al2O3,Cr2O3,FeOT,MnO,MgO,CaO,Na2O,K2O,P2O5,Other,H2O,CO2
+Starting bulk (wt.%),47.525000,1.000000,9.225000,0.116500,11.250000,0.162500,18.750000,10.487500,1.665000,0.275000,0.110000,0.062500,0.000000,0.000000
+Melt [Silicate glass/melt; n=0],49.500000,1.600000,15.500000,0.030000,8.000000,0.150000,7.500000,11.500000,2.900000,0.500000,0.200000,0.000000,0.000000,0.000000
+Olivine [Olivine; n=0],40.000000,0.000000,0.000000,0.000000,14.000000,0.200000,45.300000,0.250000,0.000000,0.000000,0.000000,0.250000,0.000000,0.000000
+Clinopyroxene [Clinopyroxene; n=0],51.500000,0.600000,3.500000,0.500000,5.500000,0.150000,16.500000,20.500000,0.350000,0.000000,0.000000,0.000000,0.000000,0.000000
+
+Fit: Wet_MB
+Status,Solved; inspect fit
+Basis,wet
+Weighted SS,0.000000
+RMSE (fitted space),0.000000
+Fitted oxides,11
+Sum of yields,1.000000
+Gram determinant,3.0956466310586444e-2
+Fe deficit D (g FeO eq. per 100 g initial),2.250000
+Fe deficit (% of initial Fe),20.000000
+Fe deficit (g Fe per 100 g initial),1.748946
+Phase,Yield y,Retained mode (wt.%)
+Melt,0.550000,55.000000
+Olivine,0.250000,25.000000
+Clinopyroxene,0.200000,20.000000
+Oxide,Target,Calculated,Calc - target,Fitted
+SiO2,47.525000,47.525000,-0.000000,1
+TiO2,1.000000,1.000000,-0.000000,1
+Al2O3,9.225000,9.225000,-0.000000,1
+Cr2O3,0.116500,0.116500,0.000000,1
+FeOT,11.250000,9.000000,-2.250000,0
+MnO,0.162500,0.162500,-0.000000,1
+MgO,18.750000,18.750000,0.000000,1
+CaO,10.487500,10.487500,0.000000,1
+Na2O,1.665000,1.665000,-0.000000,1
+K2O,0.275000,0.275000,-0.000000,1
+P2O5,0.110000,0.110000,-0.000000,1
+Other,0.062500,0.062500,0.000000,1
+H2O,0.000000,0.000000,0.000000,0
+CO2,0.000000,0.000000,0.000000,0
+Note,Wet basis: entered H2O and CO2 are treated as measured. Unknown dissolved volatiles or a free fluid make a wet balance incomplete; use the dry basis then.
+
+Fit: Dry_MB
+Status,Solved; inspect fit
+Basis,dry
+Weighted SS,0.000000
+RMSE (fitted space),0.000000
+Fitted oxides,11
+Sum of yields,0.977641
+Gram determinant,3.0956466310586392e-2
+Fe deficit D (g FeO eq. per 100 g initial),2.235936
+Fe deficit (% of initial Fe),20.000000
+Fe deficit (g Fe per 100 g initial),1.738014
+Phase,Yield y,Retained mode (wt.%)
+Melt,0.532242,54.441497
+Olivine,0.248437,25.411927
+Clinopyroxene,0.196961,20.146576
+Oxide,Target,Calculated,Calc - target,Fitted
+SiO2,47.227936,47.227936,-0.000000,1
+TiO2,0.993749,0.993749,-0.000000,1
+Al2O3,9.167337,9.167337,-0.000000,1
+Cr2O3,0.115772,0.115772,0.000000,1
+FeOT,11.179680,8.943744,-2.235936,0
+MnO,0.161484,0.161484,-0.000000,1
+MgO,18.632800,18.632800,0.000000,1
+CaO,10.421946,10.421946,0.000000,1
+Na2O,1.654593,1.654593,-0.000000,1
+K2O,0.273281,0.273281,-0.000000,1
+P2O5,0.109312,0.109312,-0.000000,1
+Other,0.062109,0.062109,-0.000000,1
+H2O,0.000000,0.000000,0.000000,0
+CO2,0.000000,0.000000,0.000000,0
+
+Fit: Selected_raw
+Status,Solved; inspect fit
+Basis,dry
+Weighted SS,0.000000
+RMSE (fitted space),0.000000
+Fitted oxides,5
+Sum of yields,0.977641
+Gram determinant,3.078922963824408e-2
+Fe deficit D (g FeO eq. per 100 g initial),2.235936
+Fe deficit (% of initial Fe),20.000000
+Fe deficit (g Fe per 100 g initial),1.738014
+Phase,Yield y,Retained mode (wt.%)
+Melt,0.532242,54.441497
+Olivine,0.248437,25.411927
+Clinopyroxene,0.196961,20.146576
+Oxide,Target,Calculated,Calc - target,Fitted
+SiO2,47.227936,47.227936,-0.000000,1
+TiO2,0.993749,0.993749,-0.000000,0
+Al2O3,9.167337,9.167337,-0.000000,1
+Cr2O3,0.115772,0.115772,0.000000,0
+FeOT,11.179680,8.943744,-2.235936,0
+MnO,0.161484,0.161484,-0.000000,0
+MgO,18.632800,18.632800,-0.000000,1
+CaO,10.421946,10.421946,0.000000,1
+Na2O,1.654593,1.654593,-0.000000,1
+K2O,0.273281,0.273281,-0.000000,0
+P2O5,0.109312,0.109312,-0.000000,0
+Other,0.062109,0.062109,-0.000000,0
+H2O,0.000000,0.000000,0.000000,0
+CO2,0.000000,0.000000,0.000000,0
+
+Fit: Selected_norm
+Status,Solved; inspect fit
+Basis,dry
+Weighted SS,0.000000
+RMSE (fitted space),0.000000
+Fitted oxides,5
+Sum of yields,0.977641
+Gram determinant,3.078922963824415e-2
+Fe deficit D (g FeO eq. per 100 g initial),2.235936
+Fe deficit (% of initial Fe),20.000000
+Fe deficit (g Fe per 100 g initial),1.738014
+Phase,Yield y,Retained mode (wt.%)
+Melt,0.532242,54.441497
+Olivine,0.248437,25.411927
+Clinopyroxene,0.196961,20.146576
+Oxide,Target,Calculated,Calc - target,Fitted
+SiO2,47.227936,47.227936,-0.000000,1
+TiO2,0.993749,0.993749,-0.000000,0
+Al2O3,9.167337,9.167337,-0.000000,1
+Cr2O3,0.115772,0.115772,0.000000,0
+FeOT,11.179680,8.943744,-2.235936,0
+MnO,0.161484,0.161484,-0.000000,0
+MgO,18.632800,18.632800,-0.000000,1
+CaO,10.421946,10.421946,0.000000,1
+Na2O,1.654593,1.654593,-0.000000,1
+K2O,0.273281,0.273281,-0.000000,0
+P2O5,0.109312,0.109312,-0.000000,0
+Other,0.062109,0.062109,-0.000000,0
+H2O,0.000000,0.000000,0.000000,0
+CO2,0.000000,0.000000,0.000000,0
+
+"Fit: Closed, Fe included"
+Status,Solved; inspect fit
+Basis,dry
+Weighted SS,4.813966
+RMSE (fitted space),0.633375
+Fitted oxides,12
+Sum of yields,1.000000
+Gram determinant,3.278105029424633e-2
+Fe deficit D (g FeO eq. per 100 g initial),1.787168
+Fe deficit (% of initial Fe),15.985861
+Fe deficit (g Fe per 100 g initial),1.389182
+Phase,Yield y,Retained mode (wt.%)
+Melt,0.578927,57.892680
+Olivine,0.272135,27.213501
+Clinopyroxene,0.148938,14.893819
+Oxide,Target,Calculated,Calc - target,Fitted
+SiO2,47.227936,48.053264,0.825328,1
+TiO2,0.993749,1.041379,0.047630,1
+Al2O3,9.167337,9.740811,0.573473,1
+Cr2O3,0.115772,0.092980,-0.022791,1
+FeOT,11.179680,9.392512,-1.787168,1
+MnO,0.161484,0.166146,0.004662,1
+MgO,18.632800,19.266285,0.633485,1
+CaO,10.421946,9.985777,-0.436169,1
+Na2O,1.654593,1.776660,0.122067,1
+K2O,0.273281,0.297251,0.023970,1
+P2O5,0.109312,0.118901,0.009588,1
+Other,0.062109,0.068034,0.005924,1
+H2O,0.000000,0.000000,0.000000,0
+CO2,0.000000,0.000000,0.000000,0
+
+Fe restoration from Wet_MB (conditional sensitivity model)
+Status,Conditional restoration
+Restored melt FeOT/MgO (bisection),1.333333
+Analytic root,1.333333
+Fe closure,-3.552713678800501e-15
+Phase,k (total Fe),K_D (Fe2+-Mg),Fe addition per old mass,Restored yield,Restored mode (wt.%),Equilibrium K_D,K_D half-width,K_D (Fe2+-Mg) against equilibrium,K_D source
+Melt,1.000000,1.000000,2.000000,0.561000,54.865526
+Olivine,0.289735,0.289735,3.500000,0.258750,25.305623,0.300000,0.030000,within,Roeder & Emslie 1970; Putirka 2008
+Clinopyroxene,0.312500,0.312500,1.375000,0.202750,19.828851,0.280000,0.080000,within,Putirka 2008
+Note,"k uses total Fe. K_D (Fe2+-Mg) = k / (1 - melt Fe3+/total Fe), with melt Fe3+/total Fe = 0 (the value also used for the CIPW norm); Fe3+ in the minerals is neglected."
+Restored composition,SiO2,TiO2,Al2O3,Cr2O3,FeOT,MnO,MgO,CaO,Na2O,K2O,P2O5,Other,H2O,CO2
+Melt,48.529412,1.568627,15.196078,0.029412,9.803922,0.147059,7.352941,11.274510,2.843137,0.490196,0.196078,0.000000,0.000000,0.000000
+Olivine,38.647343,0.000000,0.000000,0.000000,16.908213,0.193237,43.768116,0.241546,0.000000,0.000000,0.000000,0.241546,0.000000,0.000000
+Clinopyroxene,50.801480,0.591862,3.452528,0.493218,6.781751,0.147965,16.276202,20.221948,0.345253,0.000000,0.000000,0.000000,0.000000,0.000000
+
+Monte Carlo on Wet_MB (uncertainty of the means)
+Seed,20261202
+Draws attempted / feasible,2000,2000
+Boundary fraction,0.000000
+Verdict,Fe deficit (95 % interval above zero)
+Quantity,Median,16 %,84 %,2.5 %,97.5 %
+Melt mode (wt.%),55.007071,54.576589,55.438402,54.127314,55.880572
+Olivine mode (wt.%),25.001124,24.727385,25.275998,24.426899,25.549433
+Clinopyroxene mode (wt.%),19.980045,19.543744,20.443003,19.086491,20.930039
+Sum of yields,0.999918,0.995403,1.004370,0.990852,1.008841
+Fe deficit (%),20.024740,19.398470,20.637041,18.770639,21.196068
+Note,"Intervals describe uncertainty in the phase means, not phase heterogeneity."
+Note,Starting bulk held fixed: weighing and bulk-analysis errors are not in the intervals (enter them on the Charge page).
+
+"CIPW norm (Hollocher workbook steps after Johannsen 1931; volatile-free, normalised to 100 %; Fe3+/total Fe = 0)"
+Corrected analysis (wt.%),Melt
+SiO2,50.850000
+TiO2,1.640000
+Al2O3,15.920000
+Fe2O3,0.000000
+FeO,8.220000
+MnO,0.150000
+MgO,7.700000
+CaO,11.810000
+Na2O,2.980000
+K2O,0.510000
+P2O5,0.210000
+Cr2O3,0.030000
+Normative mineral (wt.%),Melt
+Plagioclase,53.770000
+Orthoclase,3.010000
+Diopside,23.390000
+Hypersthene,4.900000
+Olivine,11.290000
+Ilmenite,3.110000
+Apatite,0.490000
+Chromite,0.040000
+Total,100.000000
+Normative mineral (vol.%),Melt
+Plagioclase,59.570000
+Orthoclase,3.510000
+Diopside,20.930000
+Hypersthene,4.230000
+Olivine,9.330000
+Ilmenite,1.960000
+Apatite,0.450000
+Chromite,0.030000
+Density of the normative assemblage (g/cc),2.983332
+100 Ca/(Ca+Na) in plagioclase,51.629942
+100 Mg/(Mg+Fe2+) in rock,62.544389
+100 Mg/(Mg+Fe2+) in silicates,66.601855
+Differentiation index,56.780000

@@ -722,7 +722,7 @@ The two should roughly agree in a closed capsule. A by-difference value well bel
 | Save workbook (Excel) | mass_balance.xlsx | The same on separate sheets, plus the raw data and the image evidence. |
 
 | Save SVG | A .svg file | The chart above the button as a vector drawing on white. |
-| Save PNG (300 dpi) | A .png file | The same drawing as a picture at 300 dots per inch. |
+| Save PNG (300 dpi) | A .png file | The same drawing as a picture at 300 dots per inch. The text is set in Liberation Sans, a free font with the letter widths of Arial that comes with Modalyx, so the picture is the same on Windows, macOS, Linux and in the web version. |
 | Save chart data | A .csv file | The numbers behind the chart. |
 | Save annotated image on Images | A .svg or .png file | The BSE image with points, scale bar, distances and legend (section 6). |
 | Copy table, Copy summary | The clipboard | Phase compositions (Phases page) or the mass-balance summary (Mass balance page) as a Markdown or LaTeX table. |

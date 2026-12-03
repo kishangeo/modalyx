@@ -181,28 +181,20 @@ pub fn chart(panels: &[Chart]) -> String {
     s + "</svg>"
 }
 
-/// The drawing as a PNG picture, `scale` pixels per drawing unit (300 dpi = 3.125: the drawing is laid out at 96 per inch).
-pub fn png(svg: &str, scale: f32) -> Result<Vec<u8>, String> {
-    // The text is set in Arial where Windows has it, otherwise in the bundled font (other systems, the browser).
-    #[cfg(not(target_arch = "wasm32"))]
-    let system = std::fs::read("C:/Windows/Fonts/arial.ttf").ok();
-    #[cfg(target_arch = "wasm32")]
-    let system = None;
-    png_with(svg, scale, system)
-}
+/// Liberation Sans (SIL Open Font License 1.1, assets/fonts): the widths of Arial, so a PNG is
+/// drawn alike on Windows, macOS, Linux and in the browser, and lays out like the SVG seen in Arial.
+const SANS: [&[u8]; 2] = [include_bytes!("../assets/fonts/LiberationSans-Regular.ttf"), include_bytes!("../assets/fonts/LiberationSans-Bold.ttf")];
 
-fn png_with(svg: &str, scale: f32, system_font: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+/// The drawing as a PNG picture, `scale` pixels per drawing unit (300 dpi = 3.125: the drawing is laid out at 96 per inch).
+/// Only the bundled font is used, never one of the system.
+pub fn png(svg: &str, scale: f32) -> Result<Vec<u8>, String> {
     use resvg::{tiny_skia, usvg};
     let mut opt = usvg::Options::default();
-    if let Some(bytes) = system_font {
-        opt.fontdb_mut().load_font_data(bytes);
+    for f in SANS {
+        opt.fontdb_mut().load_font_data(f.to_vec());
     }
-    opt.fontdb_mut().load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec());
-    let first = opt.fontdb.faces().next().and_then(|f| f.families.first()).map(|f| f.0.clone());
-    if let Some(name) = first {
-        opt.fontdb_mut().set_sans_serif_family(name.clone());
-        opt.font_family = name;
-    }
+    opt.fontdb_mut().set_sans_serif_family("Liberation Sans");
+    opt.font_family = "Liberation Sans".into();
     let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
     let size = tree.size();
     let (w, h) = ((size.width() * scale).round() as u32, (size.height() * scale).round() as u32);
@@ -237,8 +229,14 @@ mod tests {
         // The negative bar is drawn in its colour; the title is drawn as text (dark pixels in the title line).
         assert!(im.pixels().any(|p| p.0 == [200, 90, 30, 255]));
         assert!((0..1750).any(|x| (20..70).any(|y| im.get_pixel(x, y).0[0] < 100)), "no text drawn");
-        // Without a system font (Linux, macOS, the browser) the bundled font still draws the text.
-        let im = image::load_from_memory(&png_with(&s, 3.125, None).unwrap()).unwrap().to_rgba8();
-        assert!((0..1750).any(|x| (20..70).any(|y| im.get_pixel(x, y).0[0] < 100)), "no text drawn with the bundled font");
+        // Both faces are bundled: bold text takes more ink than regular text.
+        let ink = |weight: &str| {
+            let t = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><text x="5" y="30" {FONT} font-size="24" font-weight="{weight}">Fe deficit</text></svg>"#);
+            image::load_from_memory(&super::png(&t, 1.0).unwrap()).unwrap().to_rgba8().pixels().filter(|p| p.0[3] > 128).count()
+        };
+        let (regular, bold) = (ink("normal"), ink("bold"));
+        assert!(regular > 100 && bold as f64 > 1.15 * regular as f64, "{regular} {bold}");
+        // The same drawing gives the same picture, whatever fonts the system has.
+        assert_eq!(png, super::png(&s, 3.125).unwrap());
     }
 }

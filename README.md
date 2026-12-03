@@ -35,12 +35,15 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
 | `crates/mb-app` | Desktop and web interface (egui), plus the command line. |
 | `crates/mb-core/data` | Mineral percentile reference from RockMin ID (Tiwari and Ghosh, 2026). |
 | `private_fixtures` | Laboratory reference cases. Not tracked by git. |
+| `crates/mb-app/assets/fonts` | Liberation Sans for PNG figures, under the SIL Open Font License 1.1 (`OFL-LiberationSans.txt`). |
 
 ## Build and run
 
 ```powershell
-cargo test -p mb-core
+cargo test --workspace
 ```
+
+The tests run on Windows, macOS and Linux, and the web build is checked, on every push (`.github/workflows/ci.yml`). They include project files written by versions 0.1.0 to 0.3.0 and the full report of the demo project, Monte Carlo included, stored in `crates/mb-app/tests/examples/demo_report.csv`. After a deliberate change of the results, rewrite that file with `MODALYX_BLESS=1 cargo test -p modalyx --test cli` and check its difference before committing.
 
 ```powershell
 cargo run --release -p modalyx

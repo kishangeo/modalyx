@@ -2,6 +2,12 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## Unreleased
+
+- PNG figures are drawn with the bundled Liberation Sans (letter widths of Arial) on every system, so they are the same on Windows, macOS, Linux and in the browser.
+- Modalyx builds on Linux: the window library is given its X11 and Wayland support there.
+- Tests run on Windows, macOS and Linux, and the web build is checked, on every push. New tests: a project of 0.3.0 gives the result of today, a session of 0.2.0 with its analyses opens and rebuilds the same result, and the full report of the demo project (Monte Carlo included) is compared with a stored copy.
+
 ## 0.4.0
 
 - Opening a CSV or Excel table first shows which columns are read and as what, which are not read, and how iron and the total are treated. Nothing is imported until Import is pressed.

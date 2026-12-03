@@ -2009,6 +2009,26 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// A session saved by 0.2.0 (the synthetic demo, 25 analyses) opens, saves unchanged and gives its result.
+    #[test]
+    fn session_of_0_2_0_opens() {
+        let text = include_str!("../tests/examples/session_0_2_0.modalyx");
+        let mut app = App::default();
+        app.doc = serde_json::from_str(text).expect("0.2.0 session parses");
+        assert_eq!((app.doc.project.software.as_str(), app.doc.spots.len()), ("mb-core 0.2.0", 25));
+        assert_eq!(app.doc.spots.iter().filter(|r| r.include).count(), 23);
+        // Saved again and read back, nothing is lost.
+        let again = serde_json::to_string(&app.doc).unwrap();
+        assert_eq!(again, serde_json::to_string(&serde_json::from_str::<Doc>(&again).unwrap()).unwrap());
+        // Rebuilt from its analyses, the means give the result stored in the file.
+        let stored = project::run(&app.doc.project, false);
+        app.build_means();
+        let rebuilt = project::run(&app.doc.project, false);
+        let fe = |r: &project::Results| r.fits.iter().find(|(m, _)| *m == app.doc.project.source).and_then(|(_, f)| f.as_ref().ok()).and_then(|f| f.fe_pct).unwrap();
+        assert!((fe(&stored) - 19.538178).abs() < 1e-5, "{}", fe(&stored));
+        assert!((fe(&stored) - fe(&rebuilt)).abs() < 1e-9);
+    }
+
     #[test]
     fn excel_table_round_trip() {
         // The demo session written as a workbook, then read back as an Excel table.
