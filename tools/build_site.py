@@ -106,8 +106,7 @@ def main():
     os.makedirs(os.path.join(SITE, "download"), exist_ok=True)
     shutil.copy(setup, os.path.join(SITE, "download", "modalyx-setup.exe"))
     # The desktop application reads this for "Check for updates".
-    open(os.path.join(SITE, "version.txt"), "w").write(os.path.basename(setup).split("_")[1] + "
-")
+    open(os.path.join(SITE, "version.txt"), "w").write(os.path.basename(setup).split("_")[1] + "\n")
     # macOS and Linux: built by .github/workflows/installers.yml, fetched with
     # `gh run download <run id> -D target/installer` (one folder for each system).
     for name in ["modalyx-macos.dmg", "modalyx-linux.deb", "modalyx-linux.tar.gz"]:
