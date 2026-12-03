@@ -51,7 +51,10 @@ pub fn kd_check(choice: &str, k: f64) -> Option<(&'static str, f64, f64, &'stati
     Some((word, mid, half, source))
 }
 
-pub const CHOICES: [(&str, Class); 30] = [
+/// A secondary standard measured with the session: kept out of every phase mean.
+pub const STANDARD: &str = "Standard";
+
+pub const CHOICES: [(&str, Class); 31] = [
     ("Olivine", Class::Nam),
     ("Orthopyroxene", Class::Nam),
     ("Clinopyroxene", Class::Nam),
@@ -80,6 +83,7 @@ pub const CHOICES: [(&str, Class); 30] = [
     ("Sulfide", Class::NoRule),
     ("Fluid", Class::NoRule),
     ("Mixed spot", Class::NoRule),
+    (STANDARD, Class::NoRule),
     ("Custom phase", Class::NoRule),
     ("Unidentified", Class::Unknown),
 ];

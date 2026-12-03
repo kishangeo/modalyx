@@ -37,6 +37,8 @@ const SHOTS: &[(&str, &[u8])] = shots![
     "21-run-series.png",
     "22-image-ruler.png",
     "23-minor-oxide-row.png",
+    "24-import-preview.png",
+    "25-secondary-standards.png",
 ];
 
 /// (title, lines) of each "## " section; the text before the first one is the introduction.

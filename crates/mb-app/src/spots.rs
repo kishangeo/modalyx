@@ -211,8 +211,14 @@ impl App {
             if n_out > 0 {
                 theme::pill(ui, &format!("{n_out} outliers"), c.warn);
             }
+            let n_std = self.doc.spots.iter().filter(|r| r.phase == qc::STANDARD).count();
+            if n_std > 0 {
+                theme::pill(ui, &format!("{n_std} standard"), c.slate);
+            }
             ui.label(RichText::new("The total rule applies to nominally anhydrous minerals only; hydrous, carbonate and melt analyses are never rejected on total.").size(12.5).color(c.weak));
         });
+
+        self.ui_standards(ui);
 
         // Rows shown: filtered, then sorted.
         let needle = self.filter.trim().to_lowercase();

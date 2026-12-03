@@ -192,6 +192,9 @@ pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
         sheet(&mut wb, "Raw data", &raw(doc))?;
     }
     sheet(&mut wb, "Final", &finals(doc))?;
+    if !crate::standards::names(doc).is_empty() {
+        sheet(&mut wb, "Standards", &crate::standards::table(doc))?;
+    }
     // Structural formula of every included mineral analysis on its ideal oxygen basis (all Fe as Fe2+).
     let mut rows: Rows = vec![["Spot", "Phase", "Oxygens", "Si", "Ti", "Al", "Cr", "Fe", "Mn", "Mg", "Ca", "Na", "K", "P", "Cation sum", "Ideal cations", "Fe3+/total Fe (Droop 1987)", "End-members"]
         .map(String::from)

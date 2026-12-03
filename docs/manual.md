@@ -24,7 +24,7 @@ The application handles a single starting material, two layers (A | B) and sandw
 
 ### Windows installer
 
-Run modalyx_0.3.1_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run modalyx_0.4.0_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### Without installing
 
@@ -163,7 +163,11 @@ Open table (CSV, Excel) reads a JEOL mass-percent CSV file, a point table export
 | .csv, .tsv, .txt | A comma- or tab-separated table. |
 | .xlsx, .xlsm, .xlsb, .xls, .ods | Every sheet of the workbook that holds such a table. Analyses without a sample name get the name of their sheet. |
 
-The header row must contain a SiO2 column. A sheet may hold several blocks, each under its own header row. Rows labelled Mean, Average, SD, Min, Max or Median are skipped, and so is any row with fewer than three oxide values, so a worked table with its statistics can be opened as it is. The status bar says how many analyses were read.
+The header row must contain a SiO2 column. A sheet may hold several blocks, each under its own header row. Rows labelled Mean, Average, SD, Min, Max or Median are skipped, and so is any row with fewer than three oxide values, so a worked table with its statistics can be opened as it is.
+
+Before anything is imported, the window Check the columns before import lists each column of the file that is read and what it is read as, for example SiO2 wt% as SiO2 (wt.%) or Point# as the point number. Below the list it names the columns that are not read, says how iron is treated when the file gives Fe2O3, and says when the total is summed because the file has no Total column. The number of analyses and the first analysis with its total are shown at the top. Import adds the analyses; Cancel leaves the project as it was. With several files chosen, the window comes up once for each.
+
+![The columns of a table, checked before the import](img/24-import-preview.png)
 
 Only oxide columns are read as analyses: a formula such as SiO2 or Al2O3, with or without a wt% unit. Columns of element percentages, atomic proportions and beam conditions are ignored. These column names are recognised besides the oxides.
 
@@ -179,7 +183,7 @@ Only oxide columns are read as analyses: a formula such as SiO2 or Al2O3, with o
 
 Iron may be given as FeO, FeOT or Fe2O3; it is carried once as total FeO (Fe2O3 is multiplied by 0.89981). Do not give both FeO and FeOT for the same analysis. Oxides outside the fourteen components of the balance, such as NiO, ZnO or V2O3, are summed into Other for the balance; their own means are still reported for each phase (Minor analytes, section 7). Any of them can be given a balance row of its own (Minor oxides on their own rows, section 8).
 
-> The reader for tables from other instruments was written from the usual layout of such exports and has been tested on synthetic tables only. Check the first import from a new instrument against the original file: the number of analyses, the totals, and one or two rows.
+> The reader for tables from other instruments was written from the usual layout of such exports and has been tested on synthetic tables only. Check the first import from a new instrument in the preview window and against the original file: the columns read, the number of analyses, the totals, and one or two rows.
 
 ### The columns
 
@@ -271,6 +275,21 @@ Naming an analysis ticks Use when its total passes the rule or when no rule appl
 ### Populations
 
 Type a label in Population to keep groups of one phase apart. Analyses named Olivine with the populations core and rim give two phases, Olivine (core) and Olivine (rim). Leave the box empty to pool all analyses of a phase.
+
+### Secondary standards
+
+A reference material measured with the session, for example a mineral or glass standard run as an unknown, is named Standard in the Phase column. Such an analysis is never ticked by the naming and never enters a phase mean, even when Use is ticked by hand. Its Population is the name of the standard, so several standards can be kept apart.
+
+While any analysis is named Standard, the box Secondary standards appears above the table. For each standard it lists the measured mean and standard deviation of every component. Type the accepted composition in the Reference column to see two checks.
+
+| Column | Meaning |
+|---|---|
+| Recovery (%) | 100 x measured mean / reference. |
+| First to last (%) | The last analysis minus the first, in % of the reference: a sign of drift through the session. The analyses are ordered by their time, then by sample and point number. |
+
+Where the reference is at least 1 wt.%, a deviation within 2 % is shown in green, within 5 % in amber and beyond that in red. Below 1 wt.% the values are not coloured, because the relative error of the probe is large there. These limits are a guide for the eye, not an acceptance rule of any laboratory. The reference compositions are saved with the project. Copy standards table (Markdown) puts the table on the clipboard, and the Excel workbook has it on the sheet Standards.
+
+![Recovery of a secondary standard against its reference composition](img/25-secondary-standards.png)
 
 ### Building the phase means
 
@@ -724,6 +743,7 @@ Save writes to the file the project was opened from or last saved to. Save as as
 |---|---|
 | Raw data | Every imported analysis with its name, tick, reason and position. |
 | Final | Mean, standard deviation, minimum and maximum of each phase, with the minor analytes below. |
+| Standards | Recovery and first-to-last change of each secondary standard; only when analyses are named Standard. |
 | Mineral formulae | Cations per formula unit, end-members, and Fe3+/total Fe from stoichiometry for pyroxenes, garnets and spinels. |
 | Images | For each point and image: acquisition link, position in pixels, your verdict and reason. |
 | Inputs | Run description, charge and starting compositions. |

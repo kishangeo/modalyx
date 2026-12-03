@@ -2,6 +2,11 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## 0.4.0
+
+- Opening a CSV or Excel table first shows which columns are read and as what, which are not read, and how iron and the total are treated. Nothing is imported until Import is pressed.
+- Secondary standards: an analysis named Standard stays out of every phase mean. With a reference composition entered, the Analyses page shows the recovery and the change from the first to the last analysis; the table is copied as Markdown and written to the sheet Standards of the workbook.
+
 ## 0.3.1
 
 - RockMin ID is cited with its paper wherever it is named: Tiwari and Ghosh (2026), SoftwareX 36, 103264.

@@ -145,20 +145,87 @@ fn analyte(header: &str) -> Option<&str> {
     (i == b.len()).then_some(n)
 }
 
+/// What a column of a table is read as.
+#[derive(Clone, Debug, PartialEq)]
+enum Col {
+    No,
+    Comment,
+    Sample,
+    Group,
+    Time,
+    Total,
+    Stage(usize),
+    Oxide(String),
+    Ignored,
+}
+
+/// `mass_only`: a JEOL `*_all.csv`, where only the `(Mass%)` columns are oxide wt.%.
+fn column(header: &str, mass_only: bool) -> Col {
+    let lower = header.to_ascii_lowercase();
+    let name = match header.strip_suffix("(Mass%)") {
+        Some(n) => n,
+        None if mass_only && !matches!(lower.as_str(), "point" | "comment" | "x" | "y" | "z") => return Col::Ignored,
+        None => header,
+    };
+    match lower.trim_end_matches("(mass%)") {
+        "no." | "no" | "point" | "spot" | "id" | "point#" | "point #" | "#" => Col::No,
+        "comment" | "phase" | "label" => Col::Comment,
+        "dataset/point" | "sample" | "sample name" | "name" => Col::Sample,
+        "group" => Col::Group,
+        "date" | "time" | "date/time" => Col::Time,
+        "total" => Col::Total,
+        "x" => Col::Stage(0),
+        "y" => Col::Stage(1),
+        "z" => Col::Stage(2),
+        _ => analyte(name).map_or(Col::Ignored, |a| Col::Oxide(a.to_string())),
+    }
+}
+
+fn split(l: &str) -> Vec<String> {
+    let sep = if l.contains('\t') { '\t' } else { ',' };
+    l.split(sep).map(|s| s.trim().trim_matches('"').trim().to_string()).collect()
+}
+
+fn is_header(f: &[String]) -> bool {
+    f.iter().any(|c| c.to_ascii_lowercase().starts_with("sio2"))
+}
+
+/// The columns of every header row of a table and what `parse_table` reads each as
+/// ("" for a column that is ignored), for a preview before the import. Repeats are left out.
+pub fn table_columns(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    for h in text.lines().map(split).filter(|f| is_header(f)) {
+        let mass_only = h.iter().any(|c| c.ends_with("(Mass%)"));
+        for name in h.iter().filter(|n| !n.is_empty()) {
+            let role = match column(name, mass_only) {
+                Col::No => "point number".to_string(),
+                Col::Comment => "comment".into(),
+                Col::Sample => "sample name".into(),
+                Col::Group => "group".into(),
+                Col::Time => "date and time".into(),
+                Col::Total => "reported total".into(),
+                Col::Stage(k) => format!("stage {} (mm)", ["X", "Y", "Z"][k]),
+                Col::Oxide(a) => format!("{a} (wt.%)"),
+                Col::Ignored => String::new(),
+            };
+            if !out.iter().any(|o| o.0 == *name) {
+                out.push((name.clone(), role));
+            }
+        }
+    }
+    out
+}
+
 /// A JEOL `*_mass.csv` / summary table, a Cameca-style point table, or any tidy CSV/TSV
 /// whose header row names the oxides. With JEOL `*_all.csv` only the `(Mass%)` columns are taken.
 pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
-    let split = |l: &str| -> Vec<String> {
-        let sep = if l.contains('\t') { '\t' } else { ',' };
-        l.split(sep).map(|s| s.trim().trim_matches('"').trim().to_string()).collect()
-    };
     let (mut group, mut sample) = (String::new(), String::new());
     let mut header: Option<Vec<String>> = None;
     let mut spots = vec![];
     for line in text.lines() {
         let f = split(line);
         // A sheet can hold several blocks, each under its own header row.
-        if f.iter().any(|c| c.to_ascii_lowercase().starts_with("sio2")) {
+        if is_header(&f) {
             header = Some(f);
             continue;
         }
@@ -181,28 +248,21 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
         let mut s = Spot { group: group.clone(), sample: sample.clone(), source: source.to_string(), ..Default::default() };
         let mut xyz = [f64::NAN; 3];
         for (name, cell) in h.iter().zip(&f) {
-            let lower = name.to_ascii_lowercase();
             let num = cell.parse::<f64>().ok();
-            let name = match name.strip_suffix("(Mass%)") {
-                Some(n) => n,
-                None if mass_only && !matches!(lower.as_str(), "point" | "comment" | "x" | "y" | "z") => continue,
-                None => name.as_str(),
-            };
-            match lower.trim_end_matches("(mass%)") {
-                "no." | "no" | "point" | "spot" | "id" | "point#" | "point #" | "#" => s.no = cell.parse().unwrap_or(spots.len() as u32 + 1),
-                "comment" | "phase" | "label" => s.comment = cell.clone(),
-                "dataset/point" | "sample" | "sample name" | "name" if !cell.is_empty() => s.sample = cell.clone(),
-                "group" if !cell.is_empty() => s.group = cell.clone(),
-                "date" | "time" | "date/time" => s.time = cell.clone(),
-                "total" => s.total = num.unwrap_or(f64::NAN),
-                "x" => xyz[0] = num.unwrap_or(f64::NAN),
-                "y" => xyz[1] = num.unwrap_or(f64::NAN),
-                "z" => xyz[2] = num.unwrap_or(f64::NAN),
-                _ => {
-                    if let (Some(a), Some(v)) = (analyte(name), num) {
-                        s.oxides.push((a.to_string(), v));
+            match column(name, mass_only) {
+                Col::No => s.no = cell.parse().unwrap_or(spots.len() as u32 + 1),
+                Col::Comment => s.comment = cell.clone(),
+                Col::Sample if !cell.is_empty() => s.sample = cell.clone(),
+                Col::Group if !cell.is_empty() => s.group = cell.clone(),
+                Col::Time => s.time = cell.clone(),
+                Col::Total => s.total = num.unwrap_or(f64::NAN),
+                Col::Stage(k) => xyz[k] = num.unwrap_or(f64::NAN),
+                Col::Oxide(a) => {
+                    if let Some(v) = num {
+                        s.oxides.push((a, v));
                     }
                 }
+                Col::Sample | Col::Group | Col::Ignored => {}
             }
         }
         // A row with one or two numbers under oxide headings is a note or a statistic, not an analysis.
@@ -255,6 +315,9 @@ mod tests {
         assert_eq!((s[0].sample.as_str(), s[0].no, s[0].comment.as_str(), s[0].total), ("1 / 1 .", 7, "ol core", 51.1));
         assert_eq!(s[0].stage, Some([100.0, 200.0, 30.0]));
         assert_eq!(s[0].time, "03/12/2026");
+        let cols = table_columns(t);
+        let role = |h: &str| cols.iter().find(|c| c.0 == h).map(|c| c.1.as_str());
+        assert_eq!((role("SiO2 wt%"), role("Si WT%"), role("Beam X"), role("X"), role("Point#")), (Some("SiO2 (wt.%)"), Some(""), Some(""), Some("stage X (mm)"), Some("point number")));
         // Two blocks with their own headers and column order; the Mean row is not an analysis.
         let t = "Spot,SiO2,MgO,FeO\na,40,45,14\nMean,40,45,14\nNiO mean,0.3,,\n\nSpot,MgO,SiO2,FeO\nb,30,55,12\n";
         let s = parse_table(t, "test");

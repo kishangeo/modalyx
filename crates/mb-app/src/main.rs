@@ -25,6 +25,7 @@ mod manual;
 mod series;
 mod spots;
 mod svg;
+mod standards;
 mod theme;
 mod viewer;
 mod xlsx;
@@ -58,6 +59,17 @@ struct Doc {
     /// Distances measured on the images, up to three per image.
     #[serde(default)]
     rulers: Vec<Ruler>,
+    /// Reference compositions of the secondary standards among the analyses.
+    #[serde(default)]
+    standards: Vec<standards::Standard>,
+}
+
+/// A table read from a file and waiting for the user's go-ahead: what was found in which column.
+struct Preview {
+    name: String,
+    spots: Vec<Spot>,
+    /// (column header, what it is read as; empty when the column is ignored)
+    cols: Vec<(String, String)>,
 }
 
 /// A measured distance: the image (by name) and its two ends in picture pixels.
@@ -96,7 +108,8 @@ fn hints(s: &Spot) -> Vec<(String, String)> {
 /// Assigning a phase applies the lab total rule to the default inclusion.
 fn assign(row: &mut SpotRow, choice: &str) {
     row.phase = choice.to_string();
-    row.include = matches!(qc::total_flag(choice, row.spot.total), TotalFlag::InRange | TotalFlag::NoThreshold);
+    // A standard is never part of a phase mean.
+    row.include = choice != qc::STANDARD && matches!(qc::total_flag(choice, row.spot.total), TotalFlag::InRange | TotalFlag::NoThreshold);
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -179,6 +192,8 @@ struct App {
     /// Recalculate on the Mass balance page whenever the inputs change.
     auto: bool,
     confirm: Option<Pending>,
+    /// Tables read and shown for a check of their columns before they are imported.
+    preview: Vec<Preview>,
     quit: bool,
     /// File the project was opened from or last saved to, the files used lately, and the window title shown.
     path: Option<String>,
@@ -239,6 +254,7 @@ impl Default for App {
             last: String::new(),
             auto: false,
             confirm: None,
+            preview: vec![],
             quit: false,
             path: None,
             recent: vec![],
@@ -329,11 +345,13 @@ fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-/// Analyses of a table file: CSV or tab-separated text, or every sheet of an Excel workbook.
-fn tables(name: &str, bytes: &[u8]) -> Result<Vec<Spot>, String> {
+/// The analyses of a table file (CSV or tab-separated text, or every sheet of an Excel workbook)
+/// together with the reading of its columns.
+fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
     let file = file_name(name);
     let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
     let mut out = vec![];
+    let mut cols: Vec<(String, String)> = vec![];
     if matches!(ext.to_ascii_lowercase().as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods") {
         use calamine::Reader;
         let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes)).map_err(|e| format!("Cannot read {file}: {e}"))?;
@@ -344,6 +362,14 @@ fn tables(name: &str, bytes: &[u8]) -> Result<Vec<Spot>, String> {
                 .map(|r| r.iter().map(|c| c.to_string().replace(['\t', '\n', '\r'], " ")).collect::<Vec<_>>().join("\t") + "\n")
                 .collect();
             let mut spots = jeol::parse_table(&text, &format!("{name} [{sheet}]"));
+            // Only sheets that give analyses count: a notes sheet with an SiO2 heading would only confuse.
+            if !spots.is_empty() {
+                for c in jeol::table_columns(&text) {
+                    if !cols.contains(&c) {
+                        cols.push(c);
+                    }
+                }
+            }
             for s in spots.iter_mut().filter(|s| s.sample.is_empty()) {
                 s.sample = sheet.clone();
             }
@@ -351,6 +377,7 @@ fn tables(name: &str, bytes: &[u8]) -> Result<Vec<Spot>, String> {
         }
     } else {
         out = jeol::parse_table(&String::from_utf8_lossy(bytes), name);
+        cols = jeol::table_columns(&String::from_utf8_lossy(bytes));
         for s in out.iter_mut().filter(|s| s.sample.is_empty()) {
             s.sample = stem.to_string();
         }
@@ -358,7 +385,7 @@ fn tables(name: &str, bytes: &[u8]) -> Result<Vec<Spot>, String> {
     if out.is_empty() {
         return Err(format!("No analyses found in {file}: a table needs a header row that names the oxides, SiO2 among them."));
     }
-    Ok(out)
+    Ok(Preview { name: name.to_string(), spots: out, cols })
 }
 
 /// Extension of a project file. The content is JSON, and a .json project opens just the same;
@@ -622,7 +649,7 @@ impl App {
         let mut groups: Vec<(String, String, Vec<Comp>, Vec<String>)> = vec![];
         // Reported analytes of each group's analyses, for the minor ones that have no row of their own.
         let mut raw: Vec<Vec<&[(String, f64)]>> = vec![];
-        for r in self.doc.spots.iter().filter(|r| r.include && r.phase != "Unidentified") {
+        for r in self.doc.spots.iter().filter(|r| r.include && r.phase != "Unidentified" && r.phase != qc::STANDARD) {
             let name = if r.population.trim().is_empty() { r.phase.clone() } else { format!("{} ({})", r.phase, r.population.trim()) };
             let at = groups.iter().position(|g| g.0 == name).unwrap_or_else(|| {
                 groups.push((name, r.phase.clone(), vec![], vec![]));
@@ -1490,15 +1517,74 @@ fn ui_about(ui: &mut egui::Ui) {
     }
 }
 
+impl App {
+    /// The first table waiting: its columns and what each is read as, before anything is imported.
+    fn ui_preview(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.preview.first() else { return };
+        let mut choice = None;
+        egui::Window::new("Check the columns before import").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            let c = theme::pal(ui);
+            ui.label(egui::RichText::new(format!("{}: {} analyses", file_name(&p.name), p.spots.len())).strong());
+            if let Some(s) = p.spots.first() {
+                ui.label(egui::RichText::new(format!("First analysis: {}, total {:.2} wt.%", s.id(), s.total)).color(c.weak));
+            }
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                egui::Grid::new("preview columns").striped(true).spacing([24.0, 3.0]).show(ui, |ui| {
+                    ui.label(egui::RichText::new("Column in the file").color(c.weak));
+                    ui.label(egui::RichText::new("Read as").color(c.weak));
+                    ui.end_row();
+                    for (h, role) in p.cols.iter().filter(|x| !x.1.is_empty()) {
+                        ui.label(h);
+                        ui.label(role);
+                        ui.end_row();
+                    }
+                });
+            });
+            let has = |n: &str| p.cols.iter().any(|x| x.1.to_ascii_lowercase().starts_with(n));
+            if has("fe2o3") && (has("feo ") || has("feo*") || has("feot")) {
+                ui.label(egui::RichText::new("FeO and Fe2O3 are both present: iron is summed as FeOT = FeO + 0.89981 x Fe2O3.").color(c.warn));
+            } else if has("fe2o3") {
+                ui.label(egui::RichText::new("Iron is reported as Fe2O3: it is converted to FeOT (x 0.89981).").color(c.warn));
+            }
+            if !p.cols.iter().any(|x| x.1 == "reported total") {
+                ui.label(egui::RichText::new("No Total column: the total is the sum of the oxide columns.").color(c.weak));
+            }
+            let ignored: Vec<&str> = p.cols.iter().filter(|x| x.1.is_empty()).map(|x| x.0.as_str()).collect();
+            if !ignored.is_empty() {
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("Not read (not an oxide wt.% column):").color(c.weak));
+                ui.add(egui::Label::new(ignored.join(", ")).wrap());
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if theme::primary(ui, "Import").clicked() {
+                    choice = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    choice = Some(false);
+                }
+            });
+        });
+        if let Some(go) = choice {
+            let p = self.preview.remove(0);
+            if go {
+                self.add_spots(p.spots);
+                self.tab = Tab::Spots;
+            } else {
+                self.status = format!("{} was not imported.", file_name(&p.name));
+            }
+        }
+    }
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         while let Ok((what, name, body)) = self.rx.try_recv() {
             match what {
-                Pick::Table => match tables(&name, &body) {
-                    Ok(spots) => {
-                        self.add_spots(spots);
-                        self.tab = Tab::Spots;
-                    }
+                // Shown first, imported on the user's go-ahead (`ui_preview`).
+                Pick::Table => match table_preview(&name, &body) {
+                    Ok(p) => self.preview.push(p),
                     Err(e) => self.status = e,
                 },
                 Pick::Project => match serde_json::from_slice::<Doc>(&body) {
@@ -1582,6 +1668,7 @@ impl eframe::App for App {
         if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
             self.tab = Tab::Manual;
         }
+        self.ui_preview(ctx);
         if let Some(what) = self.confirm.clone() {
             let mut choice = None;
             egui::Window::new("Unsaved changes").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
@@ -1934,7 +2021,11 @@ mod tests {
         }
         app.build_means();
         let bytes = xlsx::workbook(&app.doc, &project::run(&app.doc.project, false)).unwrap();
-        let spots = tables("session.xlsx", &bytes).unwrap();
+        let p = table_preview("session.xlsx", &bytes).unwrap();
+        // The preview names what each column is read as; a column that is no oxide is listed as not read.
+        let role = |h: &str| p.cols.iter().find(|c| c.0 == h).map(|c| c.1.as_str());
+        assert_eq!((role("SiO2"), role("Total"), role("Included")), (Some("SiO2 (wt.%)"), Some("reported total"), Some("")));
+        let spots = p.spots;
         let raw: Vec<&Spot> = spots.iter().filter(|s| s.source.ends_with("[Raw data]")).collect();
         assert_eq!(raw.len(), 25);
         let first = &app.doc.spots[0].spot;
@@ -1960,7 +2051,7 @@ mod tests {
         // The same analyses again are recognised as already present.
         app.add_spots(raw.into_iter().cloned().collect());
         assert_eq!(app.doc.spots.len(), 25);
-        assert!(tables("notes.csv", b"nothing here").is_err());
+        assert!(table_preview("notes.csv", b"nothing here").is_err());
     }
 
     #[test]
