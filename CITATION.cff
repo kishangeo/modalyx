@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use Modalyx in your work, please cite it as below."
+type: software
+title: "Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges"
+authors:
+  - family-names: Tiwari
+    given-names: Kishan
+    email: kishantiwari@iitkgp.ac.in
+    affiliation: "Indian Institute of Technology Kharagpur, India"
+    website: "https://kishangeo.github.io/"
+license: MIT
+doi: 10.5281/zenodo.24786204
+version: 0.4.1
+date-released: 2026-12-03
+repository-code: "https://github.com/kishangeo/modalyx"
+url: "https://modalyx-geo.vercel.app"
+keywords:
+  - electron microprobe
+  - EPMA
+  - mass balance
+  - phase proportions
+  - modal analysis
+  - iron loss
+  - experimental petrology
+  - CIPW norm
+  - research software

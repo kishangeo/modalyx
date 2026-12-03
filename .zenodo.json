@@ -1,0 +1,38 @@
+{
+  "upload_type": "software",
+  "title": "Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges",
+  "creators": [
+    {
+      "name": "Tiwari, Kishan",
+      "affiliation": "Indian Institute of Technology Kharagpur, India"
+    }
+  ],
+  "description": "<p>Modalyx turns electron microprobe (EPMA) spot analyses into phase compositions, phase modes and a signed Fe deficit, for single, layered (A | B) and sandwich (A | B | A, A | B | C) experimental charges, on wet or dry bases. It imports JEOL session folders, CSV tables and Excel workbooks, suggests phases from the RockMin ID mineral reference, shows the analysis points on calibrated BSE images, and tracks secondary standards. The mass balance fits the conserved oxides with Fe left out, restores Fe with an Fe-Mg K_D equilibrium check, estimates uncertainty by Monte Carlo, and gives the CIPW norm of the melt. Results export to CSV and Excel, and charts to PNG. It is written in Rust and runs on Windows, macOS and Linux, and in the browser with no data leaving the computer; a command-line tool shares the same engine.</p><p>Website: <a href=\"https://modalyx-geo.vercel.app\">https://modalyx-geo.vercel.app</a></p>",
+  "keywords": [
+    "electron microprobe",
+    "EPMA",
+    "mass balance",
+    "phase proportions",
+    "modal analysis",
+    "iron loss",
+    "experimental petrology",
+    "CIPW norm",
+    "Monte Carlo",
+    "research software",
+    "Rust"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/kishangeo/modalyx",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://modalyx-geo.vercel.app",
+      "relation": "isDocumentedBy",
+      "scheme": "url"
+    }
+  ],
+  "language": "eng",
+  "license": "MIT"
+}
