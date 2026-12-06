@@ -9,6 +9,12 @@
 //! image y runs with stage Y, the image centre is the recorded stage position.
 //! `flip_x` / `flip_y` are the knobs for an instrument set up the other way.
 //!
+//! The scan rotation is read from the `.txt` sidecar: the `.ipr` writes the same rotation with
+//! the opposite sign (all 217 rotated images of the PRL sessions 2023-2026). Some sessions record
+//! a rotation the microscope did not apply (342 degrees, 5-6 Feb 2024: image registration against
+//! the overview and the phase chemistry of the points both say "no rotation"); `ignore_rotation`
+//! is the knob for those.
+//!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 
 use crate::jeol::Spot;
@@ -46,6 +52,31 @@ pub struct Image {
     /// Apply the recorded scan rotation in the opposite sense.
     #[serde(default)]
     pub reverse_rotation: bool,
+    /// The recorded scan rotation was not applied by the microscope.
+    #[serde(default)]
+    pub ignore_rotation: bool,
+}
+
+/// Analyses further than this from the image, in time, are taken to be from another mount or session.
+pub const SESSION_HOURS: f64 = 12.0;
+
+/// Minutes since 0000-03-01 of a "YYYY/MM/DD HH:MM[:SS]" time (any separators); None for other layouts.
+fn minutes(t: &str) -> Option<i64> {
+    let n: Vec<i64> = t.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse().ok()).collect::<Option<_>>()?;
+    let (y, m, d, hh, mm) = (*n.first()?, *n.get(1)?, *n.get(2)?, *n.get(3)?, *n.get(4)?);
+    if y < 1900 || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // Days from the civil date (H. Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + doy;
+    Some(days * 1440 + hh * 60 + mm)
+}
+
+/// Scan rotation (degrees) written in a JEOL image sidecar.
+pub fn sidecar_rotation(txt: &str) -> Option<f64> {
+    key(txt, "SM_SCAN_ROTATION")?.parse().ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,7 +87,7 @@ pub enum Status {
     InField,
     /// Named by the position file but outside the calibrated field: review.
     LinkedOutside,
-    /// Inside the field by coordinates, but analysed on another date than the image: probably another mount.
+    /// Inside the field by coordinates, but analysed in another session than the image: probably another mount.
     OtherDate,
     Outside,
     /// The spot has no stage position.
@@ -69,7 +100,7 @@ impl Status {
             Status::LinkedInField => "explicit acquisition link; inside calibrated field",
             Status::InField => "inside calibrated field; no explicit link",
             Status::LinkedOutside => "conflict: explicit link but outside calibrated field",
-            Status::OtherDate => "inside field by coordinates, but analysed on a different date than the image (likely another mount)",
+            Status::OtherDate => "inside field by coordinates, but analysed more than 12 hours from the image (likely another mount)",
             Status::Outside => "outside field",
             Status::NoPosition => "insufficient metadata: no stage position",
         }
@@ -96,7 +127,8 @@ pub fn parse_sidecar(txt: &str, ipr: Option<&str>) -> Option<Image> {
     }
     // Without the .ipr the pixel pitch follows from the magnification (120 mm reference width).
     let pixel_um = key(ipr, "XM_VIEW_IMG_PIXEL_SIZE%0").and_then(|v| v.parse().ok()).unwrap_or(120_000.0 / (mag * full[0]));
-    let rotation = key(ipr, "XM_VIEW_IMG_SCAN_ROTATION%0").or(key(txt, "SM_SCAN_ROTATION")).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let from_ipr = key(ipr, "XM_VIEW_IMG_SCAN_ROTATION%0").and_then(|v| v.parse::<f64>().ok()).map(|r| -r);
+    let rotation = sidecar_rotation(txt).or(from_ipr).unwrap_or(0.0);
     Some(Image {
         mag,
         pixel_um,
@@ -136,7 +168,8 @@ impl Image {
     /// Position as fractions (0..1 from the top-left) of the full-size frame.
     pub fn locate(&self, stage: [f64; 3]) -> [f64; 2] {
         let (dx, dy) = ((stage[0] - self.stage[0]) * 1000.0, (stage[1] - self.stage[1]) * 1000.0);
-        let (s, c) = (if self.reverse_rotation { -self.rotation } else { self.rotation }).to_radians().sin_cos();
+        let angle = if self.ignore_rotation { 0.0 } else if self.reverse_rotation { -self.rotation } else { self.rotation };
+        let (s, c) = angle.to_radians().sin_cos();
         let (rx, ry) = (c * dx - s * dy, s * dx + c * dy);
         let sx = if self.flip_x { 1.0 } else { -1.0 };
         let sy = if self.flip_y { -1.0 } else { 1.0 };
@@ -147,12 +180,21 @@ impl Image {
         self.links.iter().any(|l| l.no == s.no && l.sample == s.sample && (l.group.is_empty() || s.group.is_empty() || l.group == s.group))
     }
 
+    /// Analysed more than SESSION_HOURS from the image (a run through midnight stays one session);
+    /// the calendar date decides when a time cannot be read.
+    fn other_session(&self, s: &Spot) -> bool {
+        match (minutes(&s.time), minutes(&self.time)) {
+            (Some(a), Some(b)) => (a - b).abs() as f64 > SESSION_HOURS * 60.0,
+            _ => s.time.len() >= 10 && self.time.len() >= 10 && s.time[..10] != self.time[..10],
+        }
+    }
+
     pub fn status(&self, s: &Spot) -> Status {
         let linked = self.linked(s);
         let inside = s.stage.map(|p| self.locate(p)).map(|[u, v]| (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v));
         match (linked, inside) {
             (true, Some(true)) => Status::LinkedInField,
-            (false, Some(true)) if s.time.len() >= 10 && self.time.len() >= 10 && s.time[..10] != self.time[..10] => Status::OtherDate,
+            (false, Some(true)) if self.other_session(s) => Status::OtherDate,
             (false, Some(true)) => Status::InField,
             (true, _) => Status::LinkedOutside,
             (false, Some(false)) => Status::Outside,
@@ -200,6 +242,32 @@ mod tests {
         im.time = "2023/04/09 17:57:37".into();
         let later = Spot { time: "2024/02/10 06:22:07".into(), ..spot(8, Some([-20.2819, 23.8336, 0.0])) };
         assert_eq!(im.status(&later), Status::OtherDate);
+        // A run through midnight is one session; half a day later is another.
+        let at = |t: &str| Spot { time: t.into(), ..spot(8, Some([-20.2819, 23.8336, 0.0])) };
+        assert_eq!(im.status(&at("2023/04/10 02:39:43")), Status::InField);
+        assert_eq!(im.status(&at("2023/04/10 06:30:00")), Status::OtherDate);
+        assert_eq!(im.status(&at("2023/04/09 05:00:00")), Status::OtherDate);
+        // Without a readable time the calendar date still decides.
+        assert_eq!(im.status(&at("2023/04/09")), Status::InField);
+        assert_eq!(im.status(&at("2023/04/10")), Status::OtherDate);
         assert_eq!(best(&[im], &spot(8, Some([-25.0, 23.8, 0.0]))), None);
+    }
+
+    #[test]
+    fn rotation_from_txt_and_negated_ipr() {
+        // 19120 ZTL_1 (5 Feb 2024): the instrument's own point screenshot puts point 1 at (895, 336) of 1280 x 960.
+        let txt = "$CM_MAG 270\n$$SM_SCAN_ROTATION 342.00\n$CM_STAGE_POS 17.7204 -21.2917 11.3465 0 0 0\n$CM_FULL_SIZE 1280 960\n";
+        let mut im = parse_sidecar(txt, Some("$XM_VIEW_IMG_SCAN_ROTATION%0 -342.0000\n")).unwrap();
+        assert_eq!(im.rotation, 342.0);
+        let [u, v] = im.locate([17.6504, -21.3668, 11.3465]);
+        assert!((u * 1280.0 - 895.0).abs() < 6.0 && (v * 960.0 - 336.0).abs() < 6.0, "{u} {v}");
+        // Not applied: the point stays where the stage offset alone puts it.
+        im.ignore_rotation = true;
+        let [u, v] = im.locate([17.6504, -21.3668, 11.3465]);
+        assert!((u * 1280.0 - 841.0).abs() < 2.0 && (v * 960.0 - 263.0).abs() < 2.0, "{u} {v}");
+        // Only the .ipr: its sign is turned round.
+        let bare = "$CM_MAG 95\n$CM_STAGE_POS -21.7793 18.9830 11.0610 0 0 0\n";
+        assert_eq!(parse_sidecar(bare, Some("$XM_VIEW_IMG_SCAN_ROTATION%0 -350.0000\n")).unwrap().rotation, 350.0);
+        assert_eq!(minutes("2024/03/01 00:00:00").unwrap() - minutes("2024/02/28 23:00:00").unwrap(), 25 * 60);
     }
 }

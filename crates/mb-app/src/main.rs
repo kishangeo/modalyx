@@ -95,6 +95,13 @@ fn rehint(doc: &mut Doc) {
     for r in &mut doc.spots {
         r.hint = hints(&r.spot);
     }
+    // Projects saved before 0.4.2 took the scan rotation from the .ipr, which writes it with the opposite sign.
+    #[cfg(not(target_arch = "wasm32"))]
+    for im in &mut doc.images {
+        if let Some(r) = std::fs::read(std::path::Path::new(&im.path).with_extension("txt")).ok().and_then(|b| bse::sidecar_rotation(&String::from_utf8_lossy(&b))) {
+            im.rotation = r;
+        }
+    }
 }
 
 fn hints(s: &Spot) -> Vec<(String, String)> {
@@ -1954,7 +1961,8 @@ fn main() -> eframe::Result {
     // `modalyx project.json` opens the project with its results calculated.
     let mut app = App::default();
     app.recent = recent_file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(vec![], |t| t.lines().filter(|l| !l.is_empty()).map(String::from).collect());
-    if let Some(doc) = args.get(1).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|b| serde_json::from_str::<Doc>(&b).ok()) {
+    if let Some(mut doc) = args.get(1).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|b| serde_json::from_str::<Doc>(&b).ok()) {
+        rehint(&mut doc);
         app.results = Some(project::run(&doc.project, false));
         app.ran_on = serde_json::to_string(&doc.project).unwrap_or_default();
         app.doc = doc;

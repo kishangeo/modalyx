@@ -332,7 +332,7 @@ Modalyx keeps two questions apart for every point and image.
 |---|---|
 | Green circle | Named by the position file of this image and inside the field. The strongest evidence. |
 | Yellow triangle | Inside the calibrated field, but not named by the position file. |
-| Grey square | Inside the field by coordinates, but analysed on another date than the image. Probably another mount at the same stage position. |
+| Grey square | Inside the field by coordinates, but analysed more than 12 hours before or after the image was taken. Probably another mount at the same stage position. A run through midnight counts as one session. |
 | White ring | You confirmed that the point belongs to this image. |
 
 The three kinds differ in shape as well as colour, so they can be told apart without colour vision and on a grey printout.
@@ -346,7 +346,7 @@ A warning appears above the image when points are named by the position file but
 | Image list | Chooses the image. Each entry shows the magnification and how many points are linked or in the field. |
 | zoom and fit | Enlarges or reduces the picture; fit shows the whole image again. Scroll to move around an enlarged image. |
 | mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
-| reverse rotation | Shown for rotated scans. Applies the recorded scan rotation in the opposite sense. |
+| rotation: as recorded, reversed, not applied | Shown for rotated scans. As recorded is right for nearly every image. Choose not applied when the points sit turned about the centre of the image, for example in the resin beside the charge. Some sessions record a scan rotation that the microscope did not apply. The choice is made for every image of the same day with the same recorded rotation. |
 | linked points only | Hides the yellow and grey points. |
 | tool: pick, ruler, lasso | What the mouse does on the picture. pick selects a point and drags an enlarged picture; ruler and lasso are described under Measuring and selecting below. |
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
@@ -361,7 +361,7 @@ Brightness and contrast change the display only. The image file is never altered
 
 A scale bar in the lower left corner of the picture gives the size of the field. Its length is a round number of micrometres (or millimetres) taken from the pixel size of the image, and it follows the zoom.
 
-> For a rotated scan the direction of rotation has not been checked against a reference image. Compare two or three landmarks before trusting the positions, and use reverse rotation if they are mirrored about the centre.
+> The scan rotation is read from the image's .txt sidecar; the .ipr file writes the same rotation with the opposite sign. The direction was checked against the instrument's own point screenshots and by matching close-up images to the overview of the same charge. In one group of sessions (342°, 5 and 6 February 2024) the recorded rotation was not applied by the microscope: for such images choose not applied.
 
 ### Measuring and selecting
 

@@ -225,7 +225,7 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
     // Legend: only the kinds of point that are on the picture.
     let mut x = 20.0 * u;
     let y = h + strip / 2.0;
-    for (st, text) in [(Status::LinkedInField, "linked by the position file"), (Status::InField, "inside the field only"), (Status::OtherDate, "in the field, other date")] {
+    for (st, text) in [(Status::LinkedInField, "linked by the position file"), (Status::InField, "inside the field only"), (Status::OtherDate, "in the field, other session")] {
         if shown.iter().any(|p| p.2 == st) {
             mark(&mut s, x, y, 6.0 * u, st);
             let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{text}</text>", x + 12.0 * u, y + 5.0 * u, 15.0 * u);
@@ -267,8 +267,22 @@ impl App {
             let im = &mut self.doc.images[self.img];
             ui.checkbox(&mut im.flip_x, "mirror X").on_hover_text("Default (JEOL JXA-8530F): image x runs against stage X.");
             ui.checkbox(&mut im.flip_y, "mirror Y").on_hover_text("Default: image y runs with stage Y.");
-            if im.rotation != 0.0 {
-                ui.checkbox(&mut im.reverse_rotation, "reverse rotation").on_hover_text("Apply the recorded scan rotation in the opposite sense.");
+            if im.rotation % 360.0 != 0.0 {
+                let before = if im.ignore_rotation { 2 } else { im.reverse_rotation as u8 };
+                let mut mode = before;
+                ui.label(format!("  rotation {}\u{b0}", im.rotation));
+                ui.selectable_value(&mut mode, 0, "as recorded");
+                ui.selectable_value(&mut mode, 1, "reversed").on_hover_text("Apply the recorded scan rotation in the opposite sense.");
+                ui.selectable_value(&mut mode, 2, "not applied").on_hover_text(
+                    "For points that sit turned about the image centre: some sessions record a scan rotation the microscope did not apply. \
+                     The choice is made for every image of the same day with the same recorded rotation.",
+                );
+                if mode != before {
+                    let (rot, day) = (im.rotation, im.time.get(..10).unwrap_or("").to_string());
+                    for o in self.doc.images.iter_mut().filter(|o| o.rotation == rot && o.time.get(..10).unwrap_or("") == day) {
+                        (o.reverse_rotation, o.ignore_rotation) = (mode == 1, mode == 2);
+                    }
+                }
             }
             ui.checkbox(&mut self.linked_only, "linked points only");
             ui.label("  tool");

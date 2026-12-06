@@ -2,6 +2,12 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## Unreleased
+
+- Points on rotated images sit where they were analysed: the scan rotation is read from the .txt sidecar, because the .ipr writes it with the opposite sign. Projects saved before take the corrected rotation when opened.
+- Rotation on the Images page: as recorded, reversed or not applied, chosen for all images of the same day and rotation (some sessions record a rotation the microscope did not apply).
+- Grey squares mark analyses more than 12 hours from the image instead of on another calendar date, so a run through midnight keeps its points.
+
 ## 0.4.1
 
 - PNG figures are drawn with the bundled Liberation Sans (letter widths of Arial) on every system, so they are the same on Windows, macOS, Linux and in the browser.
