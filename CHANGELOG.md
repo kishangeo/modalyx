@@ -2,7 +2,7 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
-## Unreleased
+## 0.4.2
 
 - Points on rotated images sit where they were analysed: the scan rotation is read from the .txt sidecar, because the .ipr writes it with the opposite sign. Projects saved before take the corrected rotation when opened.
 - Rotation on the Images page: as recorded, reversed or not applied, chosen for all images of the same day and rotation (some sessions record a rotation the microscope did not apply).

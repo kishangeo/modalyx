@@ -24,7 +24,7 @@ The application handles a single starting material, two layers (A | B) and sandw
 
 ### Windows installer
 
-Run modalyx_0.4.1_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run modalyx_0.4.2_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
