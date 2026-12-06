@@ -137,6 +137,22 @@ fn palette_tiff(b: &[u8]) -> Option<([usize; 2], Vec<u8>)> {
     Some(([w, h], rgba))
 }
 
+/// Take analyses off image `image` (removed = true) or put removed ones back. The analyses stay in the
+/// project and on every other image; a "belongs here" verdict is left alone when restoring.
+fn set_removed(decisions: &mut Vec<crate::Decision>, ids: impl IntoIterator<Item = String>, image: &str, removed: bool) {
+    for id in ids {
+        let at = decisions.iter().position(|d| d.spot == id && d.image == image);
+        match (at, removed) {
+            (Some(k), true) => decisions[k].confirmed = false,
+            (None, true) => decisions.push(crate::Decision { spot: id, image: image.to_string(), confirmed: false, reason: String::new() }),
+            (Some(k), false) if !decisions[k].confirmed => {
+                decisions.remove(k);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The analyses drawn on `im`: index, place as fractions of the calibrated frame, evidence and the user's verdict.
 /// Rejected points are left out (unless selected), and with `linked_only` so are unlinked ones the user has not confirmed.
 fn visible(doc: &Doc, im: &Image, linked_only: bool, sel: Option<usize>) -> Vec<(usize, [f64; 2], Status, Option<bool>)> {
@@ -285,6 +301,24 @@ impl App {
                 }
             }
             ui.checkbox(&mut self.linked_only, "linked points only");
+            // Stray points: yellow and grey ones you have not judged. Removing hides them on this image only.
+            let here = self.doc.images[self.img].name.clone();
+            let im = &self.doc.images[self.img];
+            let judged = |id: &str| self.doc.decisions.iter().any(|d| d.spot == id && d.image == here);
+            let stray: Vec<String> = self.doc.spots.iter().filter(|r| matches!(im.status(&r.spot), Status::InField | Status::OtherDate) && !judged(&r.spot.id())).map(|r| r.spot.id()).collect();
+            let removed: Vec<String> = self.doc.decisions.iter().filter(|d| d.image == here && !d.confirmed).map(|d| d.spot.clone()).collect();
+            if !stray.is_empty()
+                && ui
+                    .button(format!("remove stray points ({})", stray.len()))
+                    .on_hover_text("Takes the yellow and grey points you have not confirmed off this image. The analyses stay in the project and on the other images. Ctrl+Z or restore brings them back.")
+                    .clicked()
+            {
+                self.status = format!("{} stray points removed from {here}.", stray.len());
+                set_removed(&mut self.doc.decisions, stray, &here, true);
+            }
+            if !removed.is_empty() && ui.button(format!("restore removed ({})", removed.len())).on_hover_text("Shows the points you removed from this image again.").clicked() {
+                set_removed(&mut self.doc.decisions, removed, &here, false);
+            }
             ui.label("  tool");
             ui.selectable_value(&mut self.tool, 0, "pick").on_hover_text("Click a point to see its analysis.");
             ui.selectable_value(&mut self.tool, 1, "ruler").on_hover_text("Drag on the image to measure a distance.");
@@ -369,7 +403,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(LINKED, "green circle: named by this image's position file and inside the field");
             ui.colored_label(IN_FIELD, "yellow triangle: inside the calibrated field only (no acquisition link)");
-            ui.colored_label(OTHER, "grey square: in the field by coordinates but analysed on another date");
+            ui.colored_label(OTHER, "grey square: in the field by coordinates but analysed more than 12 h from the image");
             ui.label("white ring: confirmed by you");
         });
         let warn = ui.visuals().warn_fg_color;
@@ -377,8 +411,8 @@ impl App {
         if conflicts > 0 {
             ui.colored_label(warn, format!("{conflicts} points are named by the position file but fall outside the calibrated field: review the stage calibration or the link."));
         }
-        if im.rotation != 0.0 {
-            ui.colored_label(warn, "Rotated scan: the rotation sense has not been checked against a reference image. Compare landmarks before trusting these positions.");
+        if im.rotation % 360.0 != 0.0 && !im.ignore_rotation {
+            ui.colored_label(warn, "Rotated scan: if the points sit turned about the centre (in the resin, off their grains), choose rotation \"not applied\" above.");
         }
         if self.tex.as_ref().map(|t| t.0.as_str()) != Some(im.path.as_str()) {
             let loaded = load(&im.path);
@@ -388,11 +422,24 @@ impl App {
             self.lasso.clear();
         }
         if self.tool == 2 || self.picked.len() > 1 {
-            self.bulk_bar(ui, "Lasso: drag around points to select their analyses, then name, include or exclude them together.");
+            self.bulk_bar(ui, "Lasso: drag around points to select their analyses, then name, include, exclude or remove them together.");
+            if !self.picked.is_empty() && ui.button(format!("Remove the {} selected from this image", self.picked.len())).on_hover_text("Delete key. The analyses stay in the project and on other images.").clicked() {
+                let ids: Vec<String> = self.picked.iter().filter_map(|&i| self.doc.spots.get(i)).map(|r| r.spot.id()).collect();
+                set_removed(&mut self.doc.decisions, ids, &im.name, true);
+            }
         }
         ui.separator();
 
         let sel = self.sel.filter(|&i| i < self.doc.spots.len());
+        // Delete takes the selected point (or the lasso selection) off this image, unless a text field has the keys.
+        if !ui.ctx().wants_keyboard_input() && ui.input(|k| k.key_pressed(egui::Key::Delete)) {
+            let ids: Vec<usize> = if self.picked.is_empty() { sel.into_iter().collect() } else { self.picked.iter().copied().collect() };
+            let ids: Vec<String> = ids.into_iter().filter_map(|i| self.doc.spots.get(i)).map(|r| r.spot.id()).collect();
+            if !ids.is_empty() {
+                self.status = format!("{} removed from {}. Ctrl+Z brings it back.", ids.join(", "), im.name);
+                set_removed(&mut self.doc.decisions, ids, &im.name, true);
+            }
+        }
         let mut goto = None;
         egui::SidePanel::right("spot").resizable(true).default_width(300.0).show_inside(ui, |ui| { egui::ScrollArea::vertical().show(ui, |ui| {
             let Some(i) = sel else {
@@ -422,19 +469,23 @@ impl App {
             ui.checkbox(&mut r.include, "Include in the phase mean");
             ui.add(egui::TextEdit::singleline(&mut r.reason).hint_text("Reason / note").desired_width(220.0));
             ui.separator();
-            ui.strong("Your verdict for the image shown");
+            ui.strong("On the image shown");
             let id = r.spot.id();
             let at = decisions.iter().position(|d| d.spot == id && d.image == im.name);
             let state = at.map(|k| decisions[k].confirmed);
             let mut set = None;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.selectable_label(state == Some(true), "Belongs here").clicked() {
                     set = Some(Some(true));
                 }
-                if ui.selectable_label(state == Some(false), "Does not belong").clicked() {
+                if state == Some(false) {
+                    if ui.button("Restore to this image").clicked() {
+                        set = Some(None);
+                    }
+                } else if ui.button("Remove from this image").on_hover_text("Delete key. The analysis stays in the project and on other images.").clicked() {
                     set = Some(Some(false));
                 }
-                if at.is_some() && ui.small_button("clear").clicked() {
+                if state == Some(true) && ui.small_button("clear").clicked() {
                     set = Some(None);
                 }
             });
@@ -600,6 +651,18 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remove_and_restore_on_one_image() {
+        let mut d = vec![crate::Decision { spot: "a/1".into(), image: "im".into(), confirmed: true, reason: String::new() }];
+        set_removed(&mut d, ["a/1".to_string(), "a/2".to_string()], "im", true);
+        assert_eq!(d.iter().filter(|x| !x.confirmed).count(), 2);
+        // Restoring drops the removals; a point confirmed again in between stays confirmed.
+        d[0].confirmed = true;
+        set_removed(&mut d, ["a/1".to_string(), "a/2".to_string()], "im", false);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].confirmed);
+    }
 
     /// The viewer driven without a window: one call is one frame with these pointer events.
     fn frame(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) {

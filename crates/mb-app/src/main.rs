@@ -1820,6 +1820,15 @@ impl eframe::App for App {
                         self.save_project(true);
                     }
                 });
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+                    if ui.add_enabled(!self.undo.is_empty(),egui::Button::new("Undo").min_size(egui::vec2(w, 30.0))).on_hover_text("Ctrl+Z").clicked() {
+                        self.step(true);
+                    }
+                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo").min_size(egui::vec2(w, 30.0))).on_hover_text("Ctrl+Y or Ctrl+Shift+Z").clicked() {
+                        self.step(false);
+                    }
+                });
                 if !self.recent.is_empty() {
                     let mut open = None;
                     egui::menu::menu_custom_button(ui, egui::Button::new("Open recent").min_size(egui::vec2(ui.available_width(), 30.0)), |ui| {
@@ -1845,7 +1854,7 @@ impl eframe::App for App {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new("Ctrl+S save   Ctrl+Z undo   Ctrl+Enter calculate   F1 manual").size(12.0).color(c.weak));
+                        ui.label(egui::RichText::new("Ctrl+S save   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Enter calculate   F1 manual").size(12.0).color(c.weak));
                         if self.dirty {
                             theme::pill(ui, "Unsaved changes", c.warn);
                         }

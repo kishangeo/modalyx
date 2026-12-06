@@ -2,6 +2,11 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## Unreleased
+
+- Images page: remove stray points takes the yellow and grey points you have not confirmed off the image shown, and restore removed puts them back. A single point (or a lasso selection) is removed with its button or the Delete key. The analyses stay in the project and on other images.
+- Undo and Redo buttons at the foot of the sidebar, next to Ctrl+Z and Ctrl+Y.
+
 ## 0.4.2
 
 - Points on rotated images sit where they were analysed: the scan rotation is read from the .txt sidecar, because the .ipr writes it with the opposite sign. Projects saved before take the corrected rotation when opened.

@@ -102,7 +102,7 @@ On a Mac the Command key takes the place of Ctrl.
 
 ### Undo and redo
 
-Every change to the project can be undone: a phase name, a tick, a typed composition, a cleared table, even loading another project. Ctrl+Z steps back through the last 50 states and Ctrl+Y steps forward again. While the cursor is in a text box, Ctrl+Z undoes the typing in that box instead; click outside the box first to undo a project change. Undo does not touch files: a saved project stays as it was saved.
+Every change to the project can be undone: a phase name, a tick, a typed composition, a cleared table, even loading another project. Undo and Redo at the foot of the sidebar, or Ctrl+Z and Ctrl+Y, step back through the last 50 states and forward again. While the cursor is in a text box, Ctrl+Z undoes the typing in that box instead; click outside the box first to undo a project change. Undo does not touch files: a saved project stays as it was saved.
 
 ### Unsaved changes
 
@@ -348,6 +348,7 @@ A warning appears above the image when points are named by the position file but
 | mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
 | rotation: as recorded, reversed, not applied | Shown for rotated scans. As recorded is right for nearly every image. Choose not applied when the points sit turned about the centre of the image, for example in the resin beside the charge. Some sessions record a scan rotation that the microscope did not apply. The choice is made for every image of the same day with the same recorded rotation. |
 | linked points only | Hides the yellow and grey points. |
+| remove stray points, restore removed | Takes the yellow and grey points you have not confirmed off this image, or puts them back. The analyses stay in the project and on the other images. |
 | tool: pick, ruler, lasso | What the mouse does on the picture. pick selects a point and drags an enlarged picture; ruler and lasso are described under Measuring and selecting below. |
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
 | auto | Sets brightness and contrast so that the darkest and brightest 1 % of the picture reach black and white. Useful for flat, grey images in which the phases are hard to tell apart. |
@@ -389,7 +390,7 @@ Click a marker. The panel on the right shows the analysis and lets you act on it
 - The phase list and the use button name the analysis, exactly as on the Analyses page.
 - Include in the phase mean is the same tick as Use.
 - Reason / note is the same note as on the Analyses page.
-- Your verdict for the image shown records whether the point belongs to this image: Belongs here, Does not belong, or clear. A box appears for the reason. A point marked Does not belong is no longer drawn on that image.
+- On the image shown: Belongs here confirms the point (white ring); Remove from this image, or the Delete key, takes it off this image only, and Restore to this image puts it back. A box appears for the reason. The Delete key also removes every point of a lasso selection.
 - The oxide table shows the analysis.
 - Images lists every other image that contains the point. Click one to switch to it.
 
@@ -855,7 +856,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | No images are found | The pictures have no JEOL text file of the same name beside them, or that file has no stage position. |
 | Points are mirrored on the image | The instrument maps stage axes the other way. Use mirror X or mirror Y and compare landmarks. |
 | Points are named by the position file but fall outside the field | The stage was recalibrated between the image and the analyses, or the link refers to another image. Do not rely on that image. |
-| Many yellow or grey points on one image | Other samples were analysed at the same stage coordinates. Tick linked points only, or mark them Does not belong. |
+| Many yellow or grey points on one image | Other samples were analysed at the same stage coordinates. Check the rotation first (section on the controls). Then press remove stray points, tick linked points only, or remove single points with the Delete key. |
 | Glass is suggested as amphibole | The two overlap chemically. Check the texture and use Name ambiguous as glass. |
 | An analysis is red in Total rule | A nominally anhydrous mineral with a total outside 98.5 to 101.5 wt.%. Leave it out, or tick it and write the reason. |
 | Enter the starting composition | The Charge page has no composition for a starting material. |
