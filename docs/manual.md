@@ -24,7 +24,7 @@ The application handles a single starting material, two layers (A | B) and sandw
 
 ### Windows installer
 
-Run modalyx_0.4.3_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run modalyx_0.4.4_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -363,7 +363,7 @@ Brightness and contrast change the display only. The image file is never altered
 
 A scale bar in the lower left corner of the picture gives the size of the field. Its length is a round number of micrometres (or millimetres) taken from the pixel size of the image, and it follows the zoom.
 
-> The scan rotation is read from the image's .txt sidecar; the .ipr file writes the same rotation with the opposite sign. The direction was checked against the instrument's own point screenshots and by matching close-up images to the overview of the same charge. In one group of sessions (342°, 5 and 6 February 2024) the recorded rotation was not applied by the microscope: for such images choose not applied.
+> The scan rotation is read from the image's .txt sidecar; the .ipr file writes the same rotation with the opposite sign. The direction was checked against the instrument's own point screenshots and by matching close-up images to the overview of the same charge. In some sessions the recorded rotation was not applied by the microscope: when the points of a rotated image lie on the wrong grains, try not applied.
 
 ### Measuring and selecting
 

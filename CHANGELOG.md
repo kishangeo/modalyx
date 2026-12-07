@@ -2,6 +2,11 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## 0.4.4
+
+- The manual (F1) describes the Delete key on the Images page, the remove button of a lasso selection, the Undo and Redo buttons, and that Undo brings removed points back. The note on scan rotation says when to try not applied instead of naming one group of sessions.
+- The website names the current version and lists what is new in it.
+
 ## 0.4.3
 
 - Images page: remove stray points takes the yellow and grey points you have not confirmed off the image shown, and restore removed puts them back. A single point (or a lasso selection) is removed with its button or the Delete key. The analyses stay in the project and on other images.

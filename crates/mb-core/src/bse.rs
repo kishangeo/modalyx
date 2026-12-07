@@ -10,10 +10,9 @@
 //! `flip_x` / `flip_y` are the knobs for an instrument set up the other way.
 //!
 //! The scan rotation is read from the `.txt` sidecar: the `.ipr` writes the same rotation with
-//! the opposite sign (all 217 rotated images of the PRL sessions 2023-2026). Some sessions record
-//! a rotation the microscope did not apply (342 degrees, 5-6 Feb 2024: image registration against
-//! the overview and the phase chemistry of the points both say "no rotation"); `ignore_rotation`
-//! is the knob for those.
+//! the opposite sign (checked on every rotated image of several years of sessions). Some sessions
+//! record a rotation the microscope did not apply (image registration against the overview and the
+//! phase chemistry of the points both say "no rotation"); `ignore_rotation` is the knob for those.
 //!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 
@@ -255,7 +254,7 @@ mod tests {
 
     #[test]
     fn rotation_from_txt_and_negated_ipr() {
-        // 19120 ZTL_1 (5 Feb 2024): the instrument's own point screenshot puts point 1 at (895, 336) of 1280 x 960.
+        // A rotated image whose point screenshot from the instrument puts point 1 at (895, 336) of 1280 x 960.
         let txt = "$CM_MAG 270\n$$SM_SCAN_ROTATION 342.00\n$CM_STAGE_POS 17.7204 -21.2917 11.3465 0 0 0\n$CM_FULL_SIZE 1280 960\n";
         let mut im = parse_sidecar(txt, Some("$XM_VIEW_IMG_SCAN_ROTATION%0 -342.0000\n")).unwrap();
         assert_eq!(im.rotation, 342.0);

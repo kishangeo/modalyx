@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "mb-core"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1858,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "modalyx"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "calamine",
  "eframe",
