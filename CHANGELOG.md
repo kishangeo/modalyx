@@ -2,7 +2,7 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
-## Unreleased
+## 0.4.3
 
 - Images page: remove stray points takes the yellow and grey points you have not confirmed off the image shown, and restore removed puts them back. A single point (or a lasso selection) is removed with its button or the Delete key. The analyses stay in the project and on other images.
 - Undo and Redo buttons at the foot of the sidebar, next to Ctrl+Z and Ctrl+Y.
