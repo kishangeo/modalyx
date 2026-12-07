@@ -85,6 +85,23 @@ def manual_html(md):
 """
 
 
+def news_html(changelog, versions=2):
+    """The newest versions of CHANGELOG.md as headings with their lists of changes."""
+    parts = re.split(r"^## (\S+)\s*$", changelog, flags=re.M)[1:]
+    out = []
+    for ver, body in list(zip(parts[::2], parts[1::2]))[:versions]:
+        items = "".join(f"<li>{esc(l[2:])}</li>" for l in body.splitlines() if l.startswith("- "))
+        out.append(f"<h3>Version {ver}</h3><ul>{items}</ul>")
+    return "\n".join(out)
+
+
+def fill(page, name, text):
+    """Replace what stands between <!--name--> and <!--/name--> in the page."""
+    new, n = re.subn(rf"(<!--{name}-->).*?(<!--/{name}-->)", lambda m: m[1] + text + m[2], page, flags=re.S)
+    assert n, f"<!--{name}--> is missing from index.html"
+    return new
+
+
 def main():
     md = open(os.path.join(ROOT, "docs", "manual.md"), encoding="utf-8").read()
     page = manual_html(md)
@@ -106,7 +123,15 @@ def main():
     os.makedirs(os.path.join(SITE, "download"), exist_ok=True)
     shutil.copy(setup, os.path.join(SITE, "download", "modalyx-setup.exe"))
     # The desktop application reads this for "Check for updates".
-    open(os.path.join(SITE, "version.txt"), "w").write(os.path.basename(setup).split("_")[1] + "\n")
+    version = os.path.basename(setup).split("_")[1]
+    open(os.path.join(SITE, "version.txt"), "w").write(version + "\n")
+    # The front page names that version and lists what is new, from CHANGELOG.md.
+    changelog = open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read()
+    assert f"## {version}\n" in changelog, f"CHANGELOG.md has no section for {version}"
+    index = os.path.join(SITE, "index.html")
+    page = open(index, encoding="utf-8").read()
+    page = fill(fill(page, "version", version), "news", "\n" + news_html(changelog) + "\n")
+    open(index, "w", encoding="utf-8", newline="\n").write(page)
     # macOS and Linux: built by .github/workflows/installers.yml, fetched with
     # `gh run download <run id> -D target/installer` (one folder for each system).
     for name in ["modalyx-macos.dmg", "modalyx-linux.deb", "modalyx-linux.tar.gz"]:

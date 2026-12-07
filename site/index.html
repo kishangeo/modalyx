@@ -18,6 +18,7 @@
   <a href="#download">Download</a>
   <a href="manual.html">Manual</a>
   <a href="app/">Open in browser</a>
+  <a href="#news">What's new</a>
   <a href="#cite">Cite</a>
 </div></nav>
 
@@ -29,7 +30,7 @@
     <a class="btn ghost" href="app/">Open in the browser</a>
     <a class="btn ghost" href="manual.html">Read the manual</a>
   </div>
-  <p class="note">Also for <a href="#download">macOS and Linux</a>. Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.3<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
   <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
 </div></header>
 
@@ -105,6 +106,15 @@
   <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>.</p>
 </div></section>
 
+<section id="news"><div class="wrap">
+  <h2>What's new</h2>
+  <p class="sub">The current version is <!--version-->0.4.3<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
+  <div class="news"><!--news-->
+<h3>Version 0.4.3</h3><ul><li>Images page: remove stray points takes the yellow and grey points you have not confirmed off the image shown, and restore removed puts them back. A single point (or a lasso selection) is removed with its button or the Delete key. The analyses stay in the project and on other images.</li><li>Undo and Redo buttons at the foot of the sidebar, next to Ctrl+Z and Ctrl+Y.</li></ul>
+<h3>Version 0.4.2</h3><ul><li>Points on rotated images sit where they were analysed: the scan rotation is read from the .txt sidecar, because the .ipr writes it with the opposite sign. Projects saved before take the corrected rotation when opened.</li><li>Rotation on the Images page: as recorded, reversed or not applied, chosen for all images of the same day and rotation (some sessions record a rotation the microscope did not apply).</li><li>Grey squares mark analyses more than 12 hours from the image instead of on another calendar date, so a run through midnight keeps its points.</li></ul>
+<!--/news--></div>
+</div></section>
+
 <section id="cite"><div class="wrap">
   <h2>Cite Modalyx</h2>
   <p><a href="https://doi.org/10.5281/zenodo.24915211"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24915211.svg" alt="DOI 10.5281/zenodo.24915211" height="20"></a></p>
@@ -123,7 +133,7 @@
   const b = document.querySelector("header .btn.primary"), sys = navigator.userAgent;
   if (/Mac/.test(sys)) { b.href = "download/modalyx-macos.dmg"; b.textContent = "Download for macOS"; }
   else if (/Linux/.test(sys) && !/Android/.test(sys)) { b.href = "download/modalyx-linux.deb"; b.textContent = "Download for Linux (.deb)"; }
-  if (b.textContent !== "Download for Windows") document.querySelector(".note a").textContent = "Windows and other systems";
+  if (b.textContent !== "Download for Windows") document.querySelector('.note a[href="#download"]').textContent = "Windows and other systems";
 </script>
 </body>
 </html>
