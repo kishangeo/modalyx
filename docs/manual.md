@@ -94,6 +94,7 @@ Once the project has a file, the title bar of the window shows its name, with an
 | Ctrl+O | Open a project. |
 | Ctrl+Z | Undo the last change to the project. |
 | Ctrl+Y or Ctrl+Shift+Z | Redo. |
+| Delete | On the Images page: remove the selected point, or every point of a lasso selection, from the image shown. |
 | Ctrl+Enter | Calculate and open the Mass balance page. |
 | Ctrl+1 to Ctrl+6 | Go to Analyses, Images, Phases, Charge, Mass balance, Run series. |
 | F1 | Open this manual. |
@@ -102,7 +103,7 @@ On a Mac the Command key takes the place of Ctrl.
 
 ### Undo and redo
 
-Every change to the project can be undone: a phase name, a tick, a typed composition, a cleared table, even loading another project. Undo and Redo at the foot of the sidebar, or Ctrl+Z and Ctrl+Y, step back through the last 50 states and forward again. While the cursor is in a text box, Ctrl+Z undoes the typing in that box instead; click outside the box first to undo a project change. Undo does not touch files: a saved project stays as it was saved.
+Every change to the project can be undone: a phase name, a tick, a typed composition, a cleared table, even loading another project. Undo and Redo at the foot of the sidebar, or Ctrl+Z and Ctrl+Y, step back through the last 50 states and forward again; a button is grey when there is nothing to undo or redo. While the cursor is in a text box, Ctrl+Z undoes the typing in that box instead; click outside the box first to undo a project change. Undo does not touch files: a saved project stays as it was saved.
 
 ### Unsaved changes
 
@@ -348,7 +349,7 @@ A warning appears above the image when points are named by the position file but
 | mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
 | rotation: as recorded, reversed, not applied | Shown for rotated scans. As recorded is right for nearly every image. Choose not applied when the points sit turned about the centre of the image, for example in the resin beside the charge. Some sessions record a scan rotation that the microscope did not apply. The choice is made for every image of the same day with the same recorded rotation. |
 | linked points only | Hides the yellow and grey points. |
-| remove stray points, restore removed | Takes the yellow and grey points you have not confirmed off this image, or puts them back. The analyses stay in the project and on the other images. |
+| remove stray points, restore removed | Takes the yellow and grey points you have not confirmed off this image, or puts them back. The analyses stay in the project and on the other images, and Undo brings the points back as well. |
 | tool: pick, ruler, lasso | What the mouse does on the picture. pick selects a point and drags an enlarged picture; ruler and lasso are described under Measuring and selecting below. |
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
 | auto | Sets brightness and contrast so that the darkest and brightest 1 % of the picture reach black and white. Useful for flat, grey images in which the phases are hard to tell apart. |
@@ -370,7 +371,7 @@ A scale bar in the lower left corner of the picture gives the size of the field.
 
 Choose ruler and drag across the picture to measure a distance, for example a grain size or the width of a reaction rim. The length is shown at the middle of the line in micrometres (or millimetres), from the pixel size of the image, with a number in front. Up to three distances are kept for each image; a fourth replaces the oldest, and clear rulers removes them. They are saved with the project.
 
-Choose lasso and draw an outline around a group of points. On release, every analysis drawn inside the outline is selected, and the bar of the Analyses page appears above the picture: Name as..., Include, Exclude and Set population act on all of them at once. This is the quick way to name the analyses of one grain or one layer. Hold Ctrl or Shift while drawing to add to the selection. The status bar says how many analyses were inside.
+Choose lasso and draw an outline around a group of points. On release, every analysis drawn inside the outline is selected, and the bar of the Analyses page appears above the picture: Name as..., Include, Exclude and Set population act on all of them at once, and Remove the N selected from this image (or the Delete key) takes them off this picture only. This is the quick way to name the analyses of one grain or one layer. Hold Ctrl or Shift while drawing to add to the selection. The status bar says how many analyses were inside.
 
 Switch back to pick to click single points.
 
@@ -867,7 +868,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Restoration is not run | No melt is selected, or the melt has no FeOT or MgO. Select the melt on the Phases page. |
 | Monte Carlo has nothing to propagate | Every phase has a single analysis. Include more analyses. |
 | Results look out of date | A yellow line says the inputs changed. Press Calculate again, or tick Recalculate when the inputs change in Fit settings. |
-| Something was changed or cleared by mistake | Press Ctrl+Z. Click outside any text box first. |
+| Something was changed or cleared by mistake | Press Undo at the foot of the sidebar, or Ctrl+Z after clicking outside any text box. |
 | The table shows fewer rows than were imported | A filter is active. Empty the filter box and set the list beside it to All analyses. |
 | Many analyses of one phase are flagged as outliers | The phase holds two populations, for example cores and rims. Give them Population labels; each population is then tested on its own. |
 | The BSE image is flat and grey | Press auto on the Images page. |
