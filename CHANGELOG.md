@@ -2,6 +2,14 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## Unreleased
+
+- Build phase means stops when ticked analyses are outliers of their phase with no note, names them, and offers Show them, Build anyway or Cancel. Before, the easy path through the demo session gave wrong modes with a Solved fit.
+- The buttons above the Analyses table keep their places (greyed out when they do not apply), and Clear analyses asks first, so a click can no longer land on Clear analyses after another button disappears.
+- In the browser version, the Start here box speaks of tables and project files instead of JEOL folders, and links to the Quick tour of the Manual. A cancelled download no longer reports Project saved.
+- The Outlier column explains its numbers, and the truth note of the demo session names the phase of each yield.
+- Website: the method with its references, what has been checked, who maintains Modalyx and where to report problems; Cameca and other oxide tables are named next to JEOL.
+
 ## 0.4.4
 
 - The manual (F1) describes the Delete key on the Images page, the remove button of a lasso selection, the Undo and Redo buttons, and that Undo brings removed points back. The note on scan rotation says when to try not applied instead of naming one group of sessions.

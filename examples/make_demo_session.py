@@ -127,7 +127,7 @@ full = [i not in (4, 12, 13) for i in range(14)]
 project = {
     "software": "mb-core 0.1.0",
     "meta": {"run_id": "Demo session", "pressure": "1.0 GPa", "temperature": "1250 C", "duration": "24 h", "capsule": "Pt",
-             "liner": "", "sample_metal_contact": "direct", "notes": "Synthetic. Truth: yields 0.55, 0.25, 0.20; Fe deficit 20 %"},
+             "liner": "", "sample_metal_contact": "direct", "notes": "Synthetic. Truth: yields melt 0.55, olivine 0.25, cpx 0.20; Fe deficit 20 %"},
     "charge": {"geometry": "Single",
                "materials": [{"name": "Starting basalt", "comp": bulk}, {"name": "B", "comp": [0.0] * 14}, {"name": "C", "comp": [0.0] * 14}],
                "masses": [1.0, 1.0, 1.0], "loads_known": True},

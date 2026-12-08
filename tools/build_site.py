@@ -89,7 +89,8 @@ def news_html(changelog, versions=2):
     """The newest versions of CHANGELOG.md as headings with their lists of changes."""
     parts = re.split(r"^## (\S+)\s*$", changelog, flags=re.M)[1:]
     out = []
-    for ver, body in list(zip(parts[::2], parts[1::2]))[:versions]:
+    released = [(v, b) for v, b in zip(parts[::2], parts[1::2]) if v != "Unreleased"]
+    for ver, body in released[:versions]:
         items = "".join(f"<li>{esc(l[2:])}</li>" for l in body.splitlines() if l.startswith("- "))
         out.append(f"<h3>Version {ver}</h3><ul>{items}</ul>")
     return "\n".join(out)

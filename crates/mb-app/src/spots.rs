@@ -27,6 +27,11 @@ pub(crate) enum Key {
     Oxide(String),
 }
 
+/// Included outliers with no note: they go into the phase means unless someone looks at them.
+pub(crate) fn unreviewed_outliers(spots: &[SpotRow]) -> Vec<usize> {
+    outlier_flags(spots).iter().enumerate().filter(|(i, f)| f.is_some() && spots[*i].include && spots[*i].reason.trim().is_empty()).map(|(i, _)| i).collect()
+}
+
 pub(crate) fn ambiguous(r: &SpotRow) -> bool {
     r.phase == "Unidentified" && r.hint.len() > 1 && r.hint[1].0 == "Silicate glass/melt"
 }
@@ -126,6 +131,88 @@ impl App {
         });
     }
 
+    /// The questions of the toolbar: clear every analysis, or build means that include unreviewed outliers.
+    /// Drawn by `update` before the panels, like the question about unsaved changes.
+    pub(crate) fn ui_spot_questions(&mut self, ctx: &egui::Context) {
+        // A modal sits in the middle of the window and blocks the page below until it is answered.
+        let window = |title: &'static str, ctx: &egui::Context, body: &mut dyn FnMut(&mut egui::Ui)| {
+            egui::Modal::new(egui::Id::new(title)).show(ctx, |ui| {
+                ui.set_max_width(460.0);
+                ui.label(RichText::new(title).font(theme::bold(16.0)));
+                ui.add_space(4.0);
+                body(ui);
+            })
+            .should_close()
+        };
+        if self.ask_clear {
+            let n = self.doc.spots.len();
+            let mut answer = None;
+            if window("Clear analyses", ctx, &mut |ui| {
+                ui.label(format!("Remove all {n} analyses, the images and their decisions from the project? Undo brings them back."));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Clear analyses").clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(false);
+                    }
+                });
+            }) {
+                answer.get_or_insert(false);
+            }
+            if let Some(clear) = answer {
+                self.ask_clear = false;
+                if clear {
+                    self.doc.spots.clear();
+                    self.doc.images.clear();
+                    self.doc.decisions.clear();
+                    self.status = "Analyses cleared. Undo (Ctrl+Z) brings them back.".into();
+                }
+            }
+        }
+        if self.ask_build {
+            let odd = unreviewed_outliers(&self.doc.spots);
+            let ids: Vec<String> = odd.iter().take(8).map(|&i| self.doc.spots[i].spot.id()).collect();
+            let mut answer = None;
+            if window("Outliers in the phase means", ctx, &mut |ui| {
+                ui.label(format!(
+                    "{} included analyses stand apart from the other analyses of their phase: {}{}. They would go into the phase means as they are, and the balance would still report Solved.",
+                    odd.len(),
+                    ids.join(", "),
+                    if odd.len() > ids.len() { ", ..." } else { "" }
+                ));
+                ui.label("Exclude the ones that are mixed spots or another phase, or write in Reason / note why they stay.");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if theme::primary(ui, "Show them").clicked() {
+                        answer = Some(1);
+                    }
+                    if ui.button("Build anyway").clicked() {
+                        answer = Some(2);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(0);
+                    }
+                });
+            }) {
+                answer.get_or_insert(0);
+            }
+            if let Some(a) = answer {
+                self.ask_build = false;
+                match a {
+                    1 => {
+                        self.quick = 4;
+                        self.filter.clear();
+                        self.tab = Tab::Spots;
+                    }
+                    2 => self.build_means(),
+                    _ => {}
+                }
+            }
+        }
+    }
+
     pub(crate) fn ui_spots(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             #[cfg(not(target_arch = "wasm32"))]
@@ -140,7 +227,10 @@ impl App {
             if ui.button("Open table (CSV, Excel)").on_hover_text("JEOL *_mass.csv, a Cameca-style point table, or any CSV, tab-separated or Excel table whose header row names the oxides. Several files can be chosen; every sheet of a workbook is read. Mean, SD, min and max rows are left out.").clicked() {
                 self.pick(Pick::Table, ui.ctx());
             }
-            if ui.button("Accept suggestions for unassigned").clicked() {
+            // Every button keeps its place: one that does not apply is greyed out, never removed,
+            // so the next click cannot land on a different button.
+            let any = !self.doc.spots.is_empty();
+            if ui.add_enabled(any, egui::Button::new("Accept suggestions for unassigned")).clicked() {
                 let mut left = 0;
                 for r in self.doc.spots.iter_mut().filter(|r| r.phase == "Unidentified") {
                     // A hydrous mineral with glass as the alternative is ambiguous: leave it for review.
@@ -153,32 +243,48 @@ impl App {
                 self.status = format!("Suggestions accepted; {left} ambiguous analyses (mineral or glass) left for review.");
             }
             // Glass and hydrous minerals overlap chemically; texture decides. One click for the common case.
-            if self.doc.spots.iter().any(ambiguous)
-                && ui.button("Name ambiguous as glass").on_hover_text("Assigns Silicate glass/melt to every unassigned analysis whose chemistry fits a hydrous mineral or a glass. Check them on the Images page.").clicked()
+            if ui
+                .add_enabled(self.doc.spots.iter().any(ambiguous), egui::Button::new("Name ambiguous as glass"))
+                .on_hover_text("Assigns Silicate glass/melt to every unassigned analysis whose chemistry fits a hydrous mineral or a glass. Some may be mineral grains or mixed spots: check the Outliers filter afterwards.")
+                .on_disabled_hover_text("No unassigned analysis is ambiguous between a mineral and glass.")
+                .clicked()
             {
                 for r in self.doc.spots.iter_mut().filter(|r| ambiguous(r)) {
                     assign(r, "Silicate glass/melt");
                 }
-                self.status = "Ambiguous analyses named Silicate glass/melt: check them on the Images page.".into();
+                let n = unreviewed_outliers(&self.doc.spots).len();
+                let check = if self.doc.images.is_empty() { "" } else { " and on the Images page" };
+                self.status = format!("Ambiguous analyses named Silicate glass/melt. Check them with the Outliers filter{check}: {n} included outliers.");
             }
-            if theme::primary(ui, "Build phase means").clicked() {
-                self.build_means();
+            let build = if any { theme::primary(ui, "Build phase means") } else { ui.add_enabled(false, egui::Button::new("Build phase means")) };
+            if build.clicked() {
+                if unreviewed_outliers(&self.doc.spots).is_empty() {
+                    self.build_means();
+                } else {
+                    self.ask_build = true;
+                }
             }
-            if !self.doc.spots.is_empty() {
-                ui.toggle_value(&mut self.chart_on, "Chart").on_hover_text("Plot any two measured quantities, coloured by phase. Click a point to select its row.");
+            if ui.add_enabled(any, egui::SelectableLabel::new(self.chart_on, "Chart")).on_hover_text("Plot any two measured quantities, coloured by phase. Click a point to select its row.").clicked() {
+                self.chart_on = !self.chart_on;
             }
-            if ui.button("Clear analyses").clicked() {
-                self.doc.spots.clear();
-                self.doc.images.clear();
-                self.doc.decisions.clear();
+            if ui.add_enabled(any, egui::Button::new("Clear analyses")).clicked() {
+                self.ask_clear = true;
             }
         });
         let c = theme::pal(ui);
         if self.doc.spots.is_empty() {
             self.picked.clear();
             theme::card(ui, "Start here", |ui| {
-                ui.label("Drop a JEOL session folder on this window, or press Import JEOL session folder.");
-                ui.label("Every *_QNT folder below it is read, together with its BSE images and point positions.");
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    ui.label("Drop a JEOL session folder on this window, or press Import JEOL session folder.");
+                    ui.label("Every *_QNT folder below it is read, together with its BSE images and point positions. A CSV or Excel table (JEOL, Cameca or any table whose header names the oxides) opens with Open table.");
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    ui.label("Drop a CSV or Excel table on this window, or press Open table: JEOL, Cameca or any table whose header row names the oxides. A project file (.modalyx) can be dropped too.");
+                    ui.label("JEOL session folders with their BSE images need the desktop program.");
+                }
                 ui.add_space(6.0);
                 for (n, t) in [
                     ("1", "Name the phase of each analysis: accept the suggestion or choose from the list."),
@@ -192,6 +298,10 @@ impl App {
                 }
                 ui.add_space(6.0);
                 ui.label(RichText::new("No session at hand? \"Load demo session\" in the sidebar loads a synthetic session to practise on; \"Load synthetic example\" shows a finished balance. The Manual explains every page.").color(c.weak));
+                if ui.link("Walk through the demo session step by step (Manual, Quick tour)").clicked() {
+                    self.manual = crate::manual::sections().iter().position(|s| s.0.contains("Quick tour")).unwrap_or(0);
+                    self.tab = Tab::Manual;
+                }
             });
             return;
         }
@@ -345,7 +455,12 @@ impl App {
                             let text = RichText::new(format!("{label}{arrow}")).font(theme::bold(13.5));
                             match key {
                                 Some(key) => {
-                                    if ui.add(egui::Button::new(text).frame(false)).on_hover_text("Click to sort; click again to reverse.").clicked() {
+                                    let tip = if label == "Outlier" {
+                                        "The oxide that sets the analysis apart from the others of its phase, and by how much (modified z-score; beyond 3.5 is an outlier, +99 means far more of that oxide). Exclude it, or write in Reason / note why it stays.\nClick to sort; click again to reverse."
+                                    } else {
+                                        "Click to sort; click again to reverse."
+                                    };
+                                    if ui.add(egui::Button::new(text).frame(false)).on_hover_text(tip).clicked() {
                                         resort = Some(key);
                                     }
                                 }

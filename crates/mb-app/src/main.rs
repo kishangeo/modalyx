@@ -182,6 +182,10 @@ struct App {
     anchor: Option<usize>,
     bulk_pop: String,
     chart_on: bool,
+    /// Clear analyses was pressed and waits for its confirmation.
+    ask_clear: bool,
+    /// Build phase means was pressed while included outliers have no note.
+    ask_build: bool,
     chart_x: String,
     chart_y: String,
     /// Phases of the Monte Carlo scatter.
@@ -249,6 +253,8 @@ impl Default for App {
             anchor: None,
             bulk_pop: String::new(),
             chart_on: false,
+            ask_clear: false,
+            ask_build: false,
             chart_x: String::new(),
             chart_y: String::new(),
             pair: (0, 1),
@@ -285,7 +291,13 @@ fn save_text(name: &str, text: String) -> bool {
     save_bytes(name, text.into_bytes())
 }
 
-/// True when the file was written (in the browser: when the download was started).
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// Browser downloads finish after the click: the file name and whether it was saved, read by `update`.
+    static DOWNLOADED: std::cell::RefCell<Vec<(String, bool)>> = Default::default();
+}
+
+/// True when the file was written. In the browser the answer comes later (`DOWNLOADED`), so this is false.
 fn save_bytes(name: &str, text: Vec<u8>) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -296,11 +308,13 @@ fn save_bytes(name: &str, text: Vec<u8>) -> bool {
     {
         let name = name.to_string();
         wasm_bindgen_futures::spawn_local(async move {
-            if let Some(h) = rfd::AsyncFileDialog::new().set_file_name(&name).save_file().await {
-                let _ = h.write(&text).await;
-            }
+            let ok = match rfd::AsyncFileDialog::new().set_file_name(&name).save_file().await {
+                Some(h) => h.write(&text).await.is_ok(),
+                None => false,
+            };
+            DOWNLOADED.with(|d| d.borrow_mut().push((name, ok)));
         });
-        true
+        false
     }
 }
 
@@ -511,7 +525,7 @@ impl App {
 
     /// What needs a look, for the dots in the sidebar: Analyses, Images, Mass balance. Each is a colour and the reason.
     fn qa(&self, c: &theme::Palette) -> [Option<(egui::Color32, String)>; 3] {
-        let odd = spots::outlier_flags(&self.doc.spots).iter().zip(&self.doc.spots).filter(|(f, r)| f.is_some() && r.include && r.reason.trim().is_empty()).count();
+        let odd = spots::unreviewed_outliers(&self.doc.spots).len();
         let unsure = self.doc.spots.iter().filter(|r| spots::ambiguous(r)).count();
         let analyses = (odd + unsure > 0).then(|| (c.warn, format!("{odd} included outliers without a note, {unsure} analyses that could be mineral or glass. The quick filter of the page lists them.")));
         let conflicts: usize = self.doc.images.iter().map(|im| self.doc.spots.iter().filter(|r| im.status(&r.spot) == bse::Status::LinkedOutside).count()).sum();
@@ -734,7 +748,7 @@ impl App {
             self.doc.project.charge = d.project.charge;
             self.doc.project.meta = d.project.meta;
         }
-        self.status += " Demo session: name the phases, build the means, then calculate. The starting composition is already entered.";
+        self.status += " Demo session: the Quick tour of the Manual walks through it. Two analyses are outliers to find.";
         self.saved = self.snapshot();
         self.tab = Tab::Spots;
     }
@@ -1638,6 +1652,14 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+        #[cfg(target_arch = "wasm32")]
+        for (name, ok) in DOWNLOADED.with(|d| std::mem::take(&mut *d.borrow_mut())) {
+            self.status = if ok { format!("Saved {name} to the browser's downloads.") } else { format!("{name} was not saved: the download was cancelled.") };
+            if ok && name == "project.modalyx" {
+                self.saved = self.snapshot();
+                self.dirty = false;
+            }
+        }
         // Unsaved changes: compared about once a second, and again whenever an action would discard them.
         let now = ctx.input(|i| i.time);
         if now - self.checked > 0.5 && !ctx.input(|i| i.pointer.any_down()) {
@@ -1680,6 +1702,7 @@ impl eframe::App for App {
             self.tab = Tab::Manual;
         }
         self.ui_preview(ctx);
+        self.ui_spot_questions(ctx);
         if let Some(what) = self.confirm.clone() {
             let mut choice = None;
             egui::Window::new("Unsaved changes").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {

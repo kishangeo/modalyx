@@ -120,7 +120,7 @@ Modalyx carries a synthetic session made for practice. It holds 25 invented anal
 3. Press Name ambiguous as glass. The glass analyses are named Silicate glass/melt. The line above the table now reports 2 outliers.
 4. Choose Outliers in the list beside the filter box. Two analyses remain: point 8 and point 25, both with far more MgO than the other glass analyses. Press the image button of each to see where it sits. Point 8 lies inside an olivine grain: it is a poor olivine analysis with a low total. Point 25 lies on a grain edge and mixes olivine and glass.
 5. Back on Analyses, click the first of the two rows, Shift-click the second, and press Exclude. Write the reason in Reason / note. Set the list back to All analyses.
-6. Press Build phase means. The Phases page opens with three columns: olivine, clinopyroxene and glass.
+6. Press Build phase means. The Phases page opens with three columns: olivine, clinopyroxene and glass. (Had you skipped steps 4 and 5, Build phase means would stop and name the two outliers first: with them in the glass mean the modes come out near 18 % olivine and 62 % glass, and the balance still reports Solved.)
 7. Open Mass balance and press Calculate with Monte Carlo. The apparent Fe deficit is close to 20 %, and the modes are close to 55, 25 and 20 wt.%.
 
 If you drop the folder examples/demo_session on the window instead of pressing the button, the result is the same except that the Charge page is empty: type the starting composition from the table below into its first column.
@@ -306,9 +306,13 @@ Where the reference is at least 1 wt.%, a deviation within 2 % is shown in green
 
 Build phase means averages the ticked analyses of each phase (and population) and opens the Phases page. The mean is the arithmetic mean, and the standard deviation of each oxide is kept for the Monte Carlo calculation.
 
+When ticked analyses are outliers of their phase and have nothing in Reason / note, Build phase means first names them and asks: Show them lists them with the Outliers filter, Build anyway builds the means with them, Cancel does nothing. An outlier left in a mean does not make the balance fail: the fit can still be Solved, with a small residual, and wrong modes. The Outlier column gives the oxide that sets the analysis apart and its modified z-score (beyond 3.5 is an outlier; +99 means far more of that oxide than the rest).
+
 Pressing the button again after changing names or ticks rebuilds the means. Phases you typed in by hand on the Phases page are kept; the settings of a rebuilt phase (in the balance, restore Fe, target k, domain) are kept as well.
 
-Clear analyses removes all analyses, images and image verdicts from the project. Phases already built stay.
+Clear analyses removes all analyses, images and image verdicts from the project, after a question; Undo brings them back. Phases already built stay.
+
+The buttons above the table keep their places: one that does not apply (Name ambiguous as glass when no analysis is ambiguous, or every button before analyses are loaded) is greyed out, not removed.
 
 ## 6. Step 2: Images
 

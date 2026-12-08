@@ -28,3 +28,6 @@ site/manual.html
 site/version.txt
 site/logo.svg
 .vercel/
+
+# Simulated first-user audits (screenshots, reports)
+qa/first-users/

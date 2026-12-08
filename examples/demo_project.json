@@ -9,7 +9,7 @@
    "capsule": "Pt",
    "liner": "",
    "sample_metal_contact": "direct",
-   "notes": "Synthetic. Truth: yields 0.55, 0.25, 0.20; Fe deficit 20 %"
+   "notes": "Synthetic. Truth: yields melt 0.55, olivine 0.25, cpx 0.20; Fe deficit 20 %"
   },
   "charge": {
    "geometry": "Single",

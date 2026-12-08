@@ -42,7 +42,7 @@ const SHOTS: &[(&str, &[u8])] = shots![
 ];
 
 /// (title, lines) of each "## " section; the text before the first one is the introduction.
-fn sections() -> Vec<(&'static str, Vec<&'static str>)> {
+pub(crate) fn sections() -> Vec<(&'static str, Vec<&'static str>)> {
     let mut out = vec![("Introduction", vec![])];
     for line in TEXT.lines().filter(|l| !l.starts_with("# ")) {
         match line.strip_prefix("## ") {
