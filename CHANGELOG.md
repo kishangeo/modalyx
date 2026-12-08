@@ -2,7 +2,7 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
-## Unreleased
+## 0.4.5
 
 - Build phase means stops when ticked analyses are outliers of their phase with no note, names them, and offers Show them, Build anyway or Cancel. Before, the easy path through the demo session gave wrong modes with a Solved fit.
 - The buttons above the Analyses table keep their places (greyed out when they do not apply), and Clear analyses asks first, so a click can no longer land on Clear analyses after another button disappears.
