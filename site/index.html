@@ -30,7 +30,7 @@
     <a class="btn ghost" href="app/">Open in the browser</a>
     <a class="btn ghost" href="manual.html">Read the manual</a>
   </div>
-  <p class="note">Version <!--version-->0.4.6<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.7<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
   <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
 </div></header>
 
@@ -83,12 +83,12 @@
     </div>
     <div class="card">
       <h3>macOS</h3>
-      <p>macOS 11 or later, Apple silicon and Intel. Open the disk image and drag Modalyx to Applications. The application is not signed by Apple: at the first start, open System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
+      <p>macOS 11 or later, ARM and x86-64 processors. Open the disk image and drag Modalyx to Applications. The application is not signed with a developer certificate: at the first start, open System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
       <a class="btn primary" href="download/modalyx-macos.dmg">Download for macOS</a>
     </div>
     <div class="card">
       <h3>Linux</h3>
-      <p>64-bit Intel or AMD, Ubuntu 22.04 or newer and comparable systems. The package is for Debian and Ubuntu (<code>sudo apt install ./modalyx-linux.deb</code>); the archive holds the two programs for any other distribution.</p>
+      <p>64-bit x86 (x86-64), Ubuntu 22.04 or newer and comparable systems. The package is for Debian and Ubuntu (<code>sudo apt install ./modalyx-linux.deb</code>); the archive holds the two programs for any other distribution.</p>
       <a class="btn primary" href="download/modalyx-linux.deb">Download .deb</a>
       <a class="btn link" href="download/modalyx-linux.tar.gz">.tar.gz</a>
     </div>
@@ -108,10 +108,10 @@
 
 <section id="news"><div class="wrap">
   <h2>What's new</h2>
-  <p class="sub">The current version is <!--version-->0.4.6<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
+  <p class="sub">The current version is <!--version-->0.4.7<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
   <div class="news"><!--news-->
+<h3>Version 0.4.7</h3><ul><li>Dialogs with a row of buttons, such as Unsaved changes, are as tall as their content again: in 0.4.6 the buttons stretched them to the height of the window.</li><li>The pictures of the manual show the new look.</li><li>The manual, the website and the changelog describe the look and the installers without the names of other companies.</li></ul>
 <h3>Version 0.4.6</h3><ul><li>A new look: new colours in light and dark mode with one blue accent, the bundled Liberation Sans on every system, grouped boxes without borders, and the sidebar actions as plain blue text.</li><li>New controls: check boxes, radio buttons, segmented controls (Dry or Wet basis in Fit settings), sliders, pop-up menus with a tick beside the chosen item, disclosure chevrons, and number boxes that look like text fields. The field with the keyboard focus gets a soft blue ring.</li><li>Forms with right-aligned labels and colons (Run details, Monte Carlo settings, Fit settings). Dialog buttons sit at the right with the default button rightmost, and buttons that throw work away (Clear analyses, Discard changes, Clear) are red.</li><li>Numbers in the result tables of Mass balance are right-aligned under right-aligned headings, so their decimals line up. Chart grids and tick labels are drawn in a light grey.</li><li>The Pressure, Temperature and Duration fields on the Charge page show examples in units the Run series page reads (GPa or kbar, °C or K, h or min) while they are empty.</li><li>The screenshots of the manual still show the look of 0.4.5.</li></ul>
-<h3>Version 0.4.5</h3><ul><li>Build phase means stops when ticked analyses are outliers of their phase with no note, names them, and offers Show them, Build anyway or Cancel. Before, the easy path through the demo session gave wrong modes with a Solved fit.</li><li>The buttons above the Analyses table keep their places (greyed out when they do not apply), and Clear analyses asks first, so a click can no longer land on Clear analyses after another button disappears.</li><li>In the browser version, the Start here box speaks of tables and project files instead of JEOL folders, and links to the Quick tour of the Manual. A cancelled download no longer reports Project saved.</li><li>The Outlier column explains its numbers, and the truth note of the demo session names the phase of each yield.</li><li>Website: the method with its references, what has been checked, who maintains Modalyx and where to report problems; Cameca and other oxide tables are named next to JEOL.</li></ul>
 <!--/news--></div>
 </div></section>
 

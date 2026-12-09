@@ -24,11 +24,11 @@ The application handles a single starting material, two layers (A | B) and sandw
 
 ### Windows installer
 
-Run modalyx_0.4.6_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run modalyx_0.4.7_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
-Open modalyx-macos.dmg and drag Modalyx to Applications. It runs on Apple silicon and Intel Macs with macOS 11 or later. The application is not signed with an Apple developer certificate, so macOS refuses the first start: open System Settings, Privacy & Security, and choose Open Anyway next to the message about Modalyx. On macOS 14 and earlier, a right-click on Modalyx and Open does the same. Project files are opened from inside Modalyx or dropped on its window.
+Open modalyx-macos.dmg and drag Modalyx to Applications. It runs on macOS 11 or later, on ARM and x86-64 processors. The application is not signed with a developer certificate, so macOS refuses the first start: open System Settings, Privacy & Security, and choose Open Anyway next to the message about Modalyx. On macOS 14 and earlier, a right-click on Modalyx and Open does the same. Project files are opened from inside Modalyx or dropped on its window.
 
 ### Linux
 
@@ -99,7 +99,7 @@ Once the project has a file, the title bar of the window shows its name, with an
 | Ctrl+1 to Ctrl+6 | Go to Analyses, Images, Phases, Charge, Mass balance, Run series. |
 | F1 | Open this manual. |
 
-On a Mac the Command key takes the place of Ctrl.
+On macOS the Command key takes the place of Ctrl.
 
 ### Undo and redo
 
@@ -878,7 +878,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | The BSE image is flat and grey | Press auto on the Images page. |
 | Equilibrium K_D reads above or below | See The equilibrium check in section 9. Check the phase names, and whether rims or quench crystals entered the mean. |
 | Windows warns when the installer starts | The installer is not signed. Choose More info, then Run anyway. |
-| macOS does not open Modalyx the first time | The application is not signed with an Apple developer certificate. Open System Settings, Privacy & Security, and choose Open Anyway. |
+| macOS does not open Modalyx the first time | The application is not signed with a developer certificate. Open System Settings, Privacy & Security, and choose Open Anyway. |
 
 ## 17. Methods and sources
 

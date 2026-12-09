@@ -1,4 +1,4 @@
-# Installers for macOS (disk image, Apple silicon and Intel in one) and Linux (.deb and .tar.gz).
+# Installers for macOS (one disk image for ARM and x86-64) and Linux (.deb and .tar.gz).
 # The Windows installer is built on Windows with `cargo packager --release` (see README).
 # Start by hand (Actions > installers > Run workflow) or by pushing a tag v*.
 # Fetch the results with:  gh run download <run id> -D target/installer
@@ -22,7 +22,7 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-packager --locked --version 0.11.8
-      - name: Programs for both kinds of Mac, joined
+      - name: Programs for both processor types, joined
         run: |
           cargo build --release --locked -p modalyx --target aarch64-apple-darwin --target x86_64-apple-darwin
           # The packager takes the programs from target/release.
@@ -35,7 +35,7 @@ jobs:
         run: |
           (cd crates/mb-app && cargo packager --release --formats app)
           cd target/installer
-          # Not signed with an Apple developer certificate; a local signature lets it start on Apple silicon.
+          # Not signed with a developer certificate; a local signature lets it start on ARM processors.
           codesign --force --deep --sign - Modalyx.app
           # The build cache can bring back a dmg folder from an earlier run.
           rm -rf dmg modalyx-macos.dmg

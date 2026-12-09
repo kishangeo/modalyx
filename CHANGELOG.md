@@ -2,10 +2,11 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
-## Unreleased
+## 0.4.7
 
-- The pictures of the manual show the new look.
 - Dialogs with a row of buttons, such as Unsaved changes, are as tall as their content again: in 0.4.6 the buttons stretched them to the height of the window.
+- The pictures of the manual show the new look.
+- The manual, the website and the changelog describe the look and the installers without the names of other companies.
 
 ## 0.4.6
 
@@ -46,7 +47,7 @@ Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 - Modalyx builds on Linux: the window library is given its X11 and Wayland support there.
 - Check for updates on the Methods page of the desktop application: asks the website for the newest version, only when pressed.
 - The Windows programs and the setup program carry the logo as their file icon.
-- Installers for macOS (one disk image for Apple silicon and Intel) and Linux (.deb and .tar.gz), built on GitHub.
+- Installers for macOS (one disk image for ARM and x86-64 processors) and Linux (.deb and .tar.gz), built on GitHub.
 - The manual says where modalyx-cli is installed on each system and how to reach it from a terminal.
 - A website (site/) with the manual, the web version and the installers.
 - Tests run on Windows, macOS and Linux, and the web build is checked, on every push. New tests: a project of 0.3.0 gives the result of today, a session of 0.2.0 with its analyses opens and rebuilds the same result, and the full report of the demo project (Monte Carlo included) is compared with a stored copy.

@@ -111,7 +111,7 @@ are used, cite Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10
 
 After `cargo build --release`, run `cargo packager --release` in `crates/mb-app`: the Windows setup program is written to `target/installer`.
 
-The macOS disk image (Apple silicon and Intel in one) and the Linux package and archive are built on GitHub by `.github/workflows/installers.yml`: start it under Actions, or push a tag `v*`, then fetch the results with `gh run download <run id> -D target/installer`. Neither is signed.
+The macOS disk image (ARM and x86-64 in one) and the Linux package and archive are built on GitHub by `.github/workflows/installers.yml`: start it under Actions, or push a tag `v*`, then fetch the results with `gh run download <run id> -D target/installer`. Neither is signed.
 
 ## Website
 

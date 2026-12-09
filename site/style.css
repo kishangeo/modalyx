@@ -1,7 +1,7 @@
 /* Modalyx website. Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in> */
 :root { --ink: #1b2230; --muted: #5a6577; --line: #e3e7ee; --dark: #131820; --teal: #35d0ba; --blue: #5b9dff; --orange: #ff8a3d; --bg: #fafbfc; }
 * { box-sizing: border-box; }
-body { margin: 0; font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+body { margin: 0; font: 17px/1.6 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
 a { color: #2f6fd6; }
 img { max-width: 100%; height: auto; }
 .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
