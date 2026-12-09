@@ -42,7 +42,7 @@ modalyx.exe is a single file. Copy it anywhere and double-click it. A session fo
 
 ### Web version
 
-The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, does the full calculation, and loads the built-in demo session with its image. It cannot read your own session folder or your own images, because a browser page cannot walk through folders on disk. Use the desktop application for those two steps. Most screenshots in this manual were taken in the Windows application. A few older ones come from the web version: the Import JEOL session folder button is not on them, and their sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
+The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, does the full calculation, and loads the built-in demo session with its image. It cannot read your own session folder or your own images, because a browser page cannot walk through folders on disk. Use the desktop application for those two steps. The screenshots in this manual were taken in the Windows application; the web version has no Import JEOL session folder button, and its sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
 
 ### Building from source
 
@@ -738,7 +738,7 @@ The two should roughly agree in a closed capsule. A by-difference value well bel
 | Save workbook (Excel) | mass_balance.xlsx | The same on separate sheets, plus the raw data and the image evidence. |
 
 | Save SVG | A .svg file | The chart above the button as a vector drawing on white. |
-| Save PNG (300 dpi) | A .png file | The same drawing as a picture at 300 dots per inch. The text is set in Liberation Sans, a free font with the letter widths of Arial that comes with Modalyx, so the picture is the same on Windows, macOS, Linux and in the web version. |
+| Save PNG (300 dpi) | A .png file | The same drawing as a picture at 300 dots per inch. The text is set in Liberation Sans, a free font that comes with Modalyx, so the picture is the same on Windows, macOS, Linux and in the web version. |
 | Save chart data | A .csv file | The numbers behind the chart. |
 | Save annotated image on Images | A .svg or .png file | The BSE image with points, scale bar, distances and legend (section 6). |
 | Copy table, Copy summary | The clipboard | Phase compositions (Phases page) or the mass-balance summary (Mass balance page) as a Markdown or LaTeX table. |

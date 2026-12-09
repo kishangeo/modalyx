@@ -435,7 +435,7 @@ impl App {
             ui.visuals_mut().selection.stroke.color = c.text;
             // Selectable text swallows the click, so a click on a row's text would not select the row.
             ui.style_mut().interaction.selectable_labels = false;
-            // macOS lists have no column lines; the resize line shows only under the pointer.
+            // No column lines; the resize line shows only under the pointer.
             ui.visuals_mut().widgets.noninteractive.bg_stroke.color = egui::Color32::TRANSPARENT;
             // Room below the rows for the sideways scroll bar, which would otherwise lie on the last row.
             let room = (ui.available_height() - 14.0).max(120.0);

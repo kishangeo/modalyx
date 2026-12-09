@@ -2,10 +2,15 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## Unreleased
+
+- The pictures of the manual show the new look.
+- Dialogs with a row of buttons, such as Unsaved changes, are as tall as their content again: in 0.4.6 the buttons stretched them to the height of the window.
+
 ## 0.4.6
 
-- A new look, after the Apple system design: the macOS colours in light and dark mode with system blue as the one accent, the bundled Liberation Sans on every system, grouped boxes without borders, and the sidebar actions as plain blue text.
-- Controls drawn as on macOS: check boxes, radio buttons, segmented controls (Dry or Wet basis in Fit settings), sliders, pop-up menus with a tick beside the chosen item, disclosure chevrons, and number boxes that look like text fields. The field with the keyboard focus gets a soft blue ring.
+- A new look: new colours in light and dark mode with one blue accent, the bundled Liberation Sans on every system, grouped boxes without borders, and the sidebar actions as plain blue text.
+- New controls: check boxes, radio buttons, segmented controls (Dry or Wet basis in Fit settings), sliders, pop-up menus with a tick beside the chosen item, disclosure chevrons, and number boxes that look like text fields. The field with the keyboard focus gets a soft blue ring.
 - Forms with right-aligned labels and colons (Run details, Monte Carlo settings, Fit settings). Dialog buttons sit at the right with the default button rightmost, and buttons that throw work away (Clear analyses, Discard changes, Clear) are red.
 - Numbers in the result tables of Mass balance are right-aligned under right-aligned headings, so their decimals line up. Chart grids and tick labels are drawn in a light grey.
 - The Pressure, Temperature and Duration fields on the Charge page show examples in units the Run series page reads (GPa or kbar, °C or K, h or min) while they are empty.
@@ -37,7 +42,7 @@ Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
 ## 0.4.1
 
-- PNG figures are drawn with the bundled Liberation Sans (letter widths of Arial) on every system, so they are the same on Windows, macOS, Linux and in the browser.
+- PNG figures are drawn with the bundled Liberation Sans on every system, so they are the same on Windows, macOS, Linux and in the browser.
 - Modalyx builds on Linux: the window library is given its X11 and Wayland support there.
 - Check for updates on the Methods page of the desktop application: asks the website for the newest version, only when pressed.
 - The Windows programs and the setup program carry the logo as their file icon.
@@ -56,7 +61,7 @@ Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 - RockMin ID is cited with its paper wherever it is named: Tiwari and Ghosh (2026), SoftwareX 36, 103264.
 - Minor-oxide rows vary in Monte Carlo with the uncertainty of their phase means.
 - A saved run series (.modalyx-series) opens by double-click, on the Run series page.
-- Tests: a project file of version 0.1.0 still opens, the console program prints its report to a pipe, and PNG export draws its text with the bundled font when the system has no Arial.
+- Tests: a project file of version 0.1.0 still opens, the console program prints its report to a pipe, and PNG export draws its text with the bundled font when the system lacks the usual sans-serif font.
 
 ## 0.3.0
 

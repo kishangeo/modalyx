@@ -944,7 +944,7 @@ impl App {
                     ("Sample-metal contact", &mut p.meta.sample_metal_contact, ""),
                     ("Notes", &mut p.meta.notes, ""),
                 ] {
-                    // labels right-aligned against their fields, with a colon, as in a Mac form
+                    // labels right-aligned against their fields, with a colon
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(format!("{label}:")));
                     ui.add(text(v, 420.0).hint_text(hint));
                     ui.end_row();

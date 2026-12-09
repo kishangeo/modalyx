@@ -33,7 +33,7 @@ pub const fn rgb(h: u32) -> Color32 {
     Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
 }
 
-/// Apple system colours (macOS light and dark), system blue as the one accent.
+/// Light and dark colours with one blue accent.
 pub fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
@@ -81,7 +81,7 @@ pub fn pal(ui: &egui::Ui) -> Palette {
 }
 
 /// Draws a chart in secondary grey: egui_plot takes its grid and tick colour from the text colour,
-/// so this turns black grid lines into light hairlines, as in Swift Charts.
+/// so this turns black grid lines into light hairlines.
 pub fn ink<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.scope(|ui| {
         ui.visuals_mut().override_text_color = Some(pal(ui).weak);
@@ -94,7 +94,7 @@ pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
 
-/// The bundled Liberation Sans (Helvetica-like, the figures' font) on every system,
+/// The bundled Liberation Sans (the figures' font) on every system,
 /// with a real bold, so the browser and desktop look alike. egui's fonts stay behind it for symbols.
 pub fn fonts(ctx: &egui::Context) {
     let mut f = egui::FontDefinitions::default();
@@ -156,7 +156,7 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         s.spacing.button_padding = egui::vec2(10.0, 5.0);
         s.spacing.interact_size.y = 28.0;
         s.visuals.indent_has_left_vline = false; // opened sections are indented only, with no rule beside them
-        // Thin scroll bars over the content that widen under the pointer, as on macOS.
+        // Thin scroll bars over the content that widen under the pointer.
         // Grey rounded handle, 6 px when shown, 9 px under the pointer, no track until hovered.
         s.spacing.scroll = egui::style::ScrollStyle {
             bar_width: 9.0,
@@ -186,7 +186,7 @@ pub fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(4.0);
 }
 
-/// Grouped box: a quiet fill and no border, its title above it, as in macOS settings.
+/// Grouped box: a quiet fill and no border, its title above it.
 pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let p = pal(ui);
     ui.vertical(|ui| {
@@ -205,7 +205,7 @@ pub fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(egui::Button::new(RichText::new(text).font(bold(13.5)).color(p.on_accent)).fill(p.accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(4)))
 }
 
-/// The soft accent ring macOS draws around the focused field. Painted after the frame, on the
+/// A soft accent ring around the focused field. Painted after the frame, on the
 /// field's own layer and clipped to what is visible of it, so a field scrolled away gets none.
 pub fn focus_ring(ctx: &egui::Context) {
     let Some(r) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else { return };
@@ -221,7 +221,7 @@ pub fn focus_ring(ctx: &egui::Context) {
     );
 }
 
-/// A table cell for a number, right-aligned so the digits line up, as in Mac tables.
+/// A table cell for a number, right-aligned so the digits line up.
 /// In a Grid the cell spans its column's width, so this aligns to the column's right edge.
 pub fn num_cell(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(text)).inner
@@ -232,12 +232,14 @@ pub fn head_num(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| head(ui, text)).inner
 }
 
-/// The buttons of a dialog, right-aligned as in a Mac alert. Add the default button first: it lands on the right.
+/// The buttons of a dialog, right-aligned. Add the default button first: it lands on the right.
 pub fn actions(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+    // One row high: with_layout would take all the height left, and a dialog window grows to the screen.
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), add);
 }
 
-/// A button that throws work away: red text, as macOS marks destructive actions.
+/// A button that throws work away: red text.
 pub fn danger(ui: &egui::Ui, text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text).color(pal(ui).bad))
 }
@@ -282,7 +284,7 @@ pub fn bar(ui: &mut egui::Ui, label: &str, frac: f64, value: &str, color: Color3
 /// `flag` puts a dot on the badge (something on that page needs a look) and gives the reason on hover.
 pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &str, flag: Option<(egui::Color32, String)>) -> bool {
     let p = pal(ui);
-    // macOS sidebar: a neutral rounded highlight, accent-coloured glyphs, regular-weight labels.
+    // Sidebar: a neutral rounded highlight, accent-coloured glyphs, regular-weight labels.
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
     let painter = ui.painter();
     let dark = ui.visuals().dark_mode;
@@ -322,13 +324,13 @@ pub fn side_action(text: &str) -> impl egui::Widget + '_ {
     }
 }
 
-/// Small inline action (table rows, under charts): accent text without a box, as macOS inline buttons.
+/// Small inline action (table rows, under charts): accent text without a box.
 pub fn link(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
     let c = pal(ui).accent;
     ui.add(egui::Button::new(RichText::new(text.into()).color(c)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Drop-down menu with the macOS pop-up button mark (a small up and down chevron) instead of egui's triangle.
+/// Drop-down menu marked with a small up and down chevron instead of egui's triangle.
 pub fn combo(id: impl std::hash::Hash) -> egui::ComboBox {
     egui::ComboBox::from_id_salt(id).icon(|ui, rect, v, _open, _side| {
         let (c, w, h) = (rect.center(), 3.5, 3.0);
@@ -349,7 +351,7 @@ pub fn bullet(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
     });
 }
 
-/// Check box drawn as on macOS: when ticked, an accent-filled box with a white tick (egui keeps it grey).
+/// Check box: when ticked, an accent-filled box with a white tick (egui keeps it grey).
 pub fn check(ui: &mut egui::Ui, on: &mut bool, text: &str) -> egui::Response {
     let resp = ui.checkbox(on, text);
     if *on {
@@ -368,13 +370,13 @@ pub fn check(ui: &mut egui::Ui, on: &mut bool, text: &str) -> egui::Response {
     resp
 }
 
-/// Fill and edge of an empty check box or radio button: white with a grey hairline, as on macOS.
+/// Fill and edge of an empty check box or radio button: white with a grey hairline.
 fn blank(ui: &egui::Ui) -> (Color32, Stroke) {
     let dark = ui.visuals().dark_mode;
     (if dark { rgb(0x3A3A3C) } else { Color32::WHITE }, Stroke::new(1.0_f32, if dark { rgb(0x58585C) } else { rgb(0xC2C2C7) }))
 }
 
-/// Radio button drawn as on macOS: the chosen one is an accent disc with a white centre.
+/// Radio button: the chosen one is an accent disc with a white centre.
 pub fn radio<T: PartialEq + Clone>(ui: &mut egui::Ui, current: &mut T, value: T, text: &str) -> egui::Response {
     let resp = ui.radio_value(current, value.clone(), text);
     if *current == value {
@@ -390,7 +392,7 @@ pub fn radio<T: PartialEq + Clone>(ui: &mut egui::Ui, current: &mut T, value: T,
     resp
 }
 
-/// Segmented control (macOS style): a grey track, the chosen segment raised in white (grey in dark mode).
+/// Segmented control: a grey track, the chosen segment raised in white (grey in dark mode).
 /// Items are (value, label, hover text); returns true when the choice changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, items: &[(T, &str, &str)]) -> bool {
     let p = pal(ui);
@@ -422,7 +424,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, items: &
     changed
 }
 
-/// macOS slider: thin grey rail filled in accent up to a white knob, then the value box.
+/// Slider: thin grey rail filled in accent up to a white knob, then the value box.
 pub fn slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, log: bool, decimals: Option<usize>) -> egui::Response {
     let dark = ui.visuals().dark_mode;
     let accent = pal(ui).accent;
@@ -468,10 +470,10 @@ pub fn num(ui: &mut egui::Ui, size: Option<egui::Vec2>, w: impl egui::Widget) ->
     r
 }
 
-/// macOS menu row: a tick beside the chosen item, solid accent with white text under the pointer.
+/// Menu row: a tick beside the chosen item, solid accent with white text under the pointer.
 pub fn item(ui: &mut egui::Ui, selected: bool, text: impl Into<egui::WidgetText>) -> egui::Response {
     let galley = text.into().into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
-    ui.spacing_mut().item_spacing.y = 0.0; // rows touch, as in a Mac menu
+    ui.spacing_mut().item_spacing.y = 0.0; // rows touch, as in a menu
     let size = egui::vec2((galley.size().x + 30.0).max(ui.available_width()), galley.size().y + 7.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let p = pal(ui);
@@ -487,7 +489,7 @@ pub fn item(ui: &mut egui::Ui, selected: bool, text: impl Into<egui::WidgetText>
     resp
 }
 
-/// `ui.selectable_value` drawn as a macOS menu row.
+/// `ui.selectable_value` drawn as a menu row.
 pub fn pick<T: PartialEq>(ui: &mut egui::Ui, current: &mut T, value: T, text: impl Into<egui::WidgetText>) -> egui::Response {
     let mut r = item(ui, *current == value, text);
     if r.clicked() && *current != value {
@@ -497,7 +499,7 @@ pub fn pick<T: PartialEq>(ui: &mut egui::Ui, current: &mut T, value: T, text: im
     r
 }
 
-/// Collapsing section with a macOS disclosure chevron that turns from › to ⌄ as it opens.
+/// Collapsing section with a disclosure chevron that turns from › to ⌄ as it opens.
 pub fn fold(text: impl Into<egui::WidgetText>) -> egui::CollapsingHeader {
     egui::CollapsingHeader::new(text).icon(|ui, openness, resp| {
         let c = resp.rect.center();
@@ -507,7 +509,7 @@ pub fn fold(text: impl Into<egui::WidgetText>) -> egui::CollapsingHeader {
     })
 }
 
-/// Column heading of a table: small, semibold and secondary, as in a Mac list header.
+/// Column heading of a table: small, semibold and secondary.
 pub fn head(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
     let c = pal(ui).weak;
     ui.label(RichText::new(text).font(bold(12.0)).color(c))
