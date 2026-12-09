@@ -195,7 +195,7 @@ impl App {
                     let file = SeriesFile { modalyx_series: 1, runs: self.series.iter().map(|r| (r.file.clone(), r.project.clone())).collect() };
                     save_text("runs.modalyx-series", serde_json::to_string_pretty(&file).unwrap_or_default());
                 }
-                if ui.button("Clear").clicked() {
+                if ui.add(crate::theme::danger(ui, "Clear")).clicked() {
                     self.series.clear();
                 }
             }
@@ -216,14 +216,14 @@ impl App {
             egui::ScrollArea::horizontal().id_salt("series table").show(ui, |ui| theme::card(ui, "", |ui| {
                 egui::Grid::new("series").striped(true).show(ui, |ui| {
                     for h in ["", "Run", "Pressure", "Temperature", "Duration", "Fit", "Status"] {
-                        ui.strong(h);
+                        crate::theme::head(ui, h);
                     }
                     for (name, ..) in &cols {
-                        ui.strong(name);
+                        crate::theme::head(ui, name.as_str());
                     }
                     ui.end_row();
                     for (k, r) in self.series.iter().enumerate() {
-                        if ui.small_button("remove").clicked() {
+                        if crate::theme::link(ui, "remove").clicked() {
                             remove = Some(k);
                         }
                         ui.label(&r.label).on_hover_text(&r.file);
@@ -254,15 +254,15 @@ impl App {
             self.series_y = self.series_y.min(cols.len() - 1);
             ui.horizontal(|ui| {
                 ui.label("Chart:");
-                egui::ComboBox::from_id_salt("series y").selected_text(cols[self.series_y].0.clone()).show_ui(ui, |ui| {
+                crate::theme::combo("series y").selected_text(cols[self.series_y].0.clone()).show_ui(ui, |ui| {
                     for (k, (name, ..)) in cols.iter().enumerate() {
-                        ui.selectable_value(&mut self.series_y, k, name);
+                        crate::theme::pick(ui, &mut self.series_y, k, name);
                     }
                 });
                 ui.label("against");
-                egui::ComboBox::from_id_salt("series x").selected_text(X_AXES[self.series_x]).show_ui(ui, |ui| {
+                crate::theme::combo("series x").selected_text(X_AXES[self.series_x]).show_ui(ui, |ui| {
                     for (k, name) in X_AXES.iter().enumerate() {
-                        ui.selectable_value(&mut self.series_x, k, *name);
+                        crate::theme::pick(ui, &mut self.series_x, k, *name);
                     }
                 });
             });
@@ -290,18 +290,18 @@ impl App {
                             if (mark.value - k).abs() < 1e-6 && k >= 0.0 { labels.get(k as usize).cloned().unwrap_or_default() } else { String::new() }
                         });
                     }
-                    plot.show(ui, |pu| {
+                    crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
                         for (x, b) in &bands {
                             pu.line(Line::new(vec![[*x, b[0]], [*x, b[3]]]).color(c.text).width(1.0_f32));
                             pu.line(Line::new(vec![[*x, b[1]], [*x, b[2]]]).color(c.text).width(3.0_f32));
                         }
-                        pu.points(Points::new(pts.iter().map(|p| [p.0, p.1]).collect::<Vec<_>>()).radius(5.0_f32).color(c.accent));
+                        pu.points(Points::new(pts.iter().map(|p| [p.0, p.1]).collect::<Vec<_>>()).radius(5.0_f32).color(c.iron));
                         if ax != 0 {
                             for (x, y, label) in &pts {
                                 pu.text(Text::new(PlotPoint::new(*x, *y), format!("  {label}")).anchor(egui::Align2::LEFT_BOTTOM).color(c.text));
                             }
                         }
-                    });
+                    }));
                 }
             }
             let drawing = || {
@@ -309,7 +309,7 @@ impl App {
                     x: if ax == 0 { String::new() } else { X_AXES[ax].to_string() },
                     y: cols[self.series_y].0.clone(),
                     cats: if ax == 0 { cats.clone() } else { vec![] },
-                    series: vec![crate::svg::Series { name: String::new(), color: [c.accent.r(), c.accent.g(), c.accent.b()], kind: crate::svg::Kind::Points(5.0), pts: pts.iter().map(|p| [p.0, p.1]).collect() }],
+                    series: vec![crate::svg::Series { name: String::new(), color: [c.iron.r(), c.iron.g(), c.iron.b()], kind: crate::svg::Kind::Points(5.0), pts: pts.iter().map(|p| [p.0, p.1]).collect() }],
                     bars: bands.iter().flat_map(|(x, b)| [(*x, b[0], b[3], 1.0), (*x, b[1], b[2], 3.0)]).collect(),
                     labels: if ax == 0 { vec![] } else { pts.iter().map(|p| (p.0, p.1, p.2.to_string())).collect() },
                     ..Default::default()

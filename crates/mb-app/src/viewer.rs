@@ -270,29 +270,30 @@ impl App {
         };
         ui.horizontal_wrapped(|ui| {
             let current = describe(&self.doc.images[self.img], &self.doc);
-            egui::ComboBox::from_id_salt("image").selected_text(current).width(520.0).show_ui(ui, |ui| {
+            crate::theme::combo("image").selected_text(current).width(520.0).show_ui(ui, |ui| {
                 for k in 0..self.doc.images.len() {
                     let label = describe(&self.doc.images[k], &self.doc);
-                    ui.selectable_value(&mut self.img, k, label);
+                    crate::theme::pick(ui, &mut self.img, k, label);
                 }
             });
-            ui.add(egui::Slider::new(&mut self.zoom, 0.2..=4.0).text("zoom"));
+            crate::theme::slider(ui, &mut self.zoom, 0.2..=4.0, false, None);
+            ui.label("zoom");
             if ui.button("fit").on_hover_text("Show the whole image.").clicked() {
                 self.fit = true;
             }
             let im = &mut self.doc.images[self.img];
-            ui.checkbox(&mut im.flip_x, "mirror X").on_hover_text("Default (JEOL JXA-8530F): image x runs against stage X.");
-            ui.checkbox(&mut im.flip_y, "mirror Y").on_hover_text("Default: image y runs with stage Y.");
+            crate::theme::check(ui, &mut im.flip_x, "mirror X").on_hover_text("Default (JEOL JXA-8530F): image x runs against stage X.");
+            crate::theme::check(ui, &mut im.flip_y, "mirror Y").on_hover_text("Default: image y runs with stage Y.");
             if im.rotation % 360.0 != 0.0 {
                 let before = if im.ignore_rotation { 2 } else { im.reverse_rotation as u8 };
                 let mut mode = before;
                 ui.label(format!("  rotation {}\u{b0}", im.rotation));
-                ui.selectable_value(&mut mode, 0, "as recorded");
-                ui.selectable_value(&mut mode, 1, "reversed").on_hover_text("Apply the recorded scan rotation in the opposite sense.");
-                ui.selectable_value(&mut mode, 2, "not applied").on_hover_text(
-                    "For points that sit turned about the image centre: some sessions record a scan rotation the microscope did not apply. \
-                     The choice is made for every image of the same day with the same recorded rotation.",
-                );
+                crate::theme::segmented(ui, &mut mode, &[
+                    (0, "as recorded", ""),
+                    (1, "reversed", "Apply the recorded scan rotation in the opposite sense."),
+                    (2, "not applied", "For points that sit turned about the image centre: some sessions record a scan rotation the microscope did not apply. \
+                     The choice is made for every image of the same day with the same recorded rotation."),
+                ]);
                 if mode != before {
                     let (rot, day) = (im.rotation, im.time.get(..10).unwrap_or("").to_string());
                     for o in self.doc.images.iter_mut().filter(|o| o.rotation == rot && o.time.get(..10).unwrap_or("") == day) {
@@ -300,7 +301,7 @@ impl App {
                     }
                 }
             }
-            ui.checkbox(&mut self.linked_only, "linked points only");
+            crate::theme::check(ui, &mut self.linked_only, "linked points only");
             // Stray points: yellow and grey ones you have not judged. Removing hides them on this image only.
             let here = self.doc.images[self.img].name.clone();
             let im = &self.doc.images[self.img];
@@ -320,11 +321,13 @@ impl App {
                 set_removed(&mut self.doc.decisions, removed, &here, false);
             }
             ui.label("  tool");
-            ui.selectable_value(&mut self.tool, 0, "pick").on_hover_text("Click a point to see its analysis.");
-            ui.selectable_value(&mut self.tool, 1, "ruler").on_hover_text("Drag on the image to measure a distance.");
-            ui.selectable_value(&mut self.tool, 2, "lasso").on_hover_text("Drag around points to select their analyses; Ctrl or Shift adds to the selection.");
+            crate::theme::segmented(ui, &mut self.tool, &[
+                (0, "pick", "Click a point to see its analysis."),
+                (1, "ruler", "Drag on the image to measure a distance."),
+                (2, "lasso", "Drag around points to select their analyses; Ctrl or Shift adds to the selection."),
+            ]);
             let name = self.doc.images[self.img].name.clone();
-            if self.doc.rulers.iter().any(|r| r.image == name) && ui.small_button("clear rulers").on_hover_text("Removes the measured distances of this image. Up to three are kept per image; a fourth replaces the oldest.").clicked() {
+            if self.doc.rulers.iter().any(|r| r.image == name) && crate::theme::link(ui, "clear rulers").on_hover_text("Removes the measured distances of this image. Up to three are kept per image; a fourth replaces the oldest.").clicked() {
                 self.doc.rulers.retain(|r| r.image != name);
             }
             // Step through the analyses that stand apart from the others of their phase, on whichever image shows them.
@@ -333,10 +336,10 @@ impl App {
             if !odd.is_empty() {
                 ui.label(format!("  outliers ({})", odd.len()));
                 let mut step = None;
-                if ui.small_button("\u{25c0} previous").clicked() {
+                if crate::theme::link(ui, "\u{25c0} previous").clicked() {
                     step = Some(false);
                 }
-                if ui.small_button("next \u{25b6}").clicked() {
+                if crate::theme::link(ui, "next \u{25b6}").clicked() {
                     step = Some(true);
                 }
                 if let Some(forward) = step {
@@ -376,9 +379,9 @@ impl App {
         ui.horizontal(|ui| {
             let before = (self.bright, self.contrast);
             ui.label("brightness");
-            ui.add(egui::Slider::new(&mut self.bright, -255.0..=255.0).fixed_decimals(0));
+            crate::theme::slider(ui, &mut self.bright, -255.0..=255.0, false, Some(0));
             ui.label("contrast");
-            ui.add(egui::Slider::new(&mut self.contrast, 0.2..=8.0).logarithmic(true).fixed_decimals(2));
+            crate::theme::slider(ui, &mut self.contrast, 0.2..=8.0, true, Some(2));
             if ui.button("auto").on_hover_text("Stretch the grey levels of this image over the full range. Display only: the file is not changed.").clicked() {
                 if let Some((_, rgba)) = &self.pix {
                     (self.bright, self.contrast) = auto_levels(rgba);
@@ -451,9 +454,9 @@ impl App {
             crate::theme::section(ui, &r.spot.id());
             ui.label(format!("{}\n{}\n{}", r.spot.comment, r.spot.time, r.spot.source));
             ui.label(format!("Total {:.2} wt.% ({})", r.spot.total, qc::total_flag(&r.phase, r.spot.total).label()));
-            egui::ComboBox::from_id_salt("viewer phase").selected_text(r.phase.clone()).width(200.0).show_ui(ui, |ui| {
+            crate::theme::combo("viewer phase").selected_text(r.phase.clone()).width(200.0).show_ui(ui, |ui| {
                 for (name, _) in qc::CHOICES {
-                    if ui.selectable_label(r.phase == name, name).clicked() {
+                    if crate::theme::item(ui, r.phase == name, name).clicked() {
                         assign(r, name);
                     }
                 }
@@ -461,13 +464,13 @@ impl App {
             if let Some((choice, why)) = r.hint.first().cloned() {
                 ui.horizontal(|ui| {
                     ui.label(format!("Suggested: {choice}")).on_hover_text(why);
-                    if r.phase != choice && ui.small_button("use").clicked() {
+                    if r.phase != choice && crate::theme::link(ui, "use").clicked() {
                         assign(r, &choice);
                     }
                 });
             }
-            ui.checkbox(&mut r.include, "Include in the phase mean");
-            ui.add(egui::TextEdit::singleline(&mut r.reason).hint_text("Reason / note").desired_width(220.0));
+            crate::theme::check(ui, &mut r.include, "Include in the phase mean");
+            ui.add(egui::TextEdit::singleline(&mut r.reason).margin(egui::Margin::symmetric(6, 5)).hint_text("Reason / note").desired_width(220.0));
             ui.separator();
             ui.strong("On the image shown");
             let id = r.spot.id();
@@ -475,7 +478,7 @@ impl App {
             let state = at.map(|k| decisions[k].confirmed);
             let mut set = None;
             ui.horizontal_wrapped(|ui| {
-                if ui.selectable_label(state == Some(true), "Belongs here").clicked() {
+                if ui.add(egui::Button::new("Belongs here").selected(state == Some(true))).clicked() {
                     set = Some(Some(true));
                 }
                 if state == Some(false) {
@@ -485,7 +488,7 @@ impl App {
                 } else if ui.button("Remove from this image").on_hover_text("Delete key. The analysis stays in the project and on other images.").clicked() {
                     set = Some(Some(false));
                 }
-                if state == Some(true) && ui.small_button("clear").clicked() {
+                if state == Some(true) && crate::theme::link(ui, "clear").clicked() {
                     set = Some(None);
                 }
             });
@@ -498,7 +501,7 @@ impl App {
                 _ => {}
             }
             if let Some(d) = decisions.iter_mut().find(|d| d.spot == r.spot.id() && d.image == im.name) {
-                ui.add(egui::TextEdit::singleline(&mut d.reason).hint_text("Why (kept with the project)").desired_width(220.0));
+                ui.add(egui::TextEdit::singleline(&mut d.reason).margin(egui::Margin::symmetric(6, 5)).hint_text("Why (kept with the project)").desired_width(220.0));
             }
             ui.separator();
             egui::Grid::new("spot oxides").striped(true).show(ui, |ui| {

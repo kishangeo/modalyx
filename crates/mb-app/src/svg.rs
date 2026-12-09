@@ -183,7 +183,7 @@ pub fn chart(panels: &[Chart]) -> String {
 
 /// Liberation Sans (SIL Open Font License 1.1, assets/fonts): the widths of Arial, so a PNG is
 /// drawn alike on Windows, macOS, Linux and in the browser, and lays out like the SVG seen in Arial.
-const SANS: [&[u8]; 2] = [include_bytes!("../assets/fonts/LiberationSans-Regular.ttf"), include_bytes!("../assets/fonts/LiberationSans-Bold.ttf")];
+pub(crate) const SANS: [&[u8]; 2] = [include_bytes!("../assets/fonts/LiberationSans-Regular.ttf"), include_bytes!("../assets/fonts/LiberationSans-Bold.ttf")];
 
 /// The drawing as a PNG picture, `scale` pixels per drawing unit (300 dpi = 3.125: the drawing is laid out at 96 per inch).
 /// Only the bundled font is used, never one of the system.

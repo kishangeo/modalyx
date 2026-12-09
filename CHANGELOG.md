@@ -2,6 +2,15 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
+## 0.4.6
+
+- A new look, after the Apple system design: the macOS colours in light and dark mode with system blue as the one accent, the bundled Liberation Sans on every system, grouped boxes without borders, and the sidebar actions as plain blue text.
+- Controls drawn as on macOS: check boxes, radio buttons, segmented controls (Dry or Wet basis in Fit settings), sliders, pop-up menus with a tick beside the chosen item, disclosure chevrons, and number boxes that look like text fields. The field with the keyboard focus gets a soft blue ring.
+- Forms with right-aligned labels and colons (Run details, Monte Carlo settings, Fit settings). Dialog buttons sit at the right with the default button rightmost, and buttons that throw work away (Clear analyses, Discard changes, Clear) are red.
+- Numbers in the result tables of Mass balance are right-aligned under right-aligned headings, so their decimals line up. Chart grids and tick labels are drawn in a light grey.
+- The Pressure, Temperature and Duration fields on the Charge page show examples in units the Run series page reads (GPa or kbar, °C or K, h or min) while they are empty.
+- The screenshots of the manual still show the look of 0.4.5.
+
 ## 0.4.5
 
 - Build phase means stops when ticked analyses are outliers of their phase with no note, names them, and offers Show them, Build anyway or Cancel. Before, the easy path through the demo session gave wrong modes with a Solved fit.

@@ -107,7 +107,7 @@ impl App {
             return;
         }
         let c = theme::pal(ui);
-        egui::CollapsingHeader::new("Secondary standards").default_open(true).show(ui, |ui| {
+        crate::theme::fold("Secondary standards").default_open(true).show(ui, |ui| {
             ui.label(RichText::new("Analyses named Standard never enter a phase mean. Their population is the name of the standard. Enter the accepted composition to see the recovery (100 x measured / reference) and the change from the first to the last analysis.").size(12.5).color(c.weak));
             for name in &names {
                 let a = analyses(&self.doc, name);
@@ -121,12 +121,12 @@ impl App {
                 ui.label(RichText::new(format!("{name} (n = {})", a.len())).strong());
                 egui::Grid::new(("standard", name.as_str())).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
                     for h in ["Component", "Reference", "Measured", "SD", "Recovery (%)", "First to last (%)"] {
-                        ui.label(RichText::new(h).color(c.weak));
+                        crate::theme::head(ui, h);
                     }
                     ui.end_row();
                     for r in &rows {
                         ui.label(NAMES[r.oxide]);
-                        ui.add(egui::DragValue::new(&mut refc[r.oxide]).speed(0.01).range(0.0..=100.0).max_decimals(3));
+                        crate::theme::num(ui, None, egui::DragValue::new(&mut refc[r.oxide]).speed(0.01).range(0.0..=100.0).max_decimals(3));
                         ui.label(format!("{:.3}", r.mean));
                         ui.label(r.sd.map_or(String::new(), |v| format!("{v:.3}")));
                         // Colour only where the reference is at least 1 wt.%: below that the relative error of the probe dominates.

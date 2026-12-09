@@ -416,6 +416,9 @@ fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
 #[cfg(not(target_arch = "wasm32"))]
 const PROJECT_EXT: &str = "modalyx";
 
+/// One width for every number box, so columns of values line up.
+const NUM: [f32; 2] = [66.0, 26.0];
+
 fn dv(v: &mut f64) -> egui::DragValue<'_> {
     egui::DragValue::new(v).speed(0.01).range(0.0..=1.0e6).max_decimals(4)
 }
@@ -423,7 +426,7 @@ fn dv(v: &mut f64) -> egui::DragValue<'_> {
 fn text(s: &mut String, width: f32) -> egui::TextEdit<'_> {
     // min_size as well: in a Grid column holding only text fields the available width starts at the
     // minimum cell size and a field sized by desired_width alone never grows.
-    egui::TextEdit::singleline(s).desired_width(width).min_size(egui::vec2(width, 0.0))
+    egui::TextEdit::singleline(s).margin(egui::Margin::symmetric(6, 5)).desired_width(width).min_size(egui::vec2(width, 0.0))
 }
 
 impl App {
@@ -800,55 +803,55 @@ impl App {
                     self.status = "Phase table copied to the clipboard.".into();
                 }
             }
-            ui.label("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 x Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.");
         });
-        ui.separator();
+        ui.label(egui::RichText::new("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 x Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.").size(12.5).color(theme::pal(ui).weak));
+        ui.add_space(4.0);
         let mut remove = None;
         egui::ScrollArea::both().show(ui, |ui| {
             theme::card(ui, "", |ui| { egui::Grid::new("phases").striped(true).show(ui, |ui| {
                 ui.strong("Name");
                 for e in &mut p.phases {
-                    ui.add(text(&mut e.phase.name, 130.0));
+                    ui.add(text(&mut e.phase.name, 150.0));
                 }
                 ui.end_row();
                 ui.strong("Type");
                 for (j, e) in p.phases.iter_mut().enumerate() {
-                    egui::ComboBox::from_id_salt(("choice", j)).selected_text(e.choice.clone()).width(130.0).show_ui(ui, |ui| {
+                    crate::theme::combo(("choice", j)).selected_text(e.choice.clone()).width(150.0).show_ui(ui, |ui| {
                         for (name, _) in qc::CHOICES {
-                            ui.selectable_value(&mut e.choice, name.to_string(), name);
+                            crate::theme::pick(ui, &mut e.choice, name.to_string(), name);
                         }
                     });
                 }
                 ui.end_row();
                 ui.strong("Domain / status").on_hover_text("Layer, reaction zone, relict or quench. Recorded with the result; the whole-charge balance does not use it.");
                 for e in &mut p.phases {
-                    ui.add(text(&mut e.domain, 130.0));
+                    ui.add(text(&mut e.domain, 150.0));
                 }
                 ui.end_row();
                 ui.strong("In the balance");
                 for e in &mut p.phases {
-                    ui.checkbox(&mut e.phase.active, "");
+                    crate::theme::check(ui, &mut e.phase.active, "");
                 }
                 ui.end_row();
                 ui.strong("Melt (Fe/Mg reference)");
                 for j in 0..p.phases.len() {
-                    ui.radio_value(&mut p.melt, Some(j), "");
+                    crate::theme::radio(ui, &mut p.melt, Some(j), "");
                 }
                 ui.end_row();
                 ui.strong("Restore Fe");
                 for e in &mut p.phases {
-                    ui.checkbox(&mut e.phase.restore, "");
+                    crate::theme::check(ui, &mut e.phase.restore, "");
                 }
                 ui.end_row();
                 ui.strong("Target k").on_hover_text("Optional override of k = (FeOT/MgO) phase / (FeOT/MgO) melt. Needs an independent justification.");
                 for e in &mut p.phases {
                     ui.horizontal(|ui| {
                         let mut on = e.phase.k_override.is_some();
-                        if ui.checkbox(&mut on, "").changed() {
+                        if crate::theme::check(ui, &mut on, "").changed() {
                             e.phase.k_override = on.then_some(0.3);
                         }
                         if let Some(k) = &mut e.phase.k_override {
-                            ui.add(dv(k));
+                            theme::num(ui, Some(NUM.into()), dv(k));
                         }
                     });
                 }
@@ -863,7 +866,7 @@ impl App {
                     ui.strong(NAMES[i]);
                     for e in &mut p.phases {
                         let sd = e.sd.map(|s| s[i]);
-                        let r = ui.add(dv(&mut e.phase.comp[i]));
+                        let r = theme::num(ui, Some(NUM.into()), dv(&mut e.phase.comp[i]));
                         if let Some(sd) = sd {
                             r.on_hover_text(format!("sample SD {sd:.3} (n = {})", e.spots.len()));
                         }
@@ -875,7 +878,7 @@ impl App {
                     for e in &mut p.phases {
                         let at = e.minor.iter().position(|m| m.0.eq_ignore_ascii_case(&x.name));
                         let mut v = at.map_or(0.0, |k| e.minor[k].1);
-                        if ui.add(dv(&mut v)).changed() {
+                        if theme::num(ui, Some(NUM.into()), dv(&mut v)).changed() {
                             match at {
                                 Some(k) => e.minor[k].1 = v,
                                 None => e.minor.push((x.name.clone(), v, None, 0)),
@@ -909,7 +912,7 @@ impl App {
                 }
                 ui.label("");
                 for j in 0..p.phases.len() {
-                    if ui.small_button("Remove").clicked() {
+                    if crate::theme::link(ui, "Remove").clicked() {
                         remove = Some(j);
                     }
                 }
@@ -931,51 +934,52 @@ impl App {
         egui::ScrollArea::both().show(ui, |ui| {
             theme::card(ui, "Run", |ui| {
             egui::Grid::new("meta").show(ui, |ui| {
-                for (label, v) in [
-                    ("Run ID", &mut p.meta.run_id),
-                    ("Pressure", &mut p.meta.pressure),
-                    ("Temperature", &mut p.meta.temperature),
-                    ("Duration", &mut p.meta.duration),
-                    ("Capsule alloy", &mut p.meta.capsule),
-                    ("Inner liner", &mut p.meta.liner),
-                    ("Sample-metal contact", &mut p.meta.sample_metal_contact),
-                    ("Notes", &mut p.meta.notes),
+                for (label, v, hint) in [
+                    ("Run ID", &mut p.meta.run_id, ""),
+                    ("Pressure", &mut p.meta.pressure, "e.g. 1.5 GPa or 15 kbar"),
+                    ("Temperature", &mut p.meta.temperature, "e.g. 1250 \u{b0}C or 1523 K"),
+                    ("Duration", &mut p.meta.duration, "e.g. 48 h or 90 min"),
+                    ("Capsule alloy", &mut p.meta.capsule, ""),
+                    ("Inner liner", &mut p.meta.liner, ""),
+                    ("Sample-metal contact", &mut p.meta.sample_metal_contact, ""),
+                    ("Notes", &mut p.meta.notes, ""),
                 ] {
-                    ui.label(label);
-                    ui.add(text(v, 420.0));
+                    // labels right-aligned against their fields, with a colon, as in a Mac form
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(format!("{label}:")));
+                    ui.add(text(v, 420.0).hint_text(hint));
                     ui.end_row();
                 }
             });
-            ui.label("Capsule material alone does not establish Fe transfer; a capsule assay is the independent test of where a deficit went.");
+            ui.label(egui::RichText::new("Capsule material alone does not establish Fe transfer; a capsule assay is the independent test of where a deficit went.").size(12.5).color(theme::pal(ui).weak));
             });
             ui.add_space(12.0);
             theme::card(ui, "Charge", |ui| {
             ui.horizontal(|ui| {
-                ui.label("Geometry");
-                egui::ComboBox::from_id_salt("geometry").selected_text(p.charge.geometry.label()).show_ui(ui, |ui| {
+                ui.label("Geometry:");
+                crate::theme::combo("geometry").selected_text(p.charge.geometry.label()).show_ui(ui, |ui| {
                     for g in Geometry::ALL {
-                        ui.selectable_value(&mut p.charge.geometry, g, g.label());
+                        crate::theme::pick(ui, &mut p.charge.geometry, g, g.label());
                     }
                 });
             });
             let nk = p.charge.geometry.n_materials();
             let layers = p.charge.geometry.layers();
             if nk > 1 {
-                ui.checkbox(&mut p.charge.loads_known, "Loaded masses were weighed");
+                crate::theme::check(ui, &mut p.charge.loads_known, "Loaded masses were weighed");
                 if !p.charge.loads_known {
                     ui.label("Load fractions will be solved from the chemistry together with the phase yields, with the range the data allow.");
                 }
             }
             if nk > 1 && p.charge.loads_known {
                 egui::Grid::new("layers").show(ui, |ui| {
-                    ui.strong("Position (top to bottom)");
-                    ui.strong("Material");
-                    ui.strong("Loaded mass");
+                    crate::theme::head(ui, "Position (top to bottom)");
+                    crate::theme::head(ui, "Material");
+                    crate::theme::head(ui, "Loaded mass");
                     ui.end_row();
                     for (l, &k) in layers.iter().enumerate() {
                         ui.label(format!("Layer {}", l + 1));
                         ui.label(p.charge.materials[k].name.clone());
-                        ui.add(dv(&mut p.charge.masses[l]));
+                        theme::num(ui, Some(NUM.into()), dv(&mut p.charge.masses[l]));
                         ui.end_row();
                     }
                 });
@@ -989,17 +993,17 @@ impl App {
             let bulk = if p.charge.loads_known || nk == 1 { p.charge.bulk().ok().map(|b| b.0) } else { None };
             let dry = bulk.and_then(|b| comp::dry(&b));
             egui::Grid::new("materials").striped(true).show(ui, |ui| {
-                ui.strong("Component");
+                crate::theme::head(ui, "Component");
                 for m in p.charge.materials.iter_mut().take(nk) {
                     ui.add(text(&mut m.name, 150.0));
                 }
-                ui.strong("Whole-charge bulk");
-                ui.strong("Bulk, dry basis");
+                crate::theme::head(ui, "Whole-charge bulk");
+                crate::theme::head(ui, "Bulk, dry basis");
                 ui.end_row();
                 for i in 0..N {
                     ui.strong(NAMES[i]);
                     for m in p.charge.materials.iter_mut().take(nk) {
-                        ui.add(dv(&mut m.comp[i]));
+                        theme::num(ui, Some(NUM.into()), dv(&mut m.comp[i]));
                     }
                     ui.label(bulk.map_or("-".into(), |b| format!("{:.3}", b[i])));
                     ui.label(dry.map_or("-".into(), |b| format!("{:.3}", b[i])));
@@ -1010,7 +1014,7 @@ impl App {
                 for (k, x) in p.spec.extra.iter().enumerate() {
                     ui.horizontal(|ui| {
                         ui.strong(&x.name).on_hover_text("Minor oxide with its own balance row. Its amount is part of Other.");
-                        if ui.small_button("remove").clicked() {
+                        if crate::theme::link(ui, "remove").clicked() {
                             gone = Some(k);
                         }
                     });
@@ -1018,7 +1022,7 @@ impl App {
                     for (j, m) in p.charge.materials.iter_mut().take(nk).enumerate() {
                         let at = m.minor.iter().position(|v| v.0.eq_ignore_ascii_case(&x.name));
                         let mut v = at.map_or(0.0, |a| m.minor[a].1);
-                        if ui.add(dv(&mut v)).changed() {
+                        if theme::num(ui, Some(NUM.into()), dv(&mut v)).changed() {
                             match at {
                                 Some(a) => m.minor[a].1 = v,
                                 None => m.minor.push((x.name.clone(), v)),
@@ -1053,18 +1057,18 @@ impl App {
                 }
             }
             ui.add_space(6.0);
-            egui::CollapsingHeader::new("Uncertainties for Monte Carlo (1 SD)").show(ui, |ui| {
+            crate::theme::fold("Uncertainties for Monte Carlo (1 SD)").show(ui, |ui| {
                 ui.label("Absolute 1 SD of each starting composition, in wt.%. Zero means the value is taken as exact. Monte Carlo then also varies the starting bulk.");
                 egui::Grid::new("material sd").striped(true).show(ui, |ui| {
-                    ui.strong("Component");
+                    crate::theme::head(ui, "Component");
                     for m in p.charge.materials.iter().take(nk) {
-                        ui.strong(format!("\u{b1} {}", m.name));
+                        crate::theme::head(ui, format!("\u{b1} {}", m.name));
                     }
                     ui.end_row();
                     for i in 0..N {
                         ui.label(NAMES[i]);
                         for m in p.charge.materials.iter_mut().take(nk) {
-                            ui.add(dv(&mut m.sd[i]));
+                            theme::num(ui, Some(NUM.into()), dv(&mut m.sd[i]));
                         }
                         ui.end_row();
                     }
@@ -1072,7 +1076,7 @@ impl App {
                 if nk > 1 && p.charge.loads_known {
                     ui.horizontal(|ui| {
                         ui.label("Weighing error of each layer mass (1 SD, in the unit of the masses)");
-                        ui.add(dv(&mut p.charge.weigh_sd));
+                        theme::num(ui, Some(NUM.into()), dv(&mut p.charge.weigh_sd));
                     });
                 } else if nk > 1 {
                     ui.label("Load fractions solved from the chemistry: Monte Carlo keeps the starting bulk fixed.");
@@ -1098,7 +1102,7 @@ impl App {
                     }
                 }
                 for n in found {
-                    if ui.small_button(format!("+ {n}")).on_hover_text("Measured in the phases").clicked() {
+                    if crate::theme::link(ui, format!("+ {n}")).on_hover_text("Measured in the phases").clicked() {
                         add = Some(n);
                     }
                 }
@@ -1118,23 +1122,26 @@ impl App {
         let key = serde_json::to_string(&self.doc.project).unwrap_or_default();
         egui::ScrollArea::both().show(ui, |ui| {
             let p = &mut self.doc.project;
-            ui.collapsing("Fit settings", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Basis of the selected-oxide fits:");
-                    ui.radio_value(&mut p.spec.selected_dry, true, "Dry");
-                    ui.radio_value(&mut p.spec.selected_dry, false, "Wet");
-                    ui.label("   Fit used for restoration and Monte Carlo:");
-                    egui::ComboBox::from_id_salt("source").selected_text(p.source.label()).show_ui(ui, |ui| {
+            crate::theme::fold("Fit settings").show(ui, |ui| {
+                // Two settings as a form (right-aligned labels), the two-way basis as a segmented control.
+                egui::Grid::new("fit choices").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label("Basis of the selected-oxide fits:"));
+                    crate::theme::segmented(ui, &mut p.spec.selected_dry, &[(true, "Dry", "Compositions recast volatile-free: H2O and CO2 removed, the rest renormalised"), (false, "Wet", "Compositions as entered, H2O and CO2 included")]);
+                    ui.end_row();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label("Fit used for restoration and Monte Carlo:"));
+                    crate::theme::combo("source").selected_text(p.source.label()).show_ui(ui, |ui| {
                         for m in &Mode::ALL[..4] {
-                            ui.selectable_value(&mut p.source, *m, m.label());
+                            crate::theme::pick(ui, &mut p.source, *m, m.label());
                         }
                     });
+                    ui.end_row();
                 });
+                ui.add_space(4.0);
                 egui::Grid::new("spec").striped(true).show(ui, |ui| {
-                    ui.strong("Component");
-                    ui.strong("Full fit");
-                    ui.strong("Subset");
-                    ui.strong("Scale (wt.%)");
+                    crate::theme::head(ui, "Component");
+                    crate::theme::head(ui, "Full fit");
+                    crate::theme::head(ui, "Subset");
+                    crate::theme::head(ui, "Scale (wt.%)");
                     ui.end_row();
                     for i in 0..N {
                         ui.label(NAMES[i]);
@@ -1142,34 +1149,42 @@ impl App {
                             ui.weak("never fitted");
                             ui.weak("never fitted");
                         } else {
-                            ui.checkbox(&mut p.spec.full[i], "");
-                            ui.checkbox(&mut p.spec.subset[i], "");
+                            crate::theme::check(ui, &mut p.spec.full[i], "");
+                            crate::theme::check(ui, &mut p.spec.subset[i], "");
                         }
-                        ui.add(dv(&mut p.spec.scale[i]));
+                        theme::num(ui, Some(NUM.into()), dv(&mut p.spec.scale[i]));
                         ui.end_row();
                     }
                     for x in &mut p.spec.extra {
                         ui.label(&x.name).on_hover_text("Minor oxide with its own row (Charge page). Unticked: its residual is reported but it stays inside Other in the fit.");
-                        ui.checkbox(&mut x.fit, "");
+                        crate::theme::check(ui, &mut x.fit, "");
                         ui.weak("-");
-                        ui.add(dv(&mut x.scale));
+                        theme::num(ui, Some(NUM.into()), dv(&mut x.scale));
                         ui.end_row();
                     }
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Monte Carlo draws");
-                    ui.add(egui::DragValue::new(&mut p.draws).range(100..=100000));
-                    ui.label("Seed");
-                    ui.add(egui::DragValue::new(&mut p.seed));
-                    ui.label("Load-fraction tolerance (wt.% RMSE)");
-                    ui.add(dv(&mut p.joint_tol));
-                    ui.label("Melt Fe3+/total Fe").on_hover_text("Used for the CIPW norm of the melt and for the Fe2+-corrected K_D of the restoration table. Zero: all Fe as FeO.");
-                    ui.add(egui::DragValue::new(&mut p.cipw_fe3).speed(0.01).range(0.0..=0.99));
+                ui.add_space(4.0);
+                // A small form: labels right-aligned with a colon against equal boxes, as in the Run form.
+                let wide = egui::vec2(90.0, NUM[1]);
+                let label = |ui: &mut egui::Ui, t: &str| ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(format!("{t}:"))).inner;
+                egui::Grid::new("mc settings").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                    label(ui, "Monte Carlo draws");
+                    theme::num(ui, Some(wide), egui::DragValue::new(&mut p.draws).range(100..=100000));
+                    ui.end_row();
+                    label(ui, "Seed");
+                    theme::num(ui, Some(wide), egui::DragValue::new(&mut p.seed));
+                    ui.end_row();
+                    label(ui, "Load-fraction tolerance (wt.% RMSE)");
+                    theme::num(ui, Some(wide), dv(&mut p.joint_tol));
+                    ui.end_row();
+                    label(ui, "Melt Fe3+/total Fe").on_hover_text("Used for the CIPW norm of the melt and for the Fe2+-corrected K_D of the restoration table. Zero: all Fe as FeO.");
+                    theme::num(ui, Some(wide), egui::DragValue::new(&mut p.cipw_fe3).speed(0.01).range(0.0..=0.99));
+                    ui.end_row();
                 });
-                ui.checkbox(&mut p.mc_single, "Monte Carlo draws single analyses (phase heterogeneity)").on_hover_text(
+                crate::theme::check(ui, &mut p.mc_single, "Monte Carlo draws single analyses (phase heterogeneity)").on_hover_text(
                     "Off: each draw resamples the analyses of a phase and averages them, which gives the uncertainty of the phase means.\nOn: each draw takes one analysis per phase, which shows what zoning or mixed populations do to the result. The intervals are wider.",
                 );
-                ui.checkbox(&mut self.auto, "Recalculate when the inputs change").on_hover_text("On this page the results then follow every edit of the phases, the charge or these settings. Monte Carlo is repeated only if the last calculation included it.");
+                crate::theme::check(ui, &mut self.auto, "Recalculate when the inputs change").on_hover_text("On this page the results then follow every edit of the phases, the charge or these settings. Monte Carlo is repeated only if the last calculation included it.");
             });
             ui.horizontal(|ui| {
                 let mut run = None;
@@ -1230,7 +1245,7 @@ impl App {
             theme::card(ui, "", |ui| jump = show_results(ui, &self.doc.project, r, &mut self.pair, &mut self.drill, &mut self.export));
             ui.add_space(8.0);
             for (name, n) in project::melt_norms(&self.doc.project) {
-                egui::CollapsingHeader::new(format!("CIPW norm: {name}")).show(ui, |ui| {
+                crate::theme::fold(format!("CIPW norm: {name}")).show(ui, |ui| {
                     egui::Grid::new(format!("cipw {name}")).striped(true).show(ui, |ui| {
                         for (k, m) in mb_core::cipw::MINERALS.iter().enumerate().filter(|(k, _)| n.wt[*k] != 0.0) {
                             ui.label(*m);
@@ -1260,7 +1275,7 @@ fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return };
     let c = theme::pal(ui);
     ui.horizontal_wrapped(|ui| {
-        theme::kpi(ui, "Apparent Fe deficit", &f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), &format!("{:.3} g Fe per 100 g initial", f.fe_elem), c.accent);
+        theme::kpi(ui, "Apparent Fe deficit", &f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), &format!("{:.3} g Fe per 100 g initial", f.fe_elem), c.iron);
         theme::kpi(ui, "Sum of yields", &format!("{:.3}", f.sum_y), "1.000 is full recovery", c.teal);
         theme::kpi(ui, "Fit RMSE", &format!("{:.3}", f.rmse), &format!("wt.% over {} fitted oxides", f.n_fit), c.blue);
         let ok = f.status == "Solved; inspect fit";
@@ -1268,7 +1283,7 @@ fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     });
     ui.add_space(8.0);
     theme::card(ui, "Retained phase modes", |ui| {
-        let cols = [c.teal, c.blue, c.slate, c.accent, c.good, c.warn];
+        let cols = [c.teal, c.blue, c.slate, c.iron, c.good, c.warn];
         for j in 0..f.names.len() {
             theme::bar(ui, &f.names[j], f.modes[j], &format!("{:.1} wt.%", 100.0 * f.modes[j]), cols[j % cols.len()]);
         }
@@ -1293,7 +1308,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             Ok(j) => {
                 egui::Grid::new("joint").striped(true).show(ui, |ui| {
                     for h in ["Material", "Best fit (%)", "Feasible range (%)"] {
-                        ui.strong(h);
+                        crate::theme::head(ui, h);
                     }
                     ui.end_row();
                     for k in 0..j.s.len() {
@@ -1304,7 +1319,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     }
                 });
                 for n in &j.notes {
-                    ui.label(format!("- {n}"));
+                    theme::bullet(ui, format!("{n}"));
                 }
             }
         }
@@ -1322,14 +1337,14 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
     ui.label("Yields are g phase per g initial mass and are not forced to sum to one. Retained modes are yields normalised afterwards. The Fe deficit is signed: a negative value is an apparent gain.");
     let cell = |ui: &mut egui::Ui, f: &Result<mb_core::balance::Fit, String>, get: &dyn Fn(&mb_core::balance::Fit) -> String| {
         match f {
-            Ok(f) => ui.label(get(f)),
-            Err(e) => ui.weak("-").on_hover_text(e),
+            Ok(f) => theme::num_cell(ui, get(f)),
+            Err(e) => theme::num_cell(ui, egui::RichText::new("-").weak()).on_hover_text(e),
         };
     };
     egui::Grid::new("summary").striped(true).show(ui, |ui| {
-        ui.strong("Quantity");
+        crate::theme::head(ui, "Quantity");
         for (m, _) in &r.fits {
-            ui.strong(m.label());
+            crate::theme::head_num(ui, m.label());
         }
         ui.end_row();
         let rows: Vec<(&str, Box<dyn Fn(&mb_core::balance::Fit) -> String>)> = vec![
@@ -1374,7 +1389,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             }
             Ok(f) => {
                 for n in f.notes.iter().filter(|n| !n.starts_with("Wet basis") || *m == Mode::Wet) {
-                    ui.label(format!("- {}: {n}", m.label()));
+                    theme::bullet(ui, format!("{}: {n}", m.label()));
                 }
             }
         }
@@ -1387,21 +1402,21 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.strong(format!("{oxide}: contribution of each phase"));
-                if ui.small_button("Show on the Analyses chart").on_hover_text("Opens the scatter of the Analyses page with this oxide on the y axis.").clicked() {
+                if crate::theme::link(ui, "Show on the Analyses chart").on_hover_text("Opens the scatter of the Analyses page with this oxide on the y axis.").clicked() {
                     jump = Some(oxide.clone());
                 }
-                if ui.small_button("close").clicked() {
+                if crate::theme::link(ui, "close").clicked() {
                     *drill = None;
                 }
             });
             charts::contributions(ui, f, &oxide);
         }
     }
-    ui.collapsing("Oxide residuals as a table (calculated - target; * = fitted)", |ui| {
+    crate::theme::fold("Oxide residuals as a table (calculated - target; * = fitted)").show(ui, |ui| {
         egui::Grid::new("resid").striped(true).show(ui, |ui| {
-            ui.strong("Oxide");
+            crate::theme::head(ui, "Oxide");
             for (m, _) in &r.fits {
-                ui.strong(m.label());
+                crate::theme::head_num(ui, m.label());
             }
             ui.end_row();
             for i in 0..N {
@@ -1436,15 +1451,19 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                 ));
                 egui::Grid::new("restore").striped(true).show(ui, |ui| {
                     for h in ["Phase", "k (total Fe)", "K_D (Fe2+-Mg)", "Equilibrium K_D", "Measured FeOT", "Restored FeOT", "Fe added per old mass", "Measured mode (wt.%)", "Restored mode (wt.%)"] {
-                        ui.strong(h);
+                        if matches!(h, "Phase" | "Equilibrium K_D") {
+                            crate::theme::head(ui, h);
+                        } else {
+                            crate::theme::head_num(ui, h);
+                        }
                     }
                     ui.end_row();
                     for j in 0..f.names.len() {
                         ui.label(&f.names[j]);
-                        ui.label(format!("{:.4}", x.k[j]));
+                        theme::num_cell(ui, format!("{:.4}", x.k[j]));
                         // k uses total Fe; with the melt's Fe3+/total Fe it becomes the Fe2+-Mg exchange coefficient, which is what the published ranges are for.
                         let kd = project::kd_fe2(p, x.k[j]);
-                        ui.label(format!("{kd:.4}")).on_hover_text(format!("k / (1 - melt Fe3+/total Fe), with melt Fe3+/total Fe = {} (Fit settings). Fe3+ in the mineral is neglected.", p.cipw_fe3));
+                        theme::num_cell(ui, format!("{kd:.4}")).on_hover_text(format!("k / (1 - melt Fe3+/total Fe), with melt Fe3+/total Fe = {} (Fit settings). Fe3+ in the mineral is neglected.", p.cipw_fe3));
                         match p.phases.iter().find(|e| e.phase.name == f.names[j]).and_then(|e| qc::kd_check(&e.choice, kd)) {
                             Some((word, mid, half, source)) => {
                                 let col = if word == "within" { theme::pal(ui).good } else { ui.visuals().warn_fg_color };
@@ -1456,16 +1475,16 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                                 ui.label("");
                             }
                         }
-                        ui.label(format!("{:.3}", f.comps[j][comp::FE]));
-                        ui.label(format!("{:.3}", x.comps[j][comp::FE]));
-                        ui.label(format!("{:+.3}", x.delta[j]));
-                        ui.label(format!("{:.3}", 100.0 * f.modes[j]));
-                        ui.label(format!("{:.3}", 100.0 * x.modes[j]));
+                        theme::num_cell(ui, format!("{:.3}", f.comps[j][comp::FE]));
+                        theme::num_cell(ui, format!("{:.3}", x.comps[j][comp::FE]));
+                        theme::num_cell(ui, format!("{:+.3}", x.delta[j]));
+                        theme::num_cell(ui, format!("{:.3}", 100.0 * f.modes[j]));
+                        theme::num_cell(ui, format!("{:.3}", 100.0 * x.modes[j]));
                         ui.end_row();
                     }
                 });
                 for n in project::exchange_notes(p) {
-                    ui.label(format!("- {n}"));
+                    theme::bullet(ui, format!("{n}"));
                 }
             }
         }
@@ -1491,15 +1510,16 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     m.mode.label(), m.seed, m.feasible, m.attempted, 100.0 * m.boundary, m.verdict
                 ));
                 egui::Grid::new("mc").striped(true).show(ui, |ui| {
-                    for h in ["Quantity", "Median", "68 % interval", "95 % interval"] {
-                        ui.strong(h);
+                    crate::theme::head(ui, "Quantity");
+                    for h in ["Median", "68 % interval", "95 % interval"] {
+                        crate::theme::head_num(ui, h);
                     }
                     ui.end_row();
                     let mut row = |name: String, q: &mb_core::mc::Quant, k: f64| {
                         ui.label(name);
-                        ui.label(format!("{:.3}", k * q.median));
-                        ui.label(format!("{:.3} to {:.3}", k * q.lo68, k * q.hi68));
-                        ui.label(format!("{:.3} to {:.3}", k * q.lo95, k * q.hi95));
+                        theme::num_cell(ui, format!("{:.3}", k * q.median));
+                        theme::num_cell(ui, format!("{:.3} to {:.3}", k * q.lo68, k * q.hi68));
+                        theme::num_cell(ui, format!("{:.3} to {:.3}", k * q.lo95, k * q.hi95));
                         ui.end_row();
                     };
                     for j in 0..m.names.len() {
@@ -1509,7 +1529,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     row("Fe deficit (%)".into(), &m.fe_pct, 1.0);
                 });
                 for n in &m.notes {
-                    ui.label(format!("- {n}"));
+                    theme::bullet(ui, format!("{n}"));
                 }
                 ui.add_space(6.0);
                 charts::monte_carlo(ui, m, pair, export);
@@ -1538,7 +1558,7 @@ fn ui_about(ui: &mut egui::Ui) {
         "Monte Carlo: phase means are resampled from their analyses; the starting bulk is varied with the entered standard deviations of the starting compositions and of the weighed masses.",
         "Sources: Albarede & Provost (1977); Bryan, Finger & Chayes (1969); Droop (1987); Grove et al. (2013); Prissel, Olive & Krawczynski (2023); Putirka (2008); Ratajeski & Sisson (1999); Roeder & Emslie (1970); Sisson & Grove (1993); Tiwari & Ghosh (2026); Walter (1998).",
     ] {
-        ui.label(format!("- {line}"));
+        theme::bullet(ui, format!("{line}"));
     }
 }
 
@@ -1556,8 +1576,8 @@ impl App {
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 egui::Grid::new("preview columns").striped(true).spacing([24.0, 3.0]).show(ui, |ui| {
-                    ui.label(egui::RichText::new("Column in the file").color(c.weak));
-                    ui.label(egui::RichText::new("Read as").color(c.weak));
+                    crate::theme::head(ui, "Column in the file");
+                    crate::theme::head(ui, "Read as");
                     ui.end_row();
                     for (h, role) in p.cols.iter().filter(|x| !x.1.is_empty()) {
                         ui.label(h);
@@ -1582,7 +1602,7 @@ impl App {
                 ui.add(egui::Label::new(ignored.join(", ")).wrap());
             }
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            theme::actions(ui, |ui| {
                 if theme::primary(ui, "Import").clicked() {
                     choice = Some(true);
                 }
@@ -1711,15 +1731,15 @@ impl eframe::App for App {
                     _ => "The project has changes that are not saved. Opening another project discards them.",
                 });
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
+                theme::actions(ui, |ui| {
                     if theme::primary(ui, "Save first").clicked() {
                         choice = Some(1);
                     }
-                    if ui.button("Discard changes").clicked() {
-                        choice = Some(2);
-                    }
                     if ui.button("Cancel").clicked() {
                         choice = Some(0);
+                    }
+                    if ui.add(theme::danger(ui, "Discard changes")).clicked() {
+                        choice = Some(2);
                     }
                 });
             });
@@ -1818,7 +1838,7 @@ impl eframe::App for App {
                 self.tab = Tab::About;
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                let wide = |ui: &mut egui::Ui, t: &str| ui.add_sized([ui.available_width(), 30.0], egui::Button::new(t));
+                let wide = |ui: &mut egui::Ui, t: &str| ui.add(theme::side_action(t));
                 if wide(ui, if self.dark { "Light theme" } else { "Dark theme" }).clicked() {
                     self.dark = !self.dark;
                 }
@@ -1836,29 +1856,36 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
                     let to = self.path.as_deref().map_or("Asks for a file the first time.".to_string(), |p| format!("Writes {p}."));
-                    if ui.add_sized([w, 30.0], egui::Button::new("Save")).on_hover_text(format!("Ctrl+S. {to}")).clicked() {
+                    if ui.add_sized([w, 28.0], theme::side_action("Save")).on_hover_text(format!("Ctrl+S. {to}")).clicked() {
                         self.save_project(false);
                     }
-                    if ui.add_sized([w, 30.0], egui::Button::new("Save as")).on_hover_text("Ctrl+Shift+S. Saves under another name.").clicked() {
+                    if ui.add_sized([w, 28.0], theme::side_action("Save as")).on_hover_text("Ctrl+Shift+S. Saves under another name.").clicked() {
                         self.save_project(true);
                     }
                 });
                 ui.horizontal(|ui| {
                     let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-                    if ui.add_enabled(!self.undo.is_empty(),egui::Button::new("Undo").min_size(egui::vec2(w, 30.0))).on_hover_text("Ctrl+Z").clicked() {
+                    let undo = !self.undo.is_empty();
+                    if ui.add_enabled_ui(undo, |ui| ui.add_sized([w, 28.0], theme::side_action("Undo"))).inner.on_hover_text("Ctrl+Z").clicked() {
                         self.step(true);
                     }
-                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo").min_size(egui::vec2(w, 30.0))).on_hover_text("Ctrl+Y or Ctrl+Shift+Z").clicked() {
+                    let redo = !self.redo.is_empty();
+                    if ui.add_enabled_ui(redo, |ui| ui.add_sized([w, 28.0], theme::side_action("Redo"))).inner.on_hover_text("Ctrl+Y or Ctrl+Shift+Z").clicked() {
                         self.step(false);
                     }
                 });
                 if !self.recent.is_empty() {
                     let mut open = None;
-                    egui::menu::menu_custom_button(ui, egui::Button::new("Open recent").min_size(egui::vec2(ui.available_width(), 30.0)), |ui| {
+                    // drawn like the other sidebar actions, its list in a popup below it
+                    let r = ui.add(theme::side_action("Open recent"));
+                    let id = ui.make_persistent_id("open recent");
+                    if r.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(id));
+                    }
+                    egui::popup_below_widget(ui, id, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
                         for (k, p) in self.recent.iter().enumerate() {
-                            if ui.button(file_name(p)).on_hover_text(p).clicked() {
+                            if theme::item(ui, false, file_name(p)).on_hover_text(p).clicked() {
                                 open = Some(k);
-                                ui.close_menu();
                             }
                         }
                     });
@@ -1913,6 +1940,7 @@ impl eframe::App for App {
                 Tab::About => theme::card(ui, "", ui_about),
             }
         });
+        theme::focus_ring(ctx);
     }
 }
 

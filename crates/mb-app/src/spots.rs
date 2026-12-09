@@ -68,7 +68,7 @@ fn axis(r: &SpotRow, name: &str) -> Option<f64> {
 
 fn phase_colors(spots: &[SpotRow], dark: bool) -> Vec<(String, egui::Color32)> {
     let p = theme::palette(dark);
-    let cycle = [p.teal, p.blue, p.accent, p.good, p.warn, p.bad, egui::Color32::from_rgb(0xB0, 0x7C, 0xF5), egui::Color32::from_rgb(0xE8, 0x79, 0xC4)];
+    let cycle = [p.teal, p.blue, p.iron, p.good, p.warn, p.bad, egui::Color32::from_rgb(0xB0, 0x7C, 0xF5), egui::Color32::from_rgb(0xE8, 0x79, 0xC4)];
     let mut names: Vec<String> = vec![];
     for r in spots {
         if r.phase != "Unidentified" && !names.contains(&r.phase) {
@@ -90,9 +90,9 @@ impl App {
             if !self.picked.is_empty() {
                 theme::pill(ui, &format!("{} selected", self.picked.len()), c.accent);
                 let mut name = None;
-                egui::ComboBox::from_id_salt("bulk phase").selected_text("Name as...").width(170.0).show_ui(ui, |ui| {
+                crate::theme::combo("bulk phase").selected_text("Name as...").width(170.0).show_ui(ui, |ui| {
                     for (choice, _) in qc::CHOICES {
-                        if ui.selectable_label(false, choice).clicked() {
+                        if crate::theme::item(ui, false, choice).clicked() {
                             name = Some(choice);
                         }
                     }
@@ -104,7 +104,7 @@ impl App {
                 if ui.button("Exclude").clicked() {
                     include = Some(false);
                 }
-                ui.add(egui::TextEdit::singleline(&mut self.bulk_pop).hint_text("population").desired_width(90.0));
+                ui.add(egui::TextEdit::singleline(&mut self.bulk_pop).margin(egui::Margin::symmetric(6, 5)).hint_text("population").desired_width(90.0));
                 if ui.button("Set population").clicked() {
                     pop = true;
                 }
@@ -150,8 +150,8 @@ impl App {
             if window("Clear analyses", ctx, &mut |ui| {
                 ui.label(format!("Remove all {n} analyses, the images and their decisions from the project? Undo brings them back."));
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Clear analyses").clicked() {
+                theme::actions(ui, |ui| {
+                    if ui.add(crate::theme::danger(ui, "Clear analyses")).clicked() {
                         answer = Some(true);
                     }
                     if ui.button("Cancel").clicked() {
@@ -184,15 +184,15 @@ impl App {
                 ));
                 ui.label("Exclude the ones that are mixed spots or another phase, or write in Reason / note why they stay.");
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
+                theme::actions(ui, |ui| {
                     if theme::primary(ui, "Show them").clicked() {
                         answer = Some(1);
                     }
-                    if ui.button("Build anyway").clicked() {
-                        answer = Some(2);
-                    }
                     if ui.button("Cancel").clicked() {
                         answer = Some(0);
+                    }
+                    if ui.button("Build anyway").clicked() {
+                        answer = Some(2);
                     }
                 });
             }) {
@@ -264,10 +264,10 @@ impl App {
                     self.ask_build = true;
                 }
             }
-            if ui.add_enabled(any, egui::SelectableLabel::new(self.chart_on, "Chart")).on_hover_text("Plot any two measured quantities, coloured by phase. Click a point to select its row.").clicked() {
+            if ui.add_enabled(any, egui::Button::new("Chart").selected(self.chart_on)).on_hover_text("Plot any two measured quantities, coloured by phase. Click a point to select its row.").clicked() {
                 self.chart_on = !self.chart_on;
             }
-            if ui.add_enabled(any, egui::Button::new("Clear analyses")).clicked() {
+            if ui.add_enabled(any, crate::theme::danger(ui, "Clear analyses")).clicked() {
                 self.ask_clear = true;
             }
         });
@@ -385,10 +385,10 @@ impl App {
         }
 
         ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Filter: sample, phase, comment, note").desired_width(260.0));
-            egui::ComboBox::from_id_salt("quick filter").selected_text(QUICK[self.quick]).width(210.0).show_ui(ui, |ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.filter).margin(egui::Margin::symmetric(6, 5)).hint_text("Filter: sample, phase, comment, note").desired_width(260.0));
+            crate::theme::combo("quick filter").selected_text(QUICK[self.quick]).width(210.0).show_ui(ui, |ui| {
                 for (k, name) in QUICK.iter().enumerate() {
-                    ui.selectable_value(&mut self.quick, k, *name);
+                    crate::theme::pick(ui, &mut self.quick, k, *name);
                 }
             });
             ui.label(RichText::new(format!("showing {} of {n}", view.len())).color(c.weak));
@@ -435,6 +435,8 @@ impl App {
             ui.visuals_mut().selection.stroke.color = c.text;
             // Selectable text swallows the click, so a click on a row's text would not select the row.
             ui.style_mut().interaction.selectable_labels = false;
+            // macOS lists have no column lines; the resize line shows only under the pointer.
+            ui.visuals_mut().widgets.noninteractive.bg_stroke.color = egui::Color32::TRANSPARENT;
             // Room below the rows for the sideways scroll bar, which would otherwise lie on the last row.
             let room = (ui.available_height() - 14.0).max(120.0);
             let mut table = TableBuilder::new(ui).striped(true).sense(egui::Sense::click()).cell_layout(egui::Layout::left_to_right(egui::Align::Center)).min_scrolled_height(120.0).max_scroll_height(room).drag_to_scroll(false);
@@ -484,12 +486,12 @@ impl App {
                         row.set_selected(picked.contains(&i));
                         let r = &mut spots[i];
                         row.col(|ui| {
-                            ui.checkbox(&mut r.include, "");
+                            crate::theme::check(ui, &mut r.include, "");
                         });
                         row.col(|ui| {
                             // The button first: a long sample name must not push it out of the column.
                             if let Some(k) = bse::best(images, &r.spot) {
-                                if ui.small_button("image").on_hover_text(images[k].status(&r.spot).label()).clicked() {
+                                if crate::theme::link(ui, "image").on_hover_text(images[k].status(&r.spot).label()).clicked() {
                                     jump = Some((k, i));
                                 }
                             }
@@ -520,10 +522,10 @@ impl App {
                             Some((choice, _)) => {
                                 let all: Vec<&str> = r.hint.iter().map(|h| h.1.as_str()).collect();
                                 ui.label(&choice).on_hover_text(all.join("\n\n"));
-                                if r.phase != choice && ui.small_button("use").clicked() {
+                                if r.phase != choice && crate::theme::link(ui, "use").clicked() {
                                     assign(r, &choice);
                                 }
-                                if ambiguous(r) && ui.small_button("glass").clicked() {
+                                if ambiguous(r) && crate::theme::link(ui, "glass").clicked() {
                                     assign(r, "Silicate glass/melt");
                                 }
                             }
@@ -532,9 +534,9 @@ impl App {
                             }
                         });
                         row.col(|ui| {
-                            egui::ComboBox::from_id_salt(("phase", i)).selected_text(r.phase.clone()).width(165.0).show_ui(ui, |ui| {
+                            crate::theme::combo(("phase", i)).selected_text(r.phase.clone()).width(165.0).show_ui(ui, |ui| {
                                 for (name, _) in qc::CHOICES {
-                                    if ui.selectable_label(r.phase == name, name).clicked() {
+                                    if crate::theme::item(ui, r.phase == name, name).clicked() {
                                         assign(r, name);
                                     }
                                 }
@@ -606,9 +608,9 @@ impl App {
         ui.horizontal(|ui| {
             for (label, value) in [("X", &mut self.chart_x), ("Y", &mut self.chart_y)] {
                 ui.label(label);
-                egui::ComboBox::from_id_salt(("chart axis", label)).selected_text(value.clone()).show_ui(ui, |ui| {
+                crate::theme::combo(("chart axis", label)).selected_text(value.clone()).show_ui(ui, |ui| {
                     for o in &options {
-                        ui.selectable_value(value, o.clone(), o);
+                        crate::theme::pick(ui, value, o.clone(), o);
                     }
                 });
             }
@@ -618,7 +620,7 @@ impl App {
         let xy = |i: usize| Some([axis(&spots[i], &self.chart_x)?, axis(&spots[i], &self.chart_y)?]);
         let colors = phase_colors(spots, ui.visuals().dark_mode);
         let mut export = None;
-        let scope = ui.scope(|ui| Plot::new("spot chart")
+        let scope = ui.scope(|ui| { ui.visuals_mut().override_text_color = Some(c.weak); Plot::new("spot chart")
             .height(250.0)
             .legend(Legend::default())
             .x_axis_label(self.chart_x.clone())
@@ -635,7 +637,7 @@ impl App {
                 if !sel.is_empty() {
                     pu.points(Points::new(sel).name("selected").color(c.text).radius(7.0_f32).filled(false));
                 }
-            }));
+            }) });
         let resp = scope.inner;
         let table = || {
             let mut s = format!("analysis,phase,population,included,{},{}\n", self.chart_x, self.chart_y);

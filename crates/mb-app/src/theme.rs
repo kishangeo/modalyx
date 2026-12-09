@@ -19,6 +19,8 @@ pub struct Palette {
     /// Ember: the iron that left the charge. Primary actions and the headline number.
     pub accent: Color32,
     pub on_accent: Color32,
+    /// Iron, the quantity Modalyx is about: the Fe deficit and its charts. Blue stays for what can be clicked.
+    pub iron: Color32,
     pub teal: Color32,
     pub blue: Color32,
     pub slate: Color32,
@@ -27,46 +29,49 @@ pub struct Palette {
     pub bad: Color32,
 }
 
-const fn rgb(h: u32) -> Color32 {
+pub const fn rgb(h: u32) -> Color32 {
     Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
 }
 
+/// Apple system colours (macOS light and dark), system blue as the one accent.
 pub fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
-            bg: rgb(0x0E1116),
-            panel: rgb(0x131820),
-            card: rgb(0x19202A),
-            field: rgb(0x0F141B),
-            stroke: rgb(0x29323F),
-            text: rgb(0xE7EBF1),
-            weak: rgb(0x8C98A9),
-            accent: rgb(0xFF8A3D),
-            on_accent: rgb(0x1A0E05),
-            teal: rgb(0x35D0BA),
-            blue: rgb(0x5B9DFF),
-            slate: rgb(0x93A1B5),
-            good: rgb(0x4ADE80),
-            warn: rgb(0xFACC15),
-            bad: rgb(0xFB7185),
+            bg: rgb(0x1E1E1E),
+            panel: rgb(0x2A2A2C),
+            card: rgb(0x2C2C2E),
+            field: rgb(0x1C1C1E),
+            stroke: rgb(0x3A3A3C),
+            text: rgb(0xF5F5F7),
+            weak: rgb(0x98989D),
+            accent: rgb(0x0A84FF),
+            on_accent: rgb(0xFFFFFF),
+            iron: rgb(0xFF9F0A),
+            teal: rgb(0x40C8E0),
+            blue: rgb(0x5E5CE6),
+            slate: rgb(0x8E8E93),
+            good: rgb(0x30D158),
+            warn: rgb(0xFF9F0A),
+            bad: rgb(0xFF453A),
         }
     } else {
         Palette {
-            bg: rgb(0xF4F5F8),
-            panel: rgb(0xFFFFFF),
-            card: rgb(0xFFFFFF),
-            field: rgb(0xF4F5F8),
-            stroke: rgb(0xDDE1E8),
-            text: rgb(0x18202B),
-            weak: rgb(0x64707F),
-            accent: rgb(0xD95F14),
+            bg: rgb(0xFFFFFF),
+            panel: rgb(0xF0F0F2),
+            card: rgb(0xF5F5F7),
+            field: rgb(0xFFFFFF),
+            stroke: rgb(0xD8D8DC),
+            text: rgb(0x1D1D1F),
+            weak: rgb(0x6E6E73),
+            accent: rgb(0x007AFF),
             on_accent: rgb(0xFFFFFF),
-            teal: rgb(0x0E9F8E),
-            blue: rgb(0x2563EB),
-            slate: rgb(0x64748B),
-            good: rgb(0x15803D),
-            warn: rgb(0xA16207),
-            bad: rgb(0xBE123C),
+            iron: rgb(0xE07800),
+            teal: rgb(0x30B0C7),
+            blue: rgb(0x5856D6),
+            slate: rgb(0x8E8E93),
+            good: rgb(0x248A3D),
+            warn: rgb(0xC93400),
+            bad: rgb(0xD70015),
         }
     }
 }
@@ -75,20 +80,29 @@ pub fn pal(ui: &egui::Ui) -> Palette {
     palette(ui.visuals().dark_mode)
 }
 
+/// Draws a chart in secondary grey: egui_plot takes its grid and tick colour from the text colour,
+/// so this turns black grid lines into light hairlines, as in Swift Charts.
+pub fn ink<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.visuals_mut().override_text_color = Some(pal(ui).weak);
+        f(ui)
+    })
+    .inner
+}
+
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
 
-/// Segoe UI when the system has it (Windows); egui's bundled font otherwise and in the browser.
+/// The bundled Liberation Sans (Helvetica-like, the figures' font) on every system,
+/// with a real bold, so the browser and desktop look alike. egui's fonts stay behind it for symbols.
 pub fn fonts(ctx: &egui::Context) {
     let mut f = egui::FontDefinitions::default();
     let base = f.families[&FontFamily::Proportional].clone();
     f.families.insert(FontFamily::Name("bold".into()), base);
-    for (name, file, family) in [("ui", "segoeui.ttf", FontFamily::Proportional), ("ui-bold", "seguisb.ttf", FontFamily::Name("bold".into()))] {
-        if let Ok(bytes) = std::fs::read(format!("C:/Windows/Fonts/{file}")) {
-            f.font_data.insert(name.into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
-            f.families.entry(family).or_default().insert(0, name.into());
-        }
+    for (name, bytes, family) in [("ui", crate::svg::SANS[0], FontFamily::Proportional), ("ui-bold", crate::svg::SANS[1], FontFamily::Name("bold".into()))] {
+        f.font_data.insert(name.into(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+        f.families.entry(family).or_default().insert(0, name.into());
     }
     ctx.set_fonts(f);
 }
@@ -100,40 +114,65 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     v.panel_fill = p.bg;
     v.window_fill = p.card;
     v.extreme_bg_color = p.field;
-    v.faint_bg_color = if dark { rgb(0x1E2632) } else { rgb(0xF6F7FA) };
+    // Alternating rows: visible both on the window and inside a grouped box.
+    v.faint_bg_color = if dark { rgb(0x252527) } else { rgb(0xEBEBEF) };
     v.window_stroke = Stroke::new(1.0_f32, p.stroke);
     v.window_corner_radius = CornerRadius::same(12);
-    v.menu_corner_radius = CornerRadius::same(10);
+    v.menu_corner_radius = CornerRadius::same(8);
+    v.window_shadow = egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if dark { 110 } else { 40 }) };
+    v.popup_shadow = egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if dark { 90 } else { 30 }) };
     v.hyperlink_color = p.accent;
     v.warn_fg_color = p.warn;
     v.error_fg_color = p.bad;
-    v.selection.bg_fill = p.accent.gamma_multiply(if dark { 0.35 } else { 0.25 });
+    v.selection.bg_fill = p.accent.gamma_multiply(if dark { 0.45 } else { 0.22 });
     v.selection.stroke = Stroke::new(1.0_f32, p.accent);
-    let button = if dark { rgb(0x232C39) } else { rgb(0xECEFF4) };
-    let hover = if dark { rgb(0x2D3848) } else { rgb(0xE1E6EE) };
+    // Push buttons: white with a hairline in light mode, a raised grey in dark mode; hover only shades.
+    let button = if dark { rgb(0x3A3A3C) } else { rgb(0xFFFFFF) };
+    let hover = if dark { rgb(0x48484A) } else { rgb(0xF2F2F7) };
+    let press = if dark { rgb(0x545456) } else { rgb(0xE5E5EA) };
+    // The hairline also outlines check boxes, so it must show on a striped row. In dark mode it takes the
+    // button's own fill: buttons look borderless, text fields (darker fill) get a visible edge.
+    let edge = |fill: Color32| if dark { fill } else { rgb(0xC4C4C9) };
     let w = &mut v.widgets;
     w.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.stroke);
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text);
-    for (s, fill, edge) in [(&mut w.inactive, button, p.stroke), (&mut w.hovered, hover, p.accent), (&mut w.active, hover, p.accent), (&mut w.open, hover, p.stroke)] {
+    for (s, fill) in [(&mut w.inactive, button), (&mut w.hovered, hover), (&mut w.active, press), (&mut w.open, hover)] {
         s.weak_bg_fill = fill;
         s.bg_fill = fill;
-        s.bg_stroke = Stroke::new(1.0_f32, edge);
+        s.bg_stroke = Stroke::new(1.0_f32, edge(fill));
         s.fg_stroke = Stroke::new(1.0_f32, p.text);
-        s.corner_radius = CornerRadius::same(7);
+        s.corner_radius = CornerRadius::same(4);
         s.expansion = 0.0;
     }
-    w.noninteractive.corner_radius = CornerRadius::same(7);
+    w.noninteractive.corner_radius = CornerRadius::same(4);
+    // Slider rails and check boxes take bg_fill (buttons take weak_bg_fill): grey, so a rail shows on white.
+    if !dark {
+        w.inactive.bg_fill = rgb(0xE3E3E8);
+    }
+    v.slider_trailing_fill = true;
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
-        s.spacing.item_spacing = egui::vec2(9.0, 7.0);
-        s.spacing.button_padding = egui::vec2(12.0, 6.0);
+        s.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        s.spacing.button_padding = egui::vec2(10.0, 5.0);
         s.spacing.interact_size.y = 28.0;
-        s.spacing.scroll.bar_width = 9.0;
+        s.visuals.indent_has_left_vline = false; // opened sections are indented only, with no rule beside them
+        // Thin scroll bars over the content that widen under the pointer, as on macOS.
+        // Grey rounded handle, 6 px when shown, 9 px under the pointer, no track until hovered.
+        s.spacing.scroll = egui::style::ScrollStyle {
+            bar_width: 9.0,
+            floating_width: 6.0,
+            bar_outer_margin: 3.0,
+            active_handle_opacity: 0.35,
+            interact_handle_opacity: 0.5,
+            active_background_opacity: 0.0,
+            interact_background_opacity: 0.1,
+            ..egui::style::ScrollStyle::floating()
+        };
         use egui::TextStyle::*;
         s.text_styles = [
-            (Heading, bold(20.0)),
-            (Body, FontId::proportional(14.5)),
-            (Button, FontId::proportional(14.5)),
+            (Heading, bold(22.0)),
+            (Body, FontId::proportional(13.5)),
+            (Button, FontId::proportional(13.5)),
             (Small, FontId::proportional(12.0)),
             (Monospace, FontId::monospace(13.0)),
         ]
@@ -143,30 +182,64 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
 
 pub fn section(ui: &mut egui::Ui, title: &str) {
     let p = pal(ui);
-    ui.label(RichText::new(title).font(bold(16.0)).color(p.text));
-    ui.add_space(2.0);
+    ui.label(RichText::new(title).font(bold(15.0)).color(p.text));
+    ui.add_space(4.0);
 }
 
+/// Grouped box: a quiet fill and no border, its title above it, as in macOS settings.
 pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let p = pal(ui);
-    egui::Frame::new()
-        .fill(p.card)
-        .stroke(Stroke::new(1.0_f32, p.stroke))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
-        .show(ui, |ui| {
-            if !title.is_empty() {
-                section(ui, title);
-            }
-            add(ui)
-        })
-        .inner
+    ui.vertical(|ui| {
+        if !title.is_empty() {
+            ui.add_space(4.0);
+            section(ui, title);
+        }
+        egui::Frame::new().fill(p.card).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(16)).show(ui, add).inner
+    })
+    .inner
 }
 
 /// The one filled button of a view: the next thing to do.
 pub fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let p = pal(ui);
-    ui.add(egui::Button::new(RichText::new(text).font(bold(14.5)).color(p.on_accent)).fill(p.accent).corner_radius(CornerRadius::same(7)))
+    ui.add(egui::Button::new(RichText::new(text).font(bold(13.5)).color(p.on_accent)).fill(p.accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(4)))
+}
+
+/// The soft accent ring macOS draws around the focused field. Painted after the frame, on the
+/// field's own layer and clipped to what is visible of it, so a field scrolled away gets none.
+pub fn focus_ring(ctx: &egui::Context) {
+    let Some(r) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else { return };
+    if !r.interact_rect.is_positive() {
+        return;
+    }
+    let accent = palette(ctx.style().visuals.dark_mode).accent;
+    ctx.layer_painter(r.layer_id).with_clip_rect(r.interact_rect.expand(4.0)).rect_stroke(
+        r.rect.expand(1.5),
+        CornerRadius::same(6),
+        Stroke::new(3.0_f32, accent.gamma_multiply(0.45)),
+        egui::StrokeKind::Middle,
+    );
+}
+
+/// A table cell for a number, right-aligned so the digits line up, as in Mac tables.
+/// In a Grid the cell spans its column's width, so this aligns to the column's right edge.
+pub fn num_cell(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(text)).inner
+}
+
+/// A column heading over numbers: right-aligned like the numbers below it.
+pub fn head_num(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| head(ui, text)).inner
+}
+
+/// The buttons of a dialog, right-aligned as in a Mac alert. Add the default button first: it lands on the right.
+pub fn actions(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+}
+
+/// A button that throws work away: red text, as macOS marks destructive actions.
+pub fn danger(ui: &egui::Ui, text: &str) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text).color(pal(ui).bad))
 }
 
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
@@ -178,7 +251,7 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
 /// A headline number with its label and a line of context.
 pub fn kpi(ui: &mut egui::Ui, label: &str, value: &str, note: &str, color: Color32) {
     let p = pal(ui);
-    egui::Frame::new().fill(p.card).stroke(Stroke::new(1.0_f32, p.stroke)).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(14)).show(ui, |ui| {
+    egui::Frame::new().fill(p.card).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(14)).show(ui, |ui| {
         ui.set_min_width(168.0);
         ui.vertical(|ui| {
             ui.label(RichText::new(label).size(12.5).color(p.weak));
@@ -192,9 +265,12 @@ pub fn kpi(ui: &mut egui::Ui, label: &str, value: &str, note: &str, color: Color
 pub fn bar(ui: &mut egui::Ui, label: &str, frac: f64, value: &str, color: Color32) {
     let p = pal(ui);
     ui.horizontal(|ui| {
-        ui.add_sized([150.0, 18.0], egui::Label::new(label).truncate());
+        ui.allocate_ui_with_layout(egui::vec2(150.0, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_width(150.0);
+            ui.add(egui::Label::new(label).truncate());
+        });
         let (rect, _) = ui.allocate_exact_size(egui::vec2(280.0, 12.0), egui::Sense::hover());
-        ui.painter().rect_filled(rect, CornerRadius::same(6), p.field);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), if ui.visuals().dark_mode { rgb(0x3A3A3C) } else { rgb(0xE3E3E8) });
         let mut fill = rect;
         fill.set_width(rect.width() * frac.clamp(0.0, 1.0) as f32);
         ui.painter().rect_filled(fill, CornerRadius::same(6), color);
@@ -206,18 +282,19 @@ pub fn bar(ui: &mut egui::Ui, label: &str, frac: f64, value: &str, color: Color3
 /// `flag` puts a dot on the badge (something on that page needs a look) and gives the reason on hover.
 pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &str, flag: Option<(egui::Color32, String)>) -> bool {
     let p = pal(ui);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
+    // macOS sidebar: a neutral rounded highlight, accent-coloured glyphs, regular-weight labels.
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
     let painter = ui.painter();
+    let dark = ui.visuals().dark_mode;
     if selected {
-        painter.rect_filled(rect, CornerRadius::same(9), p.accent.gamma_multiply(0.16));
-        painter.rect_filled(egui::Rect::from_min_size(rect.min + egui::vec2(0.0, 9.0), egui::vec2(3.0, 20.0)), CornerRadius::same(2), p.accent);
+        painter.rect_filled(rect, CornerRadius::same(6), if dark { rgb(0x464649) } else { rgb(0xDCDCE0) });
     } else if resp.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(9), p.stroke.gamma_multiply(0.5));
+        painter.rect_filled(rect, CornerRadius::same(6), if dark { rgb(0x3A3A3C) } else { rgb(0xE6E6EA) });
     }
-    let c = rect.left_center() + egui::vec2(24.0, 0.0);
-    painter.circle_filled(c, 11.0, if selected { p.accent } else { p.stroke });
-    painter.text(c, egui::Align2::CENTER_CENTER, badge, bold(12.0), if selected { p.on_accent } else { p.text });
-    painter.text(rect.left_center() + egui::vec2(46.0, 0.0), egui::Align2::LEFT_CENTER, label, if selected { bold(14.5) } else { FontId::proportional(14.5) }, p.text);
+    let c = rect.left_center() + egui::vec2(20.0, 0.0);
+    painter.circle_filled(c, 10.0, if selected { p.accent } else { p.accent.gamma_multiply(0.15) });
+    painter.text(c, egui::Align2::CENTER_CENTER, badge, bold(11.5), if selected { p.on_accent } else { p.accent });
+    painter.text(rect.left_center() + egui::vec2(38.0, 0.0), egui::Align2::LEFT_CENTER, label, FontId::proportional(13.5), p.text);
     painter.text(rect.right_center() - egui::vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, count, FontId::proportional(12.0), p.weak);
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     match flag {
@@ -230,6 +307,212 @@ pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &
     }
 }
 
+/// Plain sidebar action: accent-coloured text without a box, a rounded highlight under the pointer.
+/// Takes the width it is given (add_sized for half rows); greys out inside add_enabled(false, ..).
+pub fn side_action(text: &str) -> impl egui::Widget + '_ {
+    move |ui: &mut egui::Ui| {
+        let p = pal(ui);
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+        let on = ui.is_enabled();
+        if on && resp.hovered() {
+            ui.painter().rect_filled(rect, CornerRadius::same(6), if ui.visuals().dark_mode { rgb(0x3A3A3C) } else { rgb(0xE3E3E8) });
+        }
+        ui.painter().text(rect.left_center() + egui::vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(13.5), if on { p.accent } else { p.text }); // a disabled ui already fades its painter
+        if on { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+    }
+}
+
+/// Small inline action (table rows, under charts): accent text without a box, as macOS inline buttons.
+pub fn link(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+    let c = pal(ui).accent;
+    ui.add(egui::Button::new(RichText::new(text.into()).color(c)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Drop-down menu with the macOS pop-up button mark (a small up and down chevron) instead of egui's triangle.
+pub fn combo(id: impl std::hash::Hash) -> egui::ComboBox {
+    egui::ComboBox::from_id_salt(id).icon(|ui, rect, v, _open, _side| {
+        let (c, w, h) = (rect.center(), 3.5, 3.0);
+        let s = Stroke::new(1.5_f32, v.fg_stroke.color);
+        for d in [-1.0_f32, 1.0] {
+            let y = c.y + d * 1.5;
+            ui.painter().add(egui::Shape::line(vec![egui::pos2(c.x - w, y), egui::pos2(c.x, y + d * h), egui::pos2(c.x + w, y)], s));
+        }
+    })
+}
+
+/// Bulleted line with a hanging indent (accent bullet).
+pub fn bullet(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
+    let c = pal(ui).accent;
+    ui.horizontal_top(|ui| {
+        ui.label(RichText::new("  \u{2022}").color(c));
+        ui.add(egui::Label::new(text).wrap());
+    });
+}
+
+/// Check box drawn as on macOS: when ticked, an accent-filled box with a white tick (egui keeps it grey).
+pub fn check(ui: &mut egui::Ui, on: &mut bool, text: &str) -> egui::Response {
+    let resp = ui.checkbox(on, text);
+    if *on {
+        let (small, big) = ui.spacing().icon_rectangles(resp.rect);
+        let big = big.expand(ui.style().interact(&resp).expansion);
+        ui.painter().rect_filled(big, CornerRadius::same(4), pal(ui).accent);
+        ui.painter().add(egui::Shape::line(
+            vec![egui::pos2(small.left(), small.center().y), egui::pos2(small.center().x, small.bottom()), egui::pos2(small.right(), small.top())],
+            Stroke::new(2.0_f32, Color32::WHITE),
+        ));
+    } else {
+        let (_, big) = ui.spacing().icon_rectangles(resp.rect);
+        let (fill, edge) = blank(ui);
+        ui.painter().rect(big, CornerRadius::same(4), fill, edge, egui::StrokeKind::Inside);
+    }
+    resp
+}
+
+/// Fill and edge of an empty check box or radio button: white with a grey hairline, as on macOS.
+fn blank(ui: &egui::Ui) -> (Color32, Stroke) {
+    let dark = ui.visuals().dark_mode;
+    (if dark { rgb(0x3A3A3C) } else { Color32::WHITE }, Stroke::new(1.0_f32, if dark { rgb(0x58585C) } else { rgb(0xC2C2C7) }))
+}
+
+/// Radio button drawn as on macOS: the chosen one is an accent disc with a white centre.
+pub fn radio<T: PartialEq + Clone>(ui: &mut egui::Ui, current: &mut T, value: T, text: &str) -> egui::Response {
+    let resp = ui.radio_value(current, value.clone(), text);
+    if *current == value {
+        let (small, big) = ui.spacing().icon_rectangles(resp.rect);
+        let r = big.width() / 2.0 + ui.style().interact(&resp).expansion;
+        ui.painter().circle_filled(big.center(), r, pal(ui).accent);
+        ui.painter().circle_filled(big.center(), small.width() / 3.0, Color32::WHITE);
+    } else {
+        let (_, big) = ui.spacing().icon_rectangles(resp.rect);
+        let (fill, edge) = blank(ui);
+        ui.painter().circle(big.center(), big.width() / 2.0 - 0.5, fill, edge);
+    }
+    resp
+}
+
+/// Segmented control (macOS style): a grey track, the chosen segment raised in white (grey in dark mode).
+/// Items are (value, label, hover text); returns true when the choice changed.
+pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, items: &[(T, &str, &str)]) -> bool {
+    let p = pal(ui);
+    let dark = ui.visuals().dark_mode;
+    let font = FontId::proportional(13.0);
+    let widths: Vec<f32> = items.iter().map(|(_, t, _)| ui.fonts(|f| f.layout_no_wrap(t.to_string(), font.clone(), p.text).size().x) + 20.0).collect();
+    let (track, _) = ui.allocate_exact_size(egui::vec2(widths.iter().sum::<f32>() + 4.0, 26.0), egui::Sense::hover());
+    ui.painter().rect_filled(track, CornerRadius::same(6), if dark { rgb(0x3A3A3C) } else { rgb(0xE3E3E8) });
+    let mut x = track.left() + 2.0;
+    let mut changed = false;
+    for ((v, text, hover), w) in items.iter().zip(&widths) {
+        let r = egui::Rect::from_min_size(egui::pos2(x, track.top() + 2.0), egui::vec2(*w, 22.0));
+        x += w;
+        let resp = ui.interact(r, ui.id().with(("seg", *text)), egui::Sense::click());
+        let on = *value == *v;
+        if on {
+            ui.painter().add(egui::Shadow { offset: [0, 1], blur: 2, spread: 0, color: Color32::from_black_alpha(40) }.as_shape(r, CornerRadius::same(5)));
+            ui.painter().rect_filled(r, CornerRadius::same(5), if dark { rgb(0x636366) } else { Color32::WHITE });
+        } else if resp.hovered() {
+            ui.painter().rect_filled(r, CornerRadius::same(5), if dark { rgb(0x48484A) } else { rgb(0xD8D8DC) });
+        }
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *text, font.clone(), p.text);
+        let resp = if hover.is_empty() { resp } else { resp.on_hover_text(*hover) };
+        if resp.clicked() && !on {
+            *value = *v;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// macOS slider: thin grey rail filled in accent up to a white knob, then the value box.
+pub fn slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, log: bool, decimals: Option<usize>) -> egui::Response {
+    let dark = ui.visuals().dark_mode;
+    let accent = pal(ui).accent;
+    let r = ui.scope(|ui| {
+        let s = ui.style_mut();
+        s.spacing.slider_rail_height = 4.0;
+        s.visuals.selection.bg_fill = accent;
+        s.visuals.widgets.inactive.bg_fill = if dark { rgb(0x48484A) } else { rgb(0xD8D8DC) };
+        ui.add(egui::Slider::new(value, range.clone()).logarithmic(log).trailing_fill(true).show_value(false))
+    }).inner;
+    let (lo, hi) = (*range.start(), *range.end());
+    let t = if log { (*value / lo).ln() / (hi / lo).ln() } else { (*value - lo) / (hi - lo) };
+    let rad = r.rect.height() / 2.5;
+    let c = egui::pos2(egui::lerp(r.rect.left() + rad..=r.rect.right() - rad, t.clamp(0.0, 1.0)), r.rect.center().y);
+    let p = ui.painter();
+    p.circle_filled(c + egui::vec2(0.0, 0.5), rad + 1.5, Color32::from_black_alpha(if dark { 90 } else { 45 }));
+    p.circle(c, rad + 1.0, if dark { rgb(0xE5E5EA) } else { Color32::WHITE }, Stroke::new(0.5_f32, if dark { Color32::TRANSPARENT } else { rgb(0xC4C4C9) }));
+    let mut d = egui::DragValue::new(value).range(range).speed(if log { 0.01 } else { (hi - lo) / 200.0 });
+    if let Some(n) = decimals {
+        d = d.fixed_decimals(n);
+    }
+    r | num(ui, None, d)
+}
+
+/// A number box drawn as a text field (field fill, hairline edge), not as a raised button: egui
+/// paints a DragValue with the button colours, which in dark mode made it a grey key among dark fields.
+pub fn num(ui: &mut egui::Ui, size: Option<egui::Vec2>, w: impl egui::Widget) -> egui::Response {
+    // Swapped in and back rather than drawn in a child scope: a scope in a Grid cell sat a pixel low.
+    let dark = ui.visuals().dark_mode;
+    let field = pal(ui).field;
+    let edge = if dark { rgb(0x3A3A3C) } else { rgb(0xC4C4C9) };
+    let saved = ui.visuals().widgets.clone();
+    let ws = &mut ui.visuals_mut().widgets;
+    for s in [&mut ws.inactive, &mut ws.hovered, &mut ws.active] {
+        s.weak_bg_fill = field;
+        s.bg_stroke = Stroke::new(1.0_f32, edge);
+    }
+    let r = match size {
+        Some(sz) => ui.add_sized(sz, w),
+        None => ui.add(w),
+    };
+    ui.visuals_mut().widgets = saved;
+    r
+}
+
+/// macOS menu row: a tick beside the chosen item, solid accent with white text under the pointer.
+pub fn item(ui: &mut egui::Ui, selected: bool, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let galley = text.into().into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
+    ui.spacing_mut().item_spacing.y = 0.0; // rows touch, as in a Mac menu
+    let size = egui::vec2((galley.size().x + 30.0).max(ui.available_width()), galley.size().y + 7.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let p = pal(ui);
+    let col = if resp.hovered() { Color32::WHITE } else { p.text };
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), p.accent);
+    }
+    if selected {
+        let c = egui::pos2(rect.left() + 11.0, rect.center().y);
+        ui.painter().line(vec![c + egui::vec2(-4.0, 0.0), c + egui::vec2(-1.0, 3.0), c + egui::vec2(4.0, -3.5)], Stroke::new(1.6_f32, col));
+    }
+    ui.painter().galley(egui::pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, col);
+    resp
+}
+
+/// `ui.selectable_value` drawn as a macOS menu row.
+pub fn pick<T: PartialEq>(ui: &mut egui::Ui, current: &mut T, value: T, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let mut r = item(ui, *current == value, text);
+    if r.clicked() && *current != value {
+        *current = value;
+        r.mark_changed();
+    }
+    r
+}
+
+/// Collapsing section with a macOS disclosure chevron that turns from › to ⌄ as it opens.
+pub fn fold(text: impl Into<egui::WidgetText>) -> egui::CollapsingHeader {
+    egui::CollapsingHeader::new(text).icon(|ui, openness, resp| {
+        let c = resp.rect.center();
+        let rot = egui::emath::Rot2::from_angle(openness * std::f32::consts::FRAC_PI_2);
+        let pts = [egui::vec2(-1.5, -4.0), egui::vec2(2.5, 0.0), egui::vec2(-1.5, 4.0)].map(|v| c + rot * v).to_vec();
+        ui.painter().add(egui::Shape::line(pts, Stroke::new(1.6_f32, ui.style().interact(resp).fg_stroke.color)));
+    })
+}
+
+/// Column heading of a table: small, semibold and secondary, as in a Mac list header.
+pub fn head(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+    let c = pal(ui).weak;
+    ui.label(RichText::new(text).font(bold(12.0)).color(c))
+}
+
 /// Logo mark: a ring of phase proportions that does not close; the gap is the iron
 /// that left the charge, marked by one ember dot. Same geometry as assets/logo.svg.
 pub fn logo(painter: &egui::Painter, c: egui::Pos2, r: f32, dark: bool) {
@@ -240,5 +523,5 @@ pub fn logo(painter: &egui::Painter, c: egui::Pos2, r: f32, dark: bool) {
         let pts: Vec<egui::Pos2> = (0..=n).map(|k| at(a + (b - a) * k as f32 / n as f32, r)).collect();
         painter.add(egui::Shape::line(pts, Stroke::new(r * 0.36, col)));
     }
-    painter.circle_filled(at(338.0, r), r * 0.2, p.accent);
+    painter.circle_filled(at(338.0, r), r * 0.2, p.iron);
 }

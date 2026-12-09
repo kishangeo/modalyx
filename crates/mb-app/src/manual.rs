@@ -93,6 +93,10 @@ impl App {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
                     ui.label(RichText::new("CONTENTS").size(11.0).color(c.weak));
+                    // neutral grey for the open section, like the sidebar, instead of the blue text selection
+                    let v = ui.visuals_mut();
+                    v.selection.bg_fill = if v.dark_mode { theme::rgb(0x464649) } else { theme::rgb(0xDCDCE0) };
+                    v.selection.stroke.color = c.text;
                     for (k, (title, _)) in secs.iter().enumerate() {
                         if ui.selectable_label(self.manual == k, *title).clicked() {
                             self.manual = k;
@@ -123,10 +127,7 @@ impl App {
                     ui.add_space(10.0);
                     ui.label(RichText::new(t).font(theme::bold(16.5)));
                 } else if let Some(t) = line.strip_prefix("- ") {
-                    ui.horizontal_top(|ui| {
-                        ui.label(RichText::new("  \u{2022}").color(c.accent));
-                        ui.add(egui::Label::new(t).wrap());
-                    });
+                    theme::bullet(ui, t);
                 } else if let Some(t) = line.strip_prefix("> ") {
                     egui::Frame::new().fill(c.accent.gamma_multiply(0.12)).corner_radius(egui::CornerRadius::same(8)).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
                         ui.add(egui::Label::new(t).wrap());
