@@ -151,6 +151,9 @@ enum Pick {
     Project,
     Table,
     Series,
+    /// One file of a session folder chosen in the browser; an empty name ends the folder.
+    #[cfg(target_arch = "wasm32")]
+    Folder,
 }
 
 struct App {
@@ -225,6 +228,9 @@ struct App {
     series_y: usize,
     tx: Sender<(Pick, String, Vec<u8>)>,
     rx: Receiver<(Pick, String, Vec<u8>)>,
+    /// Files of a session folder still arriving from the browser.
+    #[cfg(target_arch = "wasm32")]
+    folder: Vec<(String, Vec<u8>)>,
 }
 
 impl Default for App {
@@ -270,6 +276,8 @@ impl Default for App {
             auto: false,
             confirm: None,
             preview: vec![],
+            #[cfg(target_arch = "wasm32")]
+            folder: vec![],
             quit: false,
             path: None,
             recent: vec![],
@@ -318,38 +326,79 @@ fn save_bytes(name: &str, text: Vec<u8>) -> bool {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn read_folder(dir: &std::path::Path, out: &mut Vec<Spot>, images: &mut Vec<bse::Image>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let entries: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    let text = |p: std::path::PathBuf| std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
-    let read = |n: &str| text(dir.join(n));
+/// The analyses and calibrated BSE images of one session folder, from its file names and a reader.
+fn read_entries(
+    dir: &str,
+    names: &[String],
+    read: &dyn Fn(&str) -> Option<Vec<u8>>,
+    path: &dyn Fn(&str) -> String,
+    out: &mut Vec<Spot>,
+    images: &mut Vec<bse::Image>,
+) {
+    let find = |n: &str| names.iter().find(|m| m.eq_ignore_ascii_case(n));
+    let text = |n: &str| find(n).and_then(|m| read(m)).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let folder = dir.rsplit(['/', '\\']).next().unwrap_or(dir);
     // A picture with a JEOL sidecar (.txt) is a calibrated BSE image; .ipr and *_PosInfo.xml refine it.
-    for p in entries.iter().filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("txt"))) {
-        let Some(pic) = ["bmp", "tif", "tiff", "jpg", "png"].iter().map(|x| p.with_extension(x)).find(|q| q.is_file()) else { continue };
-        let Some(mut im) = text(p.clone()).and_then(|t| bse::parse_sidecar(&t, text(p.with_extension("ipr")).as_deref())) else { continue };
-        let name = |q: &std::path::Path| q.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        im.name = format!("{}/{}", name(dir), name(&pic));
-        im.path = pic.display().to_string();
-        let stem = p.file_stem().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        if let Some(x) = read(&format!("{stem}_PosInfo.xml")) {
+    for txt in names.iter().filter(|n| n.to_ascii_lowercase().ends_with(".txt")) {
+        let stem = &txt[..txt.len() - 4];
+        let Some(pic) = ["bmp", "tif", "tiff", "jpg", "png"].iter().find_map(|x| find(&format!("{stem}.{x}"))) else { continue };
+        let Some(mut im) = text(txt).and_then(|t| bse::parse_sidecar(&t, text(&format!("{stem}.ipr")).as_deref())) else { continue };
+        im.name = format!("{folder}/{pic}");
+        im.path = path(pic);
+        if let Some(x) = text(&format!("{stem}_PosInfo.xml")) {
             im.links = bse::parse_posinfo(&x);
         }
         images.push(im);
     }
-    if let (Some(e), Some(w)) = (read("elem.qnt"), read("wt.qnt")) {
-        let mut spots =
-            jeol::parse_qnt(&e, &w, read("stg.qnt").as_deref(), read("summary.qnt").as_deref(), &dir.display().to_string());
-        let folder = dir.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        for s in &mut spots {
-            if s.sample.is_empty() {
-                s.sample = folder.clone();
-            }
+    if let (Some(e), Some(w)) = (text("elem.qnt"), text("wt.qnt")) {
+        let mut spots = jeol::parse_qnt(&e, &w, text("stg.qnt").as_deref(), text("summary.qnt").as_deref(), dir);
+        for s in spots.iter_mut().filter(|s| s.sample.is_empty()) {
+            s.sample = folder.to_string();
         }
         out.append(&mut spots);
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_folder(dir: &std::path::Path, out: &mut Vec<Spot>, images: &mut Vec<bse::Image>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let entries: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    let names: Vec<String> =
+        entries.iter().filter(|p| p.is_file()).filter_map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).collect();
+    let (read, path) = (|n: &str| std::fs::read(dir.join(n)).ok(), |n: &str| dir.join(n).display().to_string());
+    read_entries(&dir.display().to_string(), &names, &read, &path, out, images);
     for p in entries.iter().filter(|p| p.is_dir()) {
         read_folder(p, out, images);
+    }
+}
+
+/// The files a session folder needs, by extension: the browser reads only these.
+#[cfg(target_arch = "wasm32")]
+fn session_file(name: &str) -> bool {
+    let x = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    ["qnt", "txt", "ipr", "xml", "bmp", "tif", "tiff", "jpg", "png"].contains(&x.as_str())
+}
+
+/// A session folder chosen in the browser: (path below the chosen folder, content) of every file.
+/// Its pictures are kept in memory for the image viewer.
+#[cfg(target_arch = "wasm32")]
+fn read_files(files: Vec<(String, Vec<u8>)>, out: &mut Vec<Spot>, images: &mut Vec<bse::Image>) {
+    let mut dirs: std::collections::BTreeMap<&str, Vec<(String, &Vec<u8>)>> = Default::default();
+    for (p, b) in &files {
+        let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
+        dirs.entry(dir).or_default().push((name.to_string(), b));
+    }
+    for (dir, list) in &dirs {
+        let names: Vec<String> = list.iter().map(|f| f.0.clone()).collect();
+        let read = |n: &str| list.iter().find(|f| f.0 == n).map(|f| f.1.clone());
+        let path = |n: &str| format!("{}{dir}/{n}", viewer::KEPT);
+        let first = images.len();
+        read_entries(dir, &names, &read, &path, out, images);
+        for im in &images[first..] {
+            if let Some(b) = read(&im.path[viewer::KEPT.len() + dir.len() + 1..]) {
+                viewer::keep(&im.path, b);
+            }
+        }
     }
 }
 
@@ -635,6 +684,36 @@ impl App {
         }
     }
 
+    /// Ask the browser for a session folder; its files arrive one by one through `tx`.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn pick_folder(&self, ctx: &egui::Context) {
+        use eframe::wasm_bindgen::{closure::Closure, JsCast as _};
+        let Some(doc) = eframe::web_sys::window().and_then(|w| w.document()) else { return };
+        let Some(input) = doc.create_element("input").ok().and_then(|e| e.dyn_into::<eframe::web_sys::HtmlInputElement>().ok()) else { return };
+        input.set_type("file");
+        input.set_webkitdirectory(true);
+        let (tx, ctx, chosen) = (self.tx.clone(), ctx.clone(), input.clone());
+        let on = Closure::once_into_js(move || {
+            let Some(list) = chosen.files() else { return };
+            let files: Vec<_> = (0..list.length()).filter_map(|i| list.get(i)).collect();
+            wasm_bindgen_futures::spawn_local(async move {
+                for f in files {
+                    let rel = js_sys::Reflect::get(&f, &"webkitRelativePath".into()).ok().and_then(|v| v.as_string()).unwrap_or_else(|| f.name());
+                    if !session_file(&rel) {
+                        continue;
+                    }
+                    if let Ok(buf) = wasm_bindgen_futures::JsFuture::from(f.array_buffer()).await {
+                        let _ = tx.send((Pick::Folder, rel, js_sys::Uint8Array::new(&buf).to_vec()));
+                    }
+                }
+                let _ = tx.send((Pick::Folder, String::new(), vec![]));
+                ctx.request_repaint();
+            });
+        });
+        input.set_onchange(Some(on.unchecked_ref()));
+        input.click();
+    }
+
     fn add_images(&mut self, new: Vec<bse::Image>) {
         for im in new {
             if !self.doc.images.iter().any(|o| o.path == im.path) {
@@ -804,7 +883,7 @@ impl App {
                 }
             }
         });
-        ui.label(egui::RichText::new("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 x Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.").size(12.5).color(theme::pal(ui).weak));
+        ui.label(egui::RichText::new("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 x Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.").size(13.0).color(theme::pal(ui).weak));
         ui.add_space(4.0);
         let mut remove = None;
         egui::ScrollArea::both().show(ui, |ui| {
@@ -950,7 +1029,7 @@ impl App {
                     ui.end_row();
                 }
             });
-            ui.label(egui::RichText::new("Capsule material alone does not establish Fe transfer; a capsule assay is the independent test of where a deficit went.").size(12.5).color(theme::pal(ui).weak));
+            ui.label(egui::RichText::new("Capsule material alone does not establish Fe transfer; a capsule assay is the independent test of where a deficit went.").size(13.0).color(theme::pal(ui).weak));
             });
             ui.add_space(12.0);
             theme::card(ui, "Charge", |ui| {
@@ -1645,6 +1724,16 @@ impl eframe::App for App {
                     Err(e) => self.status = format!("{name} is not a project file: {e}"),
                 },
                 Pick::Series => self.add_run(&name, &body),
+                #[cfg(target_arch = "wasm32")]
+                Pick::Folder if name.is_empty() => {
+                    let (mut spots, mut images) = (vec![], vec![]);
+                    read_files(std::mem::take(&mut self.folder), &mut spots, &mut images);
+                    self.add_spots(spots);
+                    self.add_images(images);
+                    self.tab = Tab::Spots;
+                }
+                #[cfg(target_arch = "wasm32")]
+                Pick::Folder => self.folder.push((name, body)),
             }
         }
         // Chart and picture export: drawn from the numbers, so nothing here depends on what the window shows.
@@ -1910,7 +1999,7 @@ impl eframe::App for App {
                         }
                         // The message takes what is left, cut short if it has to be.
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(egui::Label::new(egui::RichText::new(&self.status).size(12.5).color(c.weak)).truncate()).on_hover_text(&self.status);
+                            ui.add(egui::Label::new(egui::RichText::new(&self.status).size(13.0).color(c.weak)).truncate()).on_hover_text(&self.status);
                         });
                     });
                 });

@@ -271,12 +271,12 @@ impl App {
                 (0..runs.len()).filter_map(|k| Some((x_value(runs, ax, k)?, cols[self.series_y].1[k]?, runs[k].label.as_str()))).collect();
             if pts.len() < runs.len() {
                 let why = if ax == 0 { "no value" } else { "no number in that run detail, or no value" };
-                ui.label(RichText::new(format!("{} of {} runs are not plotted: {why}.", runs.len() - pts.len(), runs.len())).size(12.5).color(c.weak));
+                ui.label(RichText::new(format!("{} of {} runs are not plotted: {why}.", runs.len() - pts.len(), runs.len())).size(13.0).color(c.weak));
             }
             // Error bars of the plotted runs: x, then the 95 % and 68 % intervals.
             let bands: Vec<(f64, [f64; 4])> = (0..runs.len()).filter_map(|k| Some((x_value(runs, ax, k)?, cols[self.series_y].2[k]?))).collect();
             if !bands.is_empty() {
-                ui.label(RichText::new("Error bars: Monte Carlo intervals of each run, thick 68 %, thin 95 %.").size(12.5).color(c.weak));
+                ui.label(RichText::new("Error bars: Monte Carlo intervals of each run, thick 68 %, thin 95 %.").size(13.0).color(c.weak));
             }
             let labels: Vec<String> = runs.iter().map(|r| r.label.clone()).collect();
             let cats = labels.clone();

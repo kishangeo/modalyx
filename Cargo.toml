@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/mb-core", "crates/mb-app"]
 
 [workspace.package]
-version = "0.4.7"
+version = "0.4.8"
 edition = "2021"
 authors = ["Kishan Tiwari <kishantiwari@iitkgp.ac.in>"]
 license = "MIT"

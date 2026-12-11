@@ -141,10 +141,10 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         s.bg_fill = fill;
         s.bg_stroke = Stroke::new(1.0_f32, edge(fill));
         s.fg_stroke = Stroke::new(1.0_f32, p.text);
-        s.corner_radius = CornerRadius::same(4);
+        s.corner_radius = CornerRadius::same(6);
         s.expansion = 0.0;
     }
-    w.noninteractive.corner_radius = CornerRadius::same(4);
+    w.noninteractive.corner_radius = CornerRadius::same(6);
     // Slider rails and check boxes take bg_fill (buttons take weak_bg_fill): grey, so a rail shows on white.
     if !dark {
         w.inactive.bg_fill = rgb(0xE3E3E8);
@@ -153,7 +153,7 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        s.spacing.button_padding = egui::vec2(10.0, 5.0);
+        s.spacing.button_padding = egui::vec2(12.0, 5.0);
         s.spacing.interact_size.y = 28.0;
         s.visuals.indent_has_left_vline = false; // opened sections are indented only, with no rule beside them
         // Thin scroll bars over the content that widen under the pointer.
@@ -170,9 +170,9 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         };
         use egui::TextStyle::*;
         s.text_styles = [
-            (Heading, bold(22.0)),
-            (Body, FontId::proportional(13.5)),
-            (Button, FontId::proportional(13.5)),
+            (Heading, bold(24.0)),
+            (Body, FontId::proportional(14.0)),
+            (Button, FontId::proportional(14.0)),
             (Small, FontId::proportional(12.0)),
             (Monospace, FontId::monospace(13.0)),
         ]
@@ -194,7 +194,7 @@ pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -
             ui.add_space(4.0);
             section(ui, title);
         }
-        egui::Frame::new().fill(p.card).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(16)).show(ui, add).inner
+        egui::Frame::new().fill(p.card).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(16)).show(ui, add).inner
     })
     .inner
 }
@@ -202,7 +202,7 @@ pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -
 /// The one filled button of a view: the next thing to do.
 pub fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let p = pal(ui);
-    ui.add(egui::Button::new(RichText::new(text).font(bold(13.5)).color(p.on_accent)).fill(p.accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(4)))
+    ui.add(egui::Button::new(RichText::new(text).font(bold(14.0)).color(p.on_accent)).fill(p.accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(6)))
 }
 
 /// A soft accent ring around the focused field. Painted after the frame, on the
@@ -246,17 +246,17 @@ pub fn danger(ui: &egui::Ui, text: &str) -> egui::Button<'static> {
 
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     egui::Frame::new().fill(color.gamma_multiply(0.16)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
-        ui.label(RichText::new(text).size(12.5).color(color));
+        ui.label(RichText::new(text).size(13.0).color(color));
     });
 }
 
 /// A headline number with its label and a line of context.
 pub fn kpi(ui: &mut egui::Ui, label: &str, value: &str, note: &str, color: Color32) {
     let p = pal(ui);
-    egui::Frame::new().fill(p.card).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(14)).show(ui, |ui| {
+    egui::Frame::new().fill(p.card).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(14)).show(ui, |ui| {
         ui.set_min_width(168.0);
         ui.vertical(|ui| {
-            ui.label(RichText::new(label).size(12.5).color(p.weak));
+            ui.label(RichText::new(label).size(13.0).color(p.weak));
             ui.label(RichText::new(value).font(bold(27.0)).color(color));
             ui.label(RichText::new(note).size(12.0).color(p.weak));
         });
@@ -295,8 +295,8 @@ pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &
     }
     let c = rect.left_center() + egui::vec2(20.0, 0.0);
     painter.circle_filled(c, 10.0, if selected { p.accent } else { p.accent.gamma_multiply(0.15) });
-    painter.text(c, egui::Align2::CENTER_CENTER, badge, bold(11.5), if selected { p.on_accent } else { p.accent });
-    painter.text(rect.left_center() + egui::vec2(38.0, 0.0), egui::Align2::LEFT_CENTER, label, FontId::proportional(13.5), p.text);
+    painter.text(c, egui::Align2::CENTER_CENTER, badge, bold(12.0), if selected { p.on_accent } else { p.accent });
+    painter.text(rect.left_center() + egui::vec2(38.0, 0.0), egui::Align2::LEFT_CENTER, label, FontId::proportional(14.0), p.text);
     painter.text(rect.right_center() - egui::vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, count, FontId::proportional(12.0), p.weak);
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     match flag {
@@ -319,7 +319,7 @@ pub fn side_action(text: &str) -> impl egui::Widget + '_ {
         if on && resp.hovered() {
             ui.painter().rect_filled(rect, CornerRadius::same(6), if ui.visuals().dark_mode { rgb(0x3A3A3C) } else { rgb(0xE3E3E8) });
         }
-        ui.painter().text(rect.left_center() + egui::vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(13.5), if on { p.accent } else { p.text }); // a disabled ui already fades its painter
+        ui.painter().text(rect.left_center() + egui::vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(14.0), if on { p.accent } else { p.text }); // a disabled ui already fades its painter
         if on { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
     }
 }

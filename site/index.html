@@ -30,7 +30,7 @@
     <a class="btn ghost" href="app/">Open in the browser</a>
     <a class="btn ghost" href="manual.html">Read the manual</a>
   </div>
-  <p class="note">Version <!--version-->0.4.7<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.8<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the MIT License. The browser version runs on your computer; no data are uploaded.</p>
   <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
 </div></header>
 
@@ -94,7 +94,7 @@
     </div>
     <div class="card">
       <h3>In the browser</h3>
-      <p>Opens CSV and Excel tables (JEOL, Cameca or any oxide table) and project files, runs the full calculation and loads the demo session. Your own session folders and images need the desktop program.</p>
+      <p>Opens CSV and Excel tables (JEOL, Cameca or any oxide table) and project files, reads JEOL session folders with their BSE images, runs the full calculation and loads the demo session. Nothing is uploaded: the files are read in the browser.</p>
       <a class="btn primary" href="app/">Open Modalyx</a>
     </div>
     <div class="card">
@@ -108,10 +108,10 @@
 
 <section id="news"><div class="wrap">
   <h2>What's new</h2>
-  <p class="sub">The current version is <!--version-->0.4.7<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
+  <p class="sub">The current version is <!--version-->0.4.8<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
   <div class="news"><!--news-->
+<h3>Version 0.4.8</h3><ul><li>The web version reads JEOL session folders with their BSE images: Import JEOL session folder asks the browser for the folder, and the files are read in the page without leaving the computer.</li><li>Sharper text: every text size is a whole number of pixels, so letters sit on the pixel grid, most visibly in the web version on screens at 100 % scaling. Body text is 14 px and headings 24 px.</li><li>Rounder buttons and boxes.</li></ul>
 <h3>Version 0.4.7</h3><ul><li>Dialogs with a row of buttons, such as Unsaved changes, are as tall as their content again: in 0.4.6 the buttons stretched them to the height of the window.</li><li>The pictures of the manual show the new look.</li><li>The manual, the website and the changelog describe the look and the installers without the names of other companies.</li></ul>
-<h3>Version 0.4.6</h3><ul><li>A new look: new colours in light and dark mode with one blue accent, the bundled Liberation Sans on every system, grouped boxes without borders, and the sidebar actions as plain blue text.</li><li>New controls: check boxes, radio buttons, segmented controls (Dry or Wet basis in Fit settings), sliders, pop-up menus with a tick beside the chosen item, disclosure chevrons, and number boxes that look like text fields. The field with the keyboard focus gets a soft blue ring.</li><li>Forms with right-aligned labels and colons (Run details, Monte Carlo settings, Fit settings). Dialog buttons sit at the right with the default button rightmost, and buttons that throw work away (Clear analyses, Discard changes, Clear) are red.</li><li>Numbers in the result tables of Mass balance are right-aligned under right-aligned headings, so their decimals line up. Chart grids and tick labels are drawn in a light grey.</li><li>The Pressure, Temperature and Duration fields on the Charge page show examples in units the Run series page reads (GPa or kbar, °C or K, h or min) while they are empty.</li><li>The screenshots of the manual still show the look of 0.4.5.</li></ul>
 <!--/news--></div>
 </div></section>
 

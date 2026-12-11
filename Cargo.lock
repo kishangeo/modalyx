@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "mb-core"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -1858,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "modalyx"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "calamine",
  "eframe",
@@ -1866,6 +1866,7 @@ dependencies = [
  "egui_extras",
  "egui_plot",
  "image",
+ "js-sys",
  "mb-core",
  "resvg",
  "rfd",
@@ -1873,6 +1874,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

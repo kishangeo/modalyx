@@ -126,7 +126,7 @@ impl App {
             } else {
                 // As tall as the buttons that replace the hint, so the rows below stay where they are.
                 ui.set_min_height((ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y).max(ui.spacing().interact_size.y));
-                ui.label(RichText::new(hint).size(12.5).color(c.weak));
+                ui.label(RichText::new(hint).size(13.0).color(c.weak));
             }
         });
     }
@@ -224,6 +224,10 @@ impl App {
                     self.add_images(images);
                 }
             }
+            #[cfg(target_arch = "wasm32")]
+            if theme::primary(ui, "Import JEOL session folder").on_hover_text("Reads every *_QNT folder below the chosen folder (elem.qnt, wt.qnt, stg.qnt, summary.qnt) and its BSE images. The files stay on this computer.").clicked() {
+                self.pick_folder(ui.ctx());
+            }
             if ui.button("Open table (CSV, Excel)").on_hover_text("JEOL *_mass.csv, a Cameca-style point table, or any CSV, tab-separated or Excel table whose header row names the oxides. Several files can be chosen; every sheet of a workbook is read. Mean, SD, min and max rows are left out.").clicked() {
                 self.pick(Pick::Table, ui.ctx());
             }
@@ -276,15 +280,10 @@ impl App {
             self.picked.clear();
             theme::card(ui, "Start here", |ui| {
                 #[cfg(not(target_arch = "wasm32"))]
-                {
-                    ui.label("Drop a JEOL session folder on this window, or press Import JEOL session folder.");
-                    ui.label("Every *_QNT folder below it is read, together with its BSE images and point positions. A CSV or Excel table (JEOL, Cameca or any table whose header names the oxides) opens with Open table.");
-                }
+                ui.label("Drop a JEOL session folder on this window, or press Import JEOL session folder.");
                 #[cfg(target_arch = "wasm32")]
-                {
-                    ui.label("Drop a CSV or Excel table on this window, or press Open table: JEOL, Cameca or any table whose header row names the oxides. A project file (.modalyx) can be dropped too.");
-                    ui.label("JEOL session folders with their BSE images need the desktop program.");
-                }
+                ui.label("Press Import JEOL session folder and choose the session folder; the files are read in this browser and never leave the computer.");
+                ui.label("Every *_QNT folder below it is read, together with its BSE images and point positions. A CSV or Excel table (JEOL, Cameca or any table whose header names the oxides) opens with Open table.");
                 ui.add_space(6.0);
                 for (n, t) in [
                     ("1", "Name the phase of each analysis: accept the suggestion or choose from the list."),
@@ -325,7 +324,7 @@ impl App {
             if n_std > 0 {
                 theme::pill(ui, &format!("{n_std} standard"), c.slate);
             }
-            ui.label(RichText::new("The total rule applies to nominally anhydrous minerals only; hydrous, carbonate and melt analyses are never rejected on total.").size(12.5).color(c.weak));
+            ui.label(RichText::new("The total rule applies to nominally anhydrous minerals only; hydrous, carbonate and melt analyses are never rejected on total.").size(13.0).color(c.weak));
         });
 
         self.ui_standards(ui);
@@ -454,7 +453,7 @@ impl App {
                                 (Some((k, asc)), Some(key)) if k == key => if *asc { "  ^" } else { "  v" },
                                 _ => "",
                             };
-                            let text = RichText::new(format!("{label}{arrow}")).font(theme::bold(13.5));
+                            let text = RichText::new(format!("{label}{arrow}")).font(theme::bold(14.0));
                             match key {
                                 Some(key) => {
                                     let tip = if label == "Outlier" {
@@ -614,7 +613,7 @@ impl App {
                     }
                 });
             }
-            ui.label(RichText::new("Rows shown in the table are plotted. Click a point to select its row; drag to pan, Ctrl + scroll to zoom, double-click to reset.").size(12.5).color(c.weak));
+            ui.label(RichText::new("Rows shown in the table are plotted. Click a point to select its row; drag to pan, Ctrl + scroll to zoom, double-click to reset.").size(13.0).color(c.weak));
         });
         let spots = &self.doc.spots;
         let xy = |i: usize| Some([axis(&spots[i], &self.chart_x)?, axis(&spots[i], &self.chart_y)?]);

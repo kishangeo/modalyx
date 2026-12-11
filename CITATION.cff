@@ -11,8 +11,8 @@ authors:
     orcid: "https://orcid.org/0000-0003-0014-914X"
 license: MIT
 doi: 10.5281/zenodo.24786204
-version: 0.4.7
-date-released: 2026-12-09
+version: 0.4.8
+date-released: 2026-12-11
 repository-code: "https://github.com/kishangeo/modalyx"
 url: "https://modalyx-geo.vercel.app"
 keywords:

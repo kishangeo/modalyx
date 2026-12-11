@@ -64,7 +64,7 @@ fn table(ui: &mut egui::Ui, id: usize, rows: &[&str]) {
         egui::Grid::new(("manual table", id)).striped(true).max_col_width(width).spacing([18.0, 8.0]).show(ui, |ui| {
             for (k, row) in rows.iter().filter(|r| !r.contains("---")).enumerate() {
                 for c in cells(row) {
-                    ui.add(egui::Label::new(if k == 0 { RichText::new(c).font(theme::bold(14.5)) } else { RichText::new(c) }).wrap());
+                    ui.add(egui::Label::new(if k == 0 { RichText::new(c).font(theme::bold(15.0)) } else { RichText::new(c) }).wrap());
                 }
                 ui.end_row();
             }
@@ -125,7 +125,7 @@ impl App {
                     ui.add_space(3.0);
                 } else if let Some(t) = line.strip_prefix("### ") {
                     ui.add_space(10.0);
-                    ui.label(RichText::new(t).font(theme::bold(16.5)));
+                    ui.label(RichText::new(t).font(theme::bold(17.0)));
                 } else if let Some(t) = line.strip_prefix("- ") {
                     theme::bullet(ui, t);
                 } else if let Some(t) = line.strip_prefix("> ") {
@@ -139,7 +139,7 @@ impl App {
                         ui.add_space(4.0);
                         ui.add(egui::Image::new(&t).fit_to_exact_size(egui::vec2(w, w * t.size_vec2().y / t.size_vec2().x)).corner_radius(egui::CornerRadius::same(8)));
                     }
-                    ui.label(RichText::new(caption).size(12.5).color(c.weak));
+                    ui.label(RichText::new(caption).size(13.0).color(c.weak));
                     ui.add_space(4.0);
                 } else {
                     ui.add(egui::Label::new(line).wrap());

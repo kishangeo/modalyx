@@ -15,16 +15,36 @@ const OTHER: egui::Color32 = egui::Color32::from_rgb(150, 160, 175);
 /// Path of the built-in demo image.
 pub const DEMO: &str = "demo:image001.png";
 
+/// Path prefix of the pictures of a session folder read in the browser: they live in memory.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub const KEPT: &str = "browser:";
+
+thread_local! {
+    static PICTURES: std::cell::RefCell<std::collections::HashMap<String, Vec<u8>>> = Default::default();
+}
+
+/// Keep a picture in memory under `path`, for `load`.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn keep(path: &str, bytes: Vec<u8>) {
+    PICTURES.with(|m| m.borrow_mut().insert(path.to_string(), bytes));
+}
+
 /// The picture as RGBA pixels.
 fn load(path: &str) -> Result<([usize; 2], Vec<u8>), String> {
-    let opened = if path == DEMO { image::load_from_memory(include_bytes!("../../../examples/demo_session/image001.png")) } else { image::open(path) };
-    match opened {
+    let bytes = if path == DEMO {
+        include_bytes!("../../../examples/demo_session/image001.png").to_vec()
+    } else if let Some(b) = PICTURES.with(|m| m.borrow().get(path).cloned()) {
+        b
+    } else {
+        std::fs::read(path).map_err(|e| format!("Cannot show {path}: {e}"))?
+    };
+    match image::load_from_memory(&bytes) {
         Ok(im) => {
             let im = im.to_rgba8();
             Ok(([im.width() as usize, im.height() as usize], im.into_raw()))
         }
         // JEOL saves its photos as 8-bit palette TIFF, which the `image` crate does not read.
-        Err(e) => std::fs::read(path).ok().and_then(|b| palette_tiff(&b)).ok_or(format!("Cannot show {path}: {e}")),
+        Err(e) => palette_tiff(&bytes).ok_or(format!("Cannot show {path}: {e}")),
     }
 }
 
@@ -260,8 +280,6 @@ impl App {
     pub(crate) fn ui_images(&mut self, ui: &mut egui::Ui) {
         if self.doc.images.is_empty() {
             ui.label("No images yet. \"Import JEOL session folder\" on the Analyses tab also collects every BSE image that has a JEOL sidecar (.txt) with a stage position, its .ipr calibration and its *_PosInfo.xml point list.");
-            #[cfg(target_arch = "wasm32")]
-            ui.label("The browser version cannot read session folders: use the Windows application for your own images, or \"Load demo session\" to try the viewer here.");
             return;
         }
         self.img = self.img.min(self.doc.images.len() - 1);

@@ -59,7 +59,7 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
     let bars: Vec<Bar> =
         rows.iter().enumerate().map(|(k, r)| Bar::new(k as f64, r.1).width(0.6).name(r.0).fill(if r.2 { c.blue } else { c.iron })).collect();
     let names: Vec<String> = rows.iter().map(|r| r.0.to_string()).collect();
-    ui.label(RichText::new("Calculated minus loaded, wt.%. Blue: fitted oxides. Orange: not fitted (FeOT is the deficit). Click a bar to see what each phase contributes.").size(12.5).color(c.weak));
+    ui.label(RichText::new("Calculated minus loaded, wt.%. Blue: fitted oxides. Orange: not fitted (FeOT is the deficit). Click a bar to see what each phase contributes.").size(13.0).color(c.weak));
     let axis = names.clone();
     let resp = theme::ink(ui, |ui| plot("residual chart", 190.0)
         .show_grid([false, true])
@@ -157,7 +157,7 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
         *pair = (0, 1);
     }
     ui.columns(2, |col| {
-        col[0].label(RichText::new("Fe deficit over the draws (%). Lines: 2.5 %, median, 97.5 %.").size(12.5).color(c.weak));
+        col[0].label(RichText::new("Fe deficit over the draws (%). Lines: 2.5 %, median, 97.5 %.").size(13.0).color(c.weak));
         theme::ink(&mut col[0], |ui| plot("mc fe", 200.0).show(ui, |pu| {
             pu.bar_chart(BarChart::new(histogram(&m.fe_draws, 30, c.iron.gamma_multiply(0.75))));
             for (x, col) in [(m.fe_pct.lo95, c.weak), (m.fe_pct.median, c.text), (m.fe_pct.hi95, c.weak)] {
@@ -166,7 +166,7 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
         }));
         if np > 1 {
             col[1].horizontal(|ui| {
-                ui.label(RichText::new("Modes against each other (wt.%):").size(12.5).color(c.weak));
+                ui.label(RichText::new("Modes against each other (wt.%):").size(13.0).color(c.weak));
                 for (salt, v) in [("mc x", &mut pair.0), ("mc y", &mut pair.1)] {
                     crate::theme::combo(salt).selected_text(m.names[*v].clone()).show_ui(ui, |ui| {
                         for (k, n) in m.names.iter().enumerate() {
@@ -180,7 +180,7 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
             theme::ink(&mut col[1], |ui| plot("mc pair", 200.0).x_axis_label(m.names[pair.0].clone()).y_axis_label(m.names[pair.1].clone()).show(ui, |pu| {
                 pu.points(Points::new(pts).radius(1.5_f32).color(c.teal.gamma_multiply(0.7)));
             }));
-            col[1].label(RichText::new("A narrow diagonal band means the two phases trade off against each other: the fit separates them poorly.").size(12.5).color(c.weak));
+            col[1].label(RichText::new("A narrow diagonal band means the two phases trade off against each other: the fit separates them poorly.").size(13.0).color(c.weak));
         }
     });
     let drawing = || {

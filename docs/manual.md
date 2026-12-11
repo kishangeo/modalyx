@@ -24,7 +24,7 @@ The application handles a single starting material, two layers (A | B) and sandw
 
 ### Windows installer
 
-Run modalyx_0.4.7_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run modalyx_0.4.8_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -42,7 +42,7 @@ modalyx.exe is a single file. Copy it anywhere and double-click it. A session fo
 
 ### Web version
 
-The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, does the full calculation, and loads the built-in demo session with its image. It cannot read your own session folder or your own images, because a browser page cannot walk through folders on disk. Use the desktop application for those two steps. The screenshots in this manual were taken in the Windows application; the web version has no Import JEOL session folder button, and its sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
+The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, reads JEOL session folders with their BSE images through Import JEOL session folder (the browser asks to confirm the folder; the files are read in the page, not sent anywhere), does the full calculation, and loads the built-in demo session with its image. A session folder cannot be dropped on the page: use the button. The pictures of a folder stay in the page until it is closed, so a saved project shows them again only after the folder is imported once more. The screenshots in this manual were taken in the Windows application; in the web version the sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
 
 ### Building from source
 
@@ -316,7 +316,7 @@ The buttons above the table keep their places: one that does not apply (Name amb
 
 ## 6. Step 2: Images
 
-The Images page shows where each analysis sits on the BSE images, so that a name can be checked against texture. Your own images need the desktop application; the web version shows the image of the demo session.
+The Images page shows where each analysis sits on the BSE images, so that a name can be checked against texture. In the web version the images of a session folder are shown while the page stays open.
 
 ![The image viewer with a point selected](img/04-images.png)
 

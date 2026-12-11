@@ -108,7 +108,7 @@ impl App {
         }
         let c = theme::pal(ui);
         crate::theme::fold("Secondary standards").default_open(true).show(ui, |ui| {
-            ui.label(RichText::new("Analyses named Standard never enter a phase mean. Their population is the name of the standard. Enter the accepted composition to see the recovery (100 x measured / reference) and the change from the first to the last analysis.").size(12.5).color(c.weak));
+            ui.label(RichText::new("Analyses named Standard never enter a phase mean. Their population is the name of the standard. Enter the accepted composition to see the recovery (100 x measured / reference) and the change from the first to the last analysis.").size(13.0).color(c.weak));
             for name in &names {
                 let a = analyses(&self.doc, name);
                 let at = self.doc.standards.iter().position(|s| s.name == *name).unwrap_or_else(|| {

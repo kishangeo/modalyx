@@ -1,3 +1,9 @@
+## 0.4.8
+
+- The web version reads JEOL session folders with their BSE images: Import JEOL session folder asks the browser for the folder, and the files are read in the page without leaving the computer.
+- Sharper text: every text size is a whole number of pixels, so letters sit on the pixel grid, most visibly in the web version on screens at 100 % scaling. Body text is 14 px and headings 24 px.
+- Rounder buttons and boxes.
+
 # Changelog
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
