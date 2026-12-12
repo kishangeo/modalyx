@@ -1,3 +1,24 @@
+## 0.4.9
+
+- Charge page: Paste a composition fills a starting material from a column copied out of a spreadsheet (names and values, or bare values in table order, decimal comma included), instead of typing fourteen values.
+- Analyses page: the outlier count shows only the included analyses still to review; after Exclude, or with a note written, it goes down.
+- Fe restoration table: the melt row shows "melt" instead of a K_D of 1, and the Fe closure number says what it checks.
+- Images page: after a table from another instrument, it says that the images are optional.
+- Check for updates now sits at the bottom of the sidebar of the desktop application, where it is found, instead of only on the Methods page.
+- The manual can be saved as a PDF (A4, Times New Roman): a button on the website's front page and manual page, and Save the manual as PDF above the contents of the Manual page in the desktop and web versions. Printing the manual page from the browser gives the same layout.
+- A phase named in the comment of an analysis (ol, cpx, gl or glass, amp, and the other usual short forms, or the full name) is suggested first, with a note whether the chemistry agrees: the operator saw the texture, and chemistry alone cannot separate glass from amphibole. In the demo session the glass is now named glass, the cracked olivine olivine (left out by its total), and the mixed spot shows as an olivine outlier.
+- With Monte Carlo, the 95 % interval of the Fe deficit stands under the headline number, and the page says what the interval covers (the scatter of the analyses and the entered uncertainties) and what it does not (systematic errors).
+- The comparison of fits says which fit to report: the one chosen under Fit settings. The manual says how to choose it.
+- The website and the README name the source of the equations: the mass-balance spreadsheet of the author's laboratory, checked by an automated test.
+- A starting material that is weighed in must have a plausible composition: an empty one, or one far above 100 wt.% (a mass or a misplaced decimal point), now stops the calculation with a message naming it, instead of giving a "Solved" fit with a meaningless Fe deficit.
+- When nothing can be fitted, the Mass balance page says once what is missing and opens the page to enter it, instead of five red lines; the export buttons appear only when a fit came out.
+- Load synthetic example calculates straight away. The fit tile says "check the residuals below" under Solved.
+- In a narrow window, such as a phone, the sidebar becomes a menu opened from a top bar, and the sidebar scrolls when the window is too short. The Mass balance buttons wrap, and the shortcut list gives way to the status message.
+- The Outlier column says "MgO z +4.2", or "far high" and "far low" beyond the scale, so the score is not read as wt.%.
+- Table imports accept spaced names such as "DataSet / Point" and "Sample Name" for the sample column.
+- Escape closes the Unsaved changes dialog. The web version asks before the tab is closed or reloaded with unsaved changes. A picture reached twice (the demo, then its folder) is listed once.
+- Website: the citation note no longer names an old version, the licence is linked, and on a phone the first button opens the browser version. The manual states the licence and how to cite Modalyx.
+
 ## 0.4.8
 
 - The web version reads JEOL session folders with their BSE images: Import JEOL session folder asks the browser for the folder, and the files are read in the page without leaving the computer.

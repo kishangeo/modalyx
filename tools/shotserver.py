@@ -20,7 +20,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         super().__init__(*a, directory=DIST, **k)
 
     def do_GET(self):
-        if self.path in ('/', '/index.html'):
+        if self.path.split('?')[0] in ('/', '/index.html'):
             body = open(os.path.join(DIST, 'index.html'), 'rb').read().replace(b'<head>', b'<head>' + HOOK, 1)
             self.send_response(200)
             self.send_header('Content-Type', 'text/html')

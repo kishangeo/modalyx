@@ -49,6 +49,47 @@ pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, f64)>) -> Comp {
     c
 }
 
+/// A composition pasted as text, as copied from a spreadsheet: name and value pairs (one per line or
+/// several on a line; tab, semicolon or spaces between, or a comma in "SiO2,50.1"), a row of names
+/// over a row of values, or bare numbers in the order of `NAMES`. A decimal comma is read; FeO, Fe2O3
+/// and minor oxides go as in `from_pairs`; Total is skipped.
+pub fn from_text(text: &str) -> Result<Comp, String> {
+    let lines: Vec<Vec<&str>> = text
+        .lines()
+        .map(|l| {
+            let t: Vec<&str> = l.split(|c: char| c == ';' || c.is_whitespace()).filter(|t| !t.is_empty()).collect();
+            // "SiO2,50.1" from a CSV; a lone "9,5" is a number with a decimal comma.
+            if t.len() == 1 && t[0].chars().any(|c| c.is_ascii_alphabetic()) { t[0].split(',').filter(|t| !t.is_empty()).collect() } else { t }
+        })
+        .filter(|t| !t.is_empty())
+        .collect();
+    let num = |t: &str| t.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite());
+    if lines.is_empty() {
+        return Err("Nothing to read: paste one oxide per line.".into());
+    }
+    let flat: Vec<&str> = lines.iter().flatten().copied().collect();
+    let names = |t: &Vec<&str>| t.iter().all(|x| num(x).is_none());
+    let pairs: Vec<(&str, f64)> = if flat.iter().all(|t| num(t).is_some()) {
+        // Bare numbers, as a column or a row, in table order.
+        if flat.len() > N {
+            return Err(format!("{} numbers, but there are only {N} rows ({}).", flat.len(), NAMES.join(", ")));
+        }
+        flat.iter().zip(NAMES).map(|(v, n)| (n, num(v).unwrap())).collect()
+    } else if lines.len() == 2 && names(&lines[0]) && lines[1].len() == lines[0].len() && !names(&lines[1]) {
+        // A row of names over a row of values.
+        lines[0].iter().zip(&lines[1]).map(|(n, v)| num(v).map(|v| (*n, v)).ok_or(format!("\"{v}\" is not a number."))).collect::<Result<_, _>>()?
+    } else {
+        // Name, value, name, value ...: one pair per line or several on a line.
+        flat.chunks(2)
+            .map(|c| match c {
+                [n, v] if num(n).is_none() => num(v).map(|v| (*n, v)).ok_or(format!("\"{n} {v}\" is not an oxide name followed by a number.")),
+                _ => Err(format!("\"{}\" is not an oxide name followed by a number.", c.join(" "))),
+            })
+            .collect::<Result<_, _>>()?
+    };
+    Ok(from_pairs(pairs.into_iter().filter(|(n, _)| !n.eq_ignore_ascii_case("total"))))
+}
+
 /// Mean, sample SD and count of every minor analyte (`is_minor`) over a set of analyses,
 /// each given as its reported (analyte, wt.%) pairs. An analyte not measured in an analysis
 /// is left out of that analyte's count, not taken as zero.
@@ -75,6 +116,23 @@ pub fn minor_stats(analyses: &[&[(String, f64)]]) -> Vec<(String, f64, Option<f6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_compositions() {
+        let c = from_text("SiO2\t50.1\nFeO 9,5\nMgO; 8\nTotal 67.6\nNa2O,3.2\n").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!((c[0], c[FE], c[MG], c[8]), (50.1, 9.5, 8.0, 3.2));
+        let c = from_text("SiO2\t50.1\nFeO\t9.5\n").unwrap();
+        assert_eq!((c[0], c[FE]), (50.1, 9.5));
+        let c = from_text("50\n1,2\n15\n").unwrap();
+        assert_eq!((c[0], c[1], c[2], c[3]), (50.0, 1.2, 15.0, 0.0));
+        let c = from_text("SiO2 48,0 TiO2 1,1 MgO 9,0 Total 58,1").unwrap();
+        assert_eq!((c[0], c[1], c[MG]), (48.0, 1.1, 9.0));
+        let c = from_text("SiO2\tAl2O3\tTotal\n50\t15\t65\n").unwrap();
+        assert_eq!((c[0], c[2]), (50.0, 15.0));
+        let c = from_text("50\t1.2\t15").unwrap();
+        assert_eq!(c[2], 15.0);
+        assert!(from_text("").is_err() && from_text("SiO2\n").is_err() && from_text(&"1\n".repeat(15)).is_err());
+    }
 
     #[test]
     fn minor_analytes_are_reported_apart() {

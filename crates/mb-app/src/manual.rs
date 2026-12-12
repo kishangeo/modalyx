@@ -92,6 +92,10 @@ impl App {
         egui::SidePanel::left("manual contents").resizable(false).exact_width(250.0).frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 14, top: 0, bottom: 0 })).show_inside(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                    if ui.add(theme::side_action("Save the manual as PDF")).on_hover_text("This manual with its pictures as an A4 PDF, to keep or print. Fetched from the Modalyx website.").clicked() {
+                        self.save_manual_pdf();
+                    }
+                    ui.add_space(8.0);
                     ui.label(RichText::new("CONTENTS").size(11.0).color(c.weak));
                     // neutral grey for the open section, like the sidebar, instead of the blue text selection
                     let v = ui.visuals_mut();

@@ -167,10 +167,11 @@ fn column(header: &str, mass_only: bool) -> Col {
         None if mass_only && !matches!(lower.as_str(), "point" | "comment" | "x" | "y" | "z") => return Col::Ignored,
         None => header,
     };
-    match lower.trim_end_matches("(mass%)") {
-        "no." | "no" | "point" | "spot" | "id" | "point#" | "point #" | "#" => Col::No,
+    // Spaces do not matter: "DataSet / Point" and "Sample Name" are the same columns.
+    match lower.trim_end_matches("(mass%)").replace(' ', "").as_str() {
+        "no." | "no" | "point" | "spot" | "id" | "point#" | "#" => Col::No,
         "comment" | "phase" | "label" => Col::Comment,
-        "dataset/point" | "sample" | "sample name" | "name" => Col::Sample,
+        "dataset/point" | "sample" | "samplename" | "name" => Col::Sample,
         "group" => Col::Group,
         "date" | "time" | "date/time" => Col::Time,
         "total" => Col::Total,
@@ -318,6 +319,9 @@ mod tests {
         let cols = table_columns(t);
         let role = |h: &str| cols.iter().find(|c| c.0 == h).map(|c| c.1.as_str());
         assert_eq!((role("SiO2 wt%"), role("Si WT%"), role("Beam X"), role("X"), role("Point#")), (Some("SiO2 (wt.%)"), Some(""), Some(""), Some("stage X (mm)"), Some("point number")));
+        let cols = table_columns("DataSet / Point,Sample Name,SiO2
+");
+        assert_eq!((cols[0].1.as_str(), cols[1].1.as_str()), ("sample name", "sample name"));
         // Two blocks with their own headers and column order; the Mean row is not an analysis.
         let t = "Spot,SiO2,MgO,FeO\na,40,45,14\nMean,40,45,14\nNiO mean,0.3,,\n\nSpot,MgO,SiO2,FeO\nb,30,55,12\n";
         let s = parse_table(t, "test");

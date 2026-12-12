@@ -12,12 +12,12 @@ Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental
 charges (Version 0.4.8) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25092025
 
-That DOI is version 0.4.4. To cite whichever version is newest, use https://doi.org/10.5281/zenodo.24786204.
+To cite whichever version is newest instead, use https://doi.org/10.5281/zenodo.24786204.
 GitHub's "Cite this repository" button gives the same reference from `CITATION.cff`.
 
 ## User manual
 
-The full manual with screenshots is in [docs/manual.md](docs/manual.md) and inside the application under Manual.
+The full manual with screenshots is in [docs/manual.md](docs/manual.md), inside the application under Manual, and as a PDF on the website ([modalyx-manual.pdf](https://modalyx-geo.vercel.app/modalyx-manual.pdf)).
 `examples/demo_session` is a synthetic JEOL session to practise on (25 invented analyses and a drawn BSE image);
 `examples/demo_project.json` is its finished project. Both are written by `examples/make_demo_session.py`.
 The same session is built into the program: press Load demo session in the sidebar, in the desktop or the web version.
@@ -92,8 +92,8 @@ lists every analysis below a JEOL session folder with its suggested phase and to
 
 ## Methods
 
-The equations follow the laboratory mass-balance workbook
-(tabs Wet_MB, Dry_MB, Selected_raw, Selected_norm, Fe_restore). `crates/mb-core/tests/reference.rs`
+The equations reproduce the mass-balance spreadsheet used in the author's laboratory
+(sheets Wet_MB, Dry_MB, Selected_raw, Selected_norm, Fe_restore). `crates/mb-core/tests/reference.rs`
 checks the engine against the hand-calculated synthetic case and, when the private fixture is
 present, against a laboratory run to 1e-6 relative.
 

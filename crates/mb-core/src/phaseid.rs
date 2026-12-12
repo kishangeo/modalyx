@@ -106,6 +106,35 @@ fn total_window(choice: &str) -> (f64, f64) {
 
 /// Rank the mineral choices for one analysis. The first entry may be
 /// "Silicate glass/melt" when no mineral fits both chemistry and formula.
+/// The phase an operator wrote in a point's comment ("ol", "cpx core", "glass", "ol rim?"), when it is one of
+/// the choices of `qc::CHOICES`. The first word that names one counts. The operator saw the texture; the
+/// chemistry cannot always separate glass from amphibole or mica.
+pub fn from_comment(comment: &str) -> Option<&'static str> {
+    comment.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).find_map(|w| {
+        Some(match w {
+            "gl" | "glass" | "melt" | "liq" | "liquid" => "Silicate glass/melt",
+            "ol" | "olivine" => "Olivine",
+            "opx" | "orthopyroxene" | "enstatite" => "Orthopyroxene",
+            "cpx" | "clinopyroxene" | "aug" | "augite" | "diopside" => "Clinopyroxene",
+            "grt" | "gt" | "garnet" => "Garnet",
+            "pl" | "plag" | "plagioclase" => "Plagioclase",
+            "kfs" | "afs" | "sanidine" => "Alkali feldspar",
+            "sp" | "spl" | "spinel" => "Mg-Al spinel",
+            "chr" | "chromite" => "Chromite/Cr-spinel",
+            "mt" | "mag" | "magnetite" => "Magnetite series",
+            "ilm" | "ilmenite" => "Ilmenite",
+            "rt" | "rutile" => "Rutile",
+            "qz" | "qtz" | "quartz" => "Quartz",
+            "amp" | "amph" | "hbl" | "amphibole" | "hornblende" => "Amphibole",
+            "bt" | "bio" | "biotite" | "phl" | "phlogopite" => "Biotite group",
+            "ap" | "apatite" => "Apatite",
+            "cal" | "calcite" => "Calcite",
+            "std" | "standard" => crate::qc::STANDARD,
+            _ => return None,
+        })
+    })
+}
+
 pub fn suggest(c: &Comp) -> Vec<Suggestion> {
     let total = comp::total(c);
     let mut best: HashMap<&'static str, Suggestion> = HashMap::new();
@@ -197,6 +226,18 @@ pub fn suggest(c: &Comp) -> Vec<Suggestion> {
 mod tests {
     use super::*;
     use crate::comp::from_pairs;
+
+    #[test]
+    fn phase_named_in_the_comment() {
+        for (c, want) in [("ol", Some("Olivine")), ("ol crack", Some("Olivine")), ("cpx core", Some("Clinopyroxene")), ("Glass", Some("Silicate glass/melt")), ("rim 2", None), ("", None), ("core/ol?", Some("Olivine"))] {
+            assert_eq!(from_comment(c), want, "{c}");
+        }
+        // Every name is one of the choices.
+        for c in ["gl", "ol", "opx", "cpx", "grt", "pl", "kfs", "sp", "chr", "mt", "ilm", "rt", "qz", "amp", "bt", "ap", "cal", "std"] {
+            let n = from_comment(c).unwrap();
+            assert!(crate::qc::CHOICES.iter().any(|(k, _)| *k == n), "{n}");
+        }
+    }
 
     #[test]
     fn recognises_common_phases() {

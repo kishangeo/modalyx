@@ -280,6 +280,7 @@ impl App {
     pub(crate) fn ui_images(&mut self, ui: &mut egui::Ui) {
         if self.doc.images.is_empty() {
             ui.label("No images yet. \"Import JEOL session folder\" on the Analyses tab also collects every BSE image that has a JEOL sidecar (.txt) with a stage position, its .ipr calibration and its *_PosInfo.xml point list.");
+            ui.label("Imported a table from another instrument? Then this step is optional: the images only help to check where each point sits, and the balance does not need them.");
             return;
         }
         self.img = self.img.min(self.doc.images.len() - 1);

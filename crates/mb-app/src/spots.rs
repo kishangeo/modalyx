@@ -33,7 +33,8 @@ pub(crate) fn unreviewed_outliers(spots: &[SpotRow]) -> Vec<usize> {
 }
 
 pub(crate) fn ambiguous(r: &SpotRow) -> bool {
-    r.phase == "Unidentified" && r.hint.len() > 1 && r.hint[1].0 == "Silicate glass/melt"
+    // A phase named in the comment settles it.
+    r.phase == "Unidentified" && r.hint.len() > 1 && r.hint[1].0 == "Silicate glass/melt" && mb_core::phaseid::from_comment(&r.spot.comment).is_none()
 }
 
 /// Per analysis: the oxide and modified z-score that set it apart from the other analyses
@@ -176,11 +177,17 @@ impl App {
             let ids: Vec<String> = odd.iter().take(8).map(|&i| self.doc.spots[i].spot.id()).collect();
             let mut answer = None;
             if window("Outliers in the phase means", ctx, &mut |ui| {
+                let one = odd.len() == 1;
                 ui.label(format!(
-                    "{} included analyses stand apart from the other analyses of their phase: {}{}. They would go into the phase means as they are, and the balance would still report Solved.",
+                    "{} included {} apart from the other analyses of {} phase: {}{}. {} would go into the phase means as {} {}, and the balance would still report Solved.",
                     odd.len(),
+                    if one { "analysis stands" } else { "analyses stand" },
+                    if one { "its" } else { "their" },
                     ids.join(", "),
-                    if odd.len() > ids.len() { ", ..." } else { "" }
+                    if odd.len() > ids.len() { ", ..." } else { "" },
+                    if one { "It" } else { "They" },
+                    if one { "it" } else { "they" },
+                    if one { "is" } else { "are" },
                 ));
                 ui.label("Exclude the ones that are mixed spots or another phase, or write in Reason / note why they stay.");
                 ui.add_space(6.0);
@@ -310,7 +317,7 @@ impl App {
         let rule = |r: &SpotRow| qc::total_flag(&r.phase, r.spot.total);
         let n_in = self.doc.spots.iter().filter(|r| r.include).count();
         let n_rule = self.doc.spots.iter().filter(|r| rule(r) == TotalFlag::OutsideLabRange).count();
-        let n_out = flags.iter().filter(|f| f.is_some()).count();
+        let n_out = unreviewed_outliers(&self.doc.spots).len();
         ui.horizontal_wrapped(|ui| {
             theme::pill(ui, &format!("{n} analyses"), c.blue);
             theme::pill(ui, &format!("{n_in} included"), c.good);
@@ -318,7 +325,7 @@ impl App {
                 theme::pill(ui, &format!("{n_rule} outside 98.5-101.5 wt.%"), c.bad);
             }
             if n_out > 0 {
-                theme::pill(ui, &format!("{n_out} outliers"), c.warn);
+                theme::pill(ui, &format!("{n_out} {} to review", if n_out == 1 { "outlier" } else { "outliers" }), c.warn).on_hover_text("Included analyses that stand apart from the others of their phase and have no Reason / note. Exclude them, or write why they stay; the Outliers list shows every flagged analysis, reviewed or not.");
             }
             let n_std = self.doc.spots.iter().filter(|r| r.phase == qc::STANDARD).count();
             if n_std > 0 {
@@ -457,7 +464,7 @@ impl App {
                             match key {
                                 Some(key) => {
                                     let tip = if label == "Outlier" {
-                                        "The oxide that sets the analysis apart from the others of its phase, and by how much (modified z-score; beyond 3.5 is an outlier, +99 means far more of that oxide). Exclude it, or write in Reason / note why it stays.\nClick to sort; click again to reverse."
+                                        "The oxide that sets the analysis apart from the others of its phase, and by how much (modified z-score; beyond 3.5 is an outlier; \"far high\" or \"far low\" is off the scale). Exclude it, or write in Reason / note why it stays.\nClick to sort; click again to reverse."
                                     } else {
                                         "Click to sort; click again to reverse."
                                     };
@@ -509,7 +516,9 @@ impl App {
                         });
                         row.col(|ui| {
                             if let Some((ox, z)) = flags[i] {
-                                ui.colored_label(ui.visuals().warn_fg_color, format!("{} {:+.1}", NAMES[ox], z.clamp(-99.0, 99.0))).on_hover_text(format!(
+                                // A score, not wt.%: said in words, and in words only when it is off the scale.
+                                let text = if z.abs() >= 99.0 { format!("{} far {}", NAMES[ox], if z > 0.0 { "high" } else { "low" }) } else { format!("{} z {:+.1}", NAMES[ox], z) };
+                                ui.colored_label(ui.visuals().warn_fg_color, text).on_hover_text(format!(
                                     "{} is {:.1} robust standard deviations from the median of the other {} analyses (modified z-score; flagged beyond 3.5). Look at the point before deciding.",
                                     NAMES[ox],
                                     z.abs(),

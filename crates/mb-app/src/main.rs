@@ -105,13 +105,22 @@ fn rehint(doc: &mut Doc) {
 }
 
 fn hints(s: &Spot) -> Vec<(String, String)> {
-    phaseid::suggest(&s.comp())
+    let mut out: Vec<(String, String)> = phaseid::suggest(&s.comp())
         .into_iter()
         .map(|h| {
             let d = if h.distance.is_finite() { format!(" (distance {:.2})", h.distance) } else { String::new() };
             (h.choice.to_string(), format!("{}{}: {}", h.choice, d, h.reason))
         })
-        .collect()
+        .collect();
+    // A phase named in the point's comment comes first: the operator saw the texture.
+    if let Some(c) = phaseid::from_comment(&s.comment) {
+        let why = match out.iter().position(|h| h.0 == c) {
+            Some(k) => format!("{c}: named in the point's comment \"{}\"; the chemistry agrees. {}", s.comment, out.remove(k).1),
+            None => format!("{c}: named in the point's comment \"{}\"; the chemistry does not point to it, so check the point", s.comment),
+        };
+        out.insert(0, (c.to_string(), why));
+    }
+    out
 }
 
 /// Assigning a phase applies the lab total rule to the default inclusion.
@@ -228,6 +237,10 @@ struct App {
     series_y: usize,
     tx: Sender<(Pick, String, Vec<u8>)>,
     rx: Receiver<(Pick, String, Vec<u8>)>,
+    /// In a narrow window: the sidebar menu is open over the page.
+    menu: bool,
+    /// Text pasted into "Paste a composition" on the Charge page.
+    paste: String,
     /// Files of a session folder still arriving from the browser.
     #[cfg(target_arch = "wasm32")]
     folder: Vec<(String, Vec<u8>)>,
@@ -276,6 +289,8 @@ impl Default for App {
             auto: false,
             confirm: None,
             preview: vec![],
+            menu: false,
+            paste: String::new(),
             #[cfg(target_arch = "wasm32")]
             folder: vec![],
             quit: false,
@@ -487,6 +502,8 @@ impl App {
     fn track(&mut self) {
         let snap = self.snapshot();
         self.dirty = snap != self.saved;
+        #[cfg(target_arch = "wasm32")]
+        UNSAVED.store(self.dirty, std::sync::atomic::Ordering::Relaxed);
         if snap != self.last {
             if !self.last.is_empty() {
                 self.undo.push(std::mem::take(&mut self.last));
@@ -623,6 +640,8 @@ impl App {
             Pending::Open => self.pick(Pick::Project, ctx),
             Pending::Example => {
                 self.example();
+                // The example is there to show a finished balance: calculate it straight away.
+                self.calculate(false);
                 self.picked.clear();
                 self.saved = self.snapshot();
                 self.path = None;
@@ -684,6 +703,31 @@ impl App {
         }
     }
 
+    /// The manual as PDF: on the website the browser downloads the copy beside the web version
+    /// (site/modalyx-manual.pdf, written by tools/build_site.py); on the desktop it is fetched into a chosen file.
+    pub(crate) fn save_manual_pdf(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            use eframe::wasm_bindgen::JsCast as _;
+            let a = eframe::web_sys::window().and_then(|w| w.document()).and_then(|d| d.create_element("a").ok());
+            if let Some(a) = a {
+                let _ = a.set_attribute("href", "../modalyx-manual.pdf");
+                let _ = a.set_attribute("download", "modalyx-manual.pdf");
+                if let Ok(a) = a.dyn_into::<eframe::web_sys::HtmlElement>() {
+                    a.click();
+                }
+            }
+            self.status = "The manual PDF is being downloaded by the browser.".into();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        // ponytail: waits for the 4 MB download on the UI thread (seconds); a thread and progress if users find it slow.
+        match update::save_manual_pdf() {
+            Some(Ok(p)) => self.status = format!("Manual saved as {p}."),
+            Some(Err(e)) => self.status = e,
+            None => {}
+        }
+    }
+
     /// Ask the browser for a session folder; its files arrive one by one through `tx`.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_folder(&self, ctx: &egui::Context) {
@@ -716,7 +760,9 @@ impl App {
 
     fn add_images(&mut self, new: Vec<bse::Image>) {
         for im in new {
-            if !self.doc.images.iter().any(|o| o.path == im.path) {
+            // The same picture reached twice (the built-in demo, then its folder): same name, time and position.
+            let same = |o: &bse::Image| o.path == im.path || (o.name == im.name && o.time == im.time && o.stage == im.stage && o.pixel_um == im.pixel_um);
+            if !self.doc.images.iter().any(same) {
                 self.doc.images.push(im);
             }
         }
@@ -830,7 +876,7 @@ impl App {
             self.doc.project.charge = d.project.charge;
             self.doc.project.meta = d.project.meta;
         }
-        self.status += " Demo session: the Quick tour of the Manual walks through it. Two analyses are outliers to find.";
+        self.status += " Demo session: the Quick tour of the Manual walks through it. Two analyses need a second look.";
         self.saved = self.snapshot();
         self.tab = Tab::Spots;
     }
@@ -858,7 +904,7 @@ impl App {
         self.results = None;
         self.fresh_view();
         self.tab = Tab::Results;
-        self.status = "Synthetic example loaded: press Calculate. Expected yields 0.60 and 0.36, Fe deficit 23.26 %.".into();
+        self.status = "Synthetic example calculated. Expected: yields 0.60 and 0.36, Fe deficit 23.26 %.".into();
     }
 
     fn ui_phases(&mut self, ui: &mut egui::Ui) {
@@ -1010,6 +1056,8 @@ impl App {
 
     fn ui_charge(&mut self, ui: &mut egui::Ui) {
         let p = &mut self.doc.project;
+        let paste = &mut self.paste;
+        let mut said = None;
         egui::ScrollArea::both().show(ui, |ui| {
             theme::card(ui, "Run", |ui| {
             egui::Grid::new("meta").show(ui, |ui| {
@@ -1136,6 +1184,25 @@ impl App {
                 }
             }
             ui.add_space(6.0);
+            crate::theme::fold("Paste a composition").show(ui, |ui| {
+                ui.label("Copy a starting material from a spreadsheet and paste it here: a column with or without the oxide names beside it, or a row of names over a row of values. Bare numbers are read in the order of the table above, SiO2 to CO2.");
+                ui.add(egui::TextEdit::multiline(paste).desired_rows(5).desired_width(320.0).hint_text("SiO2\t49.8\nTiO2\t1.2\nAl2O3\t15.3\n..."));
+                ui.horizontal_wrapped(|ui| {
+                    for (k, m) in p.charge.materials.iter_mut().take(nk).enumerate() {
+                        let name = if m.name.trim().is_empty() { format!("material {}", k + 1) } else { m.name.clone() };
+                        if ui.add_enabled(!paste.trim().is_empty(), egui::Button::new(format!("Fill {name}"))).clicked() {
+                            match comp::from_text(paste) {
+                                Ok(c) => {
+                                    m.comp = c;
+                                    paste.clear();
+                                    said = Some(format!("{name}: composition filled, total {:.2} wt.%. Check it in the table.", comp::total(&c)));
+                                }
+                                Err(e) => said = Some(e),
+                            }
+                        }
+                    }
+                });
+            });
             crate::theme::fold("Uncertainties for Monte Carlo (1 SD)").show(ui, |ui| {
                 ui.label("Absolute 1 SD of each starting composition, in wt.%. Zero means the value is taken as exact. Monte Carlo then also varies the starting bulk.");
                 egui::Grid::new("material sd").striped(true).show(ui, |ui| {
@@ -1195,6 +1262,9 @@ impl App {
             });
             });
         });
+        if let Some(m) = said {
+            self.status = m;
+        }
     }
 
     fn ui_results(&mut self, ui: &mut egui::Ui) {
@@ -1265,7 +1335,7 @@ impl App {
                 );
                 crate::theme::check(ui, &mut self.auto, "Recalculate when the inputs change").on_hover_text("On this page the results then follow every edit of the phases, the charge or these settings. Monte Carlo is repeated only if the last calculation included it.");
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let mut run = None;
                 if theme::primary(ui, "Calculate").clicked() {
                     run = Some(false);
@@ -1276,7 +1346,8 @@ impl App {
                 if let Some(mc) = run {
                     self.calculate(mc);
                 }
-                if let Some(r) = &self.results {
+                // Exports only when a fit came out: a report of errors helps nobody.
+                if let Some(r) = self.results.as_ref().filter(|r| r.fits.iter().any(|f| f.1.is_ok())) {
                     if ui.button("Save report (CSV)").clicked() {
                         if save_text("mass_balance_report.csv", project::report_csv(&self.doc.project, r)) {
                             self.status = "Report saved.".into();
@@ -1319,6 +1390,29 @@ impl App {
                 ui.colored_label(ui.visuals().warn_fg_color, "Inputs changed since these results were calculated: press Calculate again.");
             }
             ui.add_space(8.0);
+            // Every fit failed for the same missing input: say once what is missing and where to enter it.
+            if r.fits.iter().all(|f| f.1.is_err()) {
+                let p = &self.doc.project;
+                let (why, tab, go) = if !p.phases.iter().any(|e| e.phase.active) {
+                    ("There are no active phases to fit. Name the phases of the analyses and press Build phase means on the Analyses page, or enter phase compositions on the Phases page.", Tab::Spots, "Go to Analyses")
+                } else if let Err(e) = &r.bulk {
+                    (e.as_str(), Tab::Charge, "Go to Charge")
+                } else {
+                    (r.fits[0].1.as_ref().err().map_or("", |e| e.as_str()), Tab::Phases, "Go to Phases")
+                };
+                let mut to = None;
+                theme::card(ui, "Nothing to fit yet", |ui| {
+                    ui.label(why);
+                    ui.add_space(4.0);
+                    if theme::primary(ui, go).clicked() {
+                        to = Some(tab);
+                    }
+                });
+                if let Some(t) = to {
+                    self.tab = t;
+                }
+                return;
+            }
             kpis(ui, &self.doc.project, r);
             let mut jump = None;
             theme::card(ui, "", |ui| jump = show_results(ui, &self.doc.project, r, &mut self.pair, &mut self.drill, &mut self.export));
@@ -1354,11 +1448,17 @@ fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return };
     let c = theme::pal(ui);
     ui.horizontal_wrapped(|ui| {
-        theme::kpi(ui, "Apparent Fe deficit", &f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), &format!("{:.3} g Fe per 100 g initial", f.fe_elem), c.iron);
+        // With Monte Carlo of this fit, its 95 % interval sits under the number it qualifies.
+        let under = match r.mc.as_ref().and_then(|m| m.as_ref().ok()).filter(|m| m.mode == p.source) {
+            Some(m) => format!("95 %: {:.1} to {:.1} % (scatter of the analyses)", m.fe_pct.lo95, m.fe_pct.hi95),
+            None => format!("{:.3} g Fe per 100 g initial", f.fe_elem),
+        };
+        theme::kpi(ui, "Apparent Fe deficit", &f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), &under, c.iron);
         theme::kpi(ui, "Sum of yields", &format!("{:.3}", f.sum_y), "1.000 is full recovery", c.teal);
         theme::kpi(ui, "Fit RMSE", &format!("{:.3}", f.rmse), &format!("wt.% over {} fitted oxides", f.n_fit), c.blue);
         let ok = f.status == "Solved; inspect fit";
-        theme::kpi(ui, &format!("Fit ({})", p.source.label()), if ok { "Solved" } else { "Check" }, &f.status, if ok { c.good } else { c.warn });
+        let note = if ok { "check the residuals below" } else { f.status.as_str() };
+        theme::kpi(ui, &format!("Fit ({})", p.source.label()), if ok { "Solved" } else { "Check" }, note, if ok { c.good } else { c.warn });
     });
     ui.add_space(8.0);
     theme::card(ui, "Retained phase modes", |ui| {
@@ -1413,6 +1513,10 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
     };
     ui.add_space(14.0);
     theme::section(ui, "Comparison of fits");
+    ui.label(format!(
+        "Report the {} fit: the one chosen under Fit settings, whose numbers are in the tiles above and in Copy summary. The other columns are checks: when they agree, the result does not hang on the choice of fit; when one disagrees, see Reading the result in the Manual.",
+        p.source.label()
+    ));
     ui.label("Yields are g phase per g initial mass and are not forced to sum to one. Retained modes are yields normalised afterwards. The Fe deficit is signed: a negative value is an apparent gain.");
     let cell = |ui: &mut egui::Ui, f: &Result<mb_core::balance::Fit, String>, get: &dyn Fn(&mb_core::balance::Fit) -> String| {
         match f {
@@ -1525,7 +1629,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             Ok(x) => {
                 let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return jump };
                 ui.label(format!(
-                    "{}. Restored melt FeOT/MgO {:.6} (analytic root {:.6}); Fe closure {:.1e}. Non-Fe inventories are held fixed; this is not a recovered equilibrium assemblage.",
+                    "{}. Restored melt FeOT/MgO {:.6} (analytic root {:.6}); Fe closure {:.1e} (restored iron minus loaded iron: near zero means the restoration accounts for all of it). Non-Fe inventories are held fixed; this is not a recovered equilibrium assemblage.",
                     x.status, x.z, x.z_direct, x.fe_closure
                 ));
                 egui::Grid::new("restore").striped(true).show(ui, |ui| {
@@ -1539,6 +1643,12 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     ui.end_row();
                     for j in 0..f.names.len() {
                         ui.label(&f.names[j]);
+                        // The melt is the reference of k and K_D: its own values are 1 by definition.
+                        if p.phases.iter().find(|e| e.phase.name == f.names[j]).is_some_and(|e| e.choice == "Silicate glass/melt") {
+                            theme::num_cell(ui, "melt").on_hover_text("k and K_D compare each mineral with the melt, so the melt itself has none.");
+                            theme::num_cell(ui, "-");
+                            ui.label("");
+                        } else {
                         theme::num_cell(ui, format!("{:.4}", x.k[j]));
                         // k uses total Fe; with the melt's Fe3+/total Fe it becomes the Fe2+-Mg exchange coefficient, which is what the published ranges are for.
                         let kd = project::kd_fe2(p, x.k[j]);
@@ -1553,6 +1663,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                             None => {
                                 ui.label("");
                             }
+                        }
                         }
                         theme::num_cell(ui, format!("{:.3}", f.comps[j][comp::FE]));
                         theme::num_cell(ui, format!("{:.3}", x.comps[j][comp::FE]));
@@ -1588,6 +1699,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     "{}: seed {}, {} of {} draws feasible, {:.0} % boundary solutions. {}.",
                     m.mode.label(), m.seed, m.feasible, m.attempted, 100.0 * m.boundary, m.verdict
                 ));
+                ui.label(egui::RichText::new("The intervals carry the scatter of the analyses and the entered uncertainties of the starting composition and the weighing. They do not carry systematic errors: calibration, a misnamed or mixed analysis, an unanalysed phase. The true value can lie outside them; a test on synthetic data with a known answer shows how far.").color(theme::pal(ui).weak));
                 egui::Grid::new("mc").striped(true).show(ui, |ui| {
                     crate::theme::head(ui, "Quantity");
                     for h in ["Median", "68 % interval", "95 % interval"] {
@@ -1832,6 +1944,9 @@ impl eframe::App for App {
                     }
                 });
             });
+            if choice.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                choice = Some(0);
+            }
             match choice {
                 Some(1) => {
                     self.save_project(false);
@@ -1884,7 +1999,24 @@ impl eframe::App for App {
         }
         let c = theme::palette(self.dark);
         let small = |t: &str| egui::RichText::new(t).size(11.0).color(c.weak);
-        egui::SidePanel::left("nav").exact_width(236.0).resizable(false).frame(egui::Frame::new().fill(c.panel).inner_margin(egui::Margin::same(14))).show(ctx, |ui| {
+        // A narrow window (a phone): the sidebar becomes a menu that covers the page, opened from a top bar.
+        let narrow = ctx.screen_rect().width() < 720.0;
+        let shown = self.tab;
+        if narrow {
+            egui::TopBottomPanel::top("menu bar").frame(egui::Frame::new().fill(c.panel).inner_margin(egui::Margin::symmetric(12, 8))).show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button(if self.menu { "Close menu" } else { "Menu" }).clicked() {
+                        self.menu = !self.menu;
+                    }
+                    ui.label(egui::RichText::new(theme::APP_NAME).font(theme::bold(17.0)));
+                });
+            });
+        }
+        let width = if narrow { ctx.screen_rect().width() } else { 236.0 };
+        egui::SidePanel::left("nav").exact_width(width).resizable(false).frame(egui::Frame::new().fill(c.panel).inner_margin(egui::Margin::same(14))).show_animated(ctx, !narrow || self.menu, |ui| {
+          // Scrolls when the window is too short for the workflow list and the project actions together.
+          let h = ui.available_height().max(660.0);
+          egui::ScrollArea::vertical().show(ui, |ui| ui.allocate_ui(egui::vec2(ui.available_width(), h), |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
                 theme::logo(ui.painter(), rect.center(), 15.0, self.dark);
@@ -1928,6 +2060,11 @@ impl eframe::App for App {
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 let wide = |ui: &mut egui::Ui, t: &str| ui.add(theme::side_action(t));
+                #[cfg(not(target_arch = "wasm32"))]
+                if wide(ui, "Check for updates").on_hover_text("Asks modalyx-geo.vercel.app for the newest version number and shows the answer on the Methods page. Nothing is sent.").clicked() {
+                    update::check(ctx);
+                    self.tab = Tab::About;
+                }
                 if wide(ui, if self.dark { "Light theme" } else { "Dark theme" }).clicked() {
                     self.dark = !self.dark;
                 }
@@ -1987,13 +2124,20 @@ impl eframe::App for App {
                 }
                 ui.label(small("PROJECT"));
             });
+          }));
         });
+        if self.tab != shown {
+            self.menu = false;
+        }
         egui::TopBottomPanel::bottom("status")
             .frame(egui::Frame::new().fill(c.panel).inner_margin(egui::Margin::symmetric(18, 6)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new("Ctrl+S save   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Enter calculate   F1 manual").size(12.0).color(c.weak));
+                        // The shortcuts give way to the message in a narrow window.
+                        if ui.available_width() > 1100.0 {
+                            ui.label(egui::RichText::new("Ctrl+S save   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Enter calculate   F1 manual").size(12.0).color(c.weak));
+                        }
                         if self.dirty {
                             theme::pill(ui, "Unsaved changes", c.warn);
                         }
@@ -2004,7 +2148,12 @@ impl eframe::App for App {
                     });
                 });
             });
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(c.bg).inner_margin(egui::Margin::same(22))).show(ctx, |ui| {
+        if narrow && self.menu {
+            theme::focus_ring(ctx);
+            return;
+        }
+        let pad = if narrow { 12 } else { 22 };
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(c.bg).inner_margin(egui::Margin::same(pad))).show(ctx, |ui| {
             let (title, sub) = match self.tab {
                 Tab::Spots => ("Analyses", "Import the EPMA session, name each spot's phase and choose which analyses feed the phase means."),
                 Tab::Images => ("Images", "See where every analysis sits on the BSE images, and what ties it to each image."),
@@ -2146,9 +2295,22 @@ fn main() -> eframe::Result {
     }))
 }
 
+/// Unsaved changes in the web version: closing or reloading the tab asks first.
+#[cfg(target_arch = "wasm32")]
+static UNSAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[cfg(target_arch = "wasm32")]
 fn main() {
     use eframe::wasm_bindgen::JsCast as _;
+    if let Some(w) = eframe::web_sys::window() {
+        let ask = eframe::wasm_bindgen::closure::Closure::<dyn FnMut(eframe::web_sys::Event)>::new(|e: eframe::web_sys::Event| {
+            if UNSAVED.load(std::sync::atomic::Ordering::Relaxed) {
+                e.prevent_default();
+            }
+        });
+        w.set_onbeforeunload(Some(ask.as_ref().unchecked_ref()));
+        ask.forget();
+    }
     wasm_bindgen_futures::spawn_local(async {
         let canvas = eframe::web_sys::window()
             .and_then(|w| w.document())
@@ -2233,6 +2395,26 @@ mod tests {
         app.add_spots(raw.into_iter().cloned().collect());
         assert_eq!(app.doc.spots.len(), 25);
         assert!(table_preview("notes.csv", b"nothing here").is_err());
+    }
+
+    #[test]
+    fn comments_name_the_demo_phases_and_the_two_bad_points_are_caught() {
+        let mut app = App::default();
+        app.demo();
+        for r in &mut app.doc.spots {
+            if let Some(h) = r.hint.first().map(|h| h.0.clone()) {
+                assign(r, &h);
+            }
+        }
+        let name = |no: u32| app.doc.spots.iter().find(|r| r.spot.no == no).unwrap();
+        // The glass is named glass (its chemistry alone also fits amphibole).
+        assert!((15..=24).all(|n| name(n).phase == "Silicate glass/melt"));
+        // Point 8, "ol crack": olivine, left out by its low total. Point 25, "ol rim?": an olivine outlier.
+        assert_eq!((name(8).phase.as_str(), name(8).include), ("Olivine", false));
+        let flags = spots::outlier_flags(&app.doc.spots);
+        let at = |no: u32| app.doc.spots.iter().position(|r| r.spot.no == no).unwrap();
+        assert!(flags[at(25)].is_some(), "point 25 flagged");
+        assert!(!spots::ambiguous(name(15)));
     }
 
     #[test]

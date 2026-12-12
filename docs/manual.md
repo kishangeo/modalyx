@@ -18,13 +18,15 @@ It also restores the lost iron to the phases under a stated model, propagates th
 
 The application handles a single starting material, two layers (A | B) and sandwich charges (A | B | A and A | B | C), with or without water and carbon dioxide.
 
+Modalyx is free software under the MIT License (the LICENSE file of the repository, github.com/kishangeo/modalyx). To cite it, use the DOI of the version you used, given on the website and in the README; the concept DOI 10.5281/zenodo.24786204 always points to the newest version. When the phase suggestions are used, also cite Tiwari and Ghosh (2026), SoftwareX 36, 103264.
+
 > Modalyx suggests and calculates; it does not decide. Phase names, the analyses that enter a mean and the fit that is reported remain your choices, and every choice is saved with the project.
 
 ## 2. Installing and starting
 
 ### Windows installer
 
-Run modalyx_0.4.8_x64-setup.exe and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.9_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -69,7 +71,7 @@ A small dot on the number of a step means that something on that page needs a lo
 
 The dot on Analyses goes away when each flagged analysis is either excluded or given a note in Reason / note.
 
-Below the steps, Manual opens this text and Methods lists the equations and sources; in the desktop application its Check for updates button asks the website whether a newer version exists (nothing is sent, and nothing is asked unless the button is pressed). At the bottom of the sidebar are the project buttons.
+Below the steps, Manual opens this text (Save the manual as PDF, above its contents, gives the same text with its pictures as an A4 PDF) and Methods lists the equations and sources. At the bottom of the sidebar are the project buttons.
 
 | Button | What it does |
 |---|---|
@@ -78,8 +80,9 @@ Below the steps, Manual opens this text and Methods lists the equations and sour
 | Save as | Saves under a new name and continues in that file. |
 | Open recent | Lists the last project files you opened or saved. |
 | Load demo session | Loads a synthetic microprobe session that is built into the program: 25 analyses, one BSE image and the starting composition. Use it to try every step (section 4). |
-| Load synthetic example | Loads a two-phase case with a known answer and opens the Mass balance page. |
+| Load synthetic example | Loads a two-phase case with a known answer, calculates it and opens the Mass balance page. |
 | Light theme / Dark theme | Switches the colours. |
+| Check for updates | Desktop application only. Asks the website for the newest version number and shows the answer on the Methods page, with a link to the download when a newer version exists. Nothing is sent, and nothing is asked unless the button is pressed. |
 
 You can also drop a session folder, a project file, a saved run series or a table (CSV or Excel) onto the window.
 
@@ -116,12 +119,11 @@ Modalyx asks before it discards work. If the project has changes that are not sa
 Modalyx carries a synthetic session made for practice. It holds 25 invented analyses of glass, olivine and clinopyroxene, a drawn BSE image, and the point positions. The truth is known: yields of 0.55 melt, 0.25 olivine and 0.20 clinopyroxene, with 20 % of the initial iron missing. The same files are in the repository under examples/demo_session.
 
 1. Start Modalyx and press Load demo session in the sidebar. The Analyses page lists 25 analyses, and the sidebar shows one image. The starting composition of the run is entered for you on the Charge page.
-2. Press Accept suggestions for unassigned. Olivine and clinopyroxene are named and ticked. The glass analyses stay unnamed, because their chemistry also fits amphibole.
-3. Press Name ambiguous as glass. The glass analyses are named Silicate glass/melt. The line above the table now reports 2 outliers.
-4. Choose Outliers in the list beside the filter box. Two analyses remain: point 8 and point 25, both with far more MgO than the other glass analyses. Press the image button of each to see where it sits. Point 8 lies inside an olivine grain: it is a poor olivine analysis with a low total. Point 25 lies on a grain edge and mixes olivine and glass.
-5. Back on Analyses, click the first of the two rows, Shift-click the second, and press Exclude. Write the reason in Reason / note. Set the list back to All analyses.
-6. Press Build phase means. The Phases page opens with three columns: olivine, clinopyroxene and glass. (Had you skipped steps 4 and 5, Build phase means would stop and name the two outliers first: with them in the glass mean the modes come out near 18 % olivine and 62 % glass, and the balance still reports Solved.)
-7. Open Mass balance and press Calculate with Monte Carlo. The apparent Fe deficit is close to 20 %, and the modes are close to 55, 25 and 20 wt.%.
+2. Press Accept suggestions for unassigned. Every analysis is named from the comment the operator typed at the probe (ol, cpx, glass), and the chemistry is checked against it; without a comment, the glass analyses would stay unnamed, because their chemistry also fits amphibole. Point 8, commented "ol crack", is named olivine but left unticked: its total of 95.6 wt.% is too low for olivine.
+3. Choose Outliers in the list beside the filter box. Point 25, commented "ol rim?", remains: an olivine with far less MgO than the others. Press its image button: it lies on a grain edge and mixes olivine and glass.
+4. Click its row and press Exclude. Write the reason in Reason / note. Set the list back to All analyses.
+5. Press Build phase means. The Phases page opens with three columns: olivine, clinopyroxene and glass. (Had you skipped steps 3 and 4, Build phase means would stop and name the outlier first: with it in the olivine mean the balance shifts, and still reports Solved.)
+6. Open Mass balance and press Calculate with Monte Carlo. The apparent Fe deficit is close to 20 %, and the modes are close to 55, 25 and 20 wt.%.
 
 If you drop the folder examples/demo_session on the window instead of pressing the button, the result is the same except that the Charge page is empty: type the starting composition from the table below into its first column.
 
@@ -205,7 +207,7 @@ Iron may be given as FeO, FeOT or Fe2O3; it is carried once as total FeO (Fe2O3 
 | Total | The total as reported by the instrument, not normalised. |
 | Total rule | Whether the total passes the rule for the chosen phase (see below). |
 | Outlier | The oxide in which this analysis stands apart from the other analyses of the same phase, and by how much (see Outliers below). Empty for most rows. |
-| Suggested (RockMin ID) | The best chemical match. Hover to read the evidence for every candidate. Press use to take it. |
+| Suggested (RockMin ID) | The phase named in the comment, if any, otherwise the best chemical match. Hover to read the evidence for every candidate. Press use to take it. |
 | Phase | The name you give the analysis, chosen from a list. |
 | Population | An optional label that splits one phase into groups, for example core and rim. |
 | Reason / note | Why an analysis was excluded or kept. Saved with the project and written to the Excel file. |
@@ -240,11 +242,11 @@ Click a row to select it. Ctrl-click adds a row to the selection or takes it out
 | population and Set population | Writes the label typed in the box into Population. |
 | Clear selection | Deselects the rows. Nothing else changes. |
 
-![Two outliers filtered and selected, with the bar for the selection](img/14-analyses-outliers.png)
+![The Outliers filter: the cracked olivine, left out by its total, and the mixed spot, selected, with the bar for the selection](img/14-analyses-outliers.png)
 
 ### Outliers
 
-Once analyses have phase names, Modalyx compares each analysis with the others of the same phase and population. An entry such as MgO +12.4 in the Outlier column means that the MgO of this analysis lies 12.4 robust standard deviations above the median of its group. The value shown stops at 99.
+Once analyses have phase names, Modalyx compares each analysis with the others of the same phase and population. An entry such as MgO z +12.4 in the Outlier column means that the MgO of this analysis lies 12.4 robust standard deviations above the median of its group (a modified z-score, not wt.%). Beyond 99 the column says MgO far high or far low.
 
 The measure is the modified z-score, 0.6745 x (value - median) / MAD, where MAD is the median of the absolute deviations from the median. An analysis is flagged when the score of any oxide exceeds 3.5 in either direction. Only oxides with a median of at least 0.5 wt.% are tested, and only groups of five or more analyses. The spread is never taken smaller than 1 % of the median, so that differences below microprobe precision are not flagged.
 
@@ -262,7 +264,7 @@ Save SVG and Save PNG (300 dpi) write the chart as a figure (section 12). Save c
 
 ### Naming the phases
 
-Suggestions come from the RockMin ID mineral reference (Tiwari and Ghosh, 2026). For each mineral, the analysis is compared with the range that holds the middle 80 % of reference analyses of that mineral, oxide by oxide, and the mineral formula is checked. The suggestion is evidence to review, not a decision.
+Suggestions come from the RockMin ID mineral reference (Tiwari and Ghosh, 2026). For each mineral, the analysis is compared with the range that holds the middle 80 % of reference analyses of that mineral, oxide by oxide, and the mineral formula is checked. The suggestion is evidence to review, not a decision. When the comment of an analysis names a phase in the usual short forms (ol, opx, cpx, grt, pl, kfs, sp, chr, mt, ilm, rt, qz, amp or hbl, bt, ap, cal, gl or glass, std) or in full, that phase is suggested first, because the operator saw the texture at the probe: the evidence then says whether the chemistry agrees, or asks you to check the point when it does not. The first word that names a phase counts, so "ol rim?" and "core ol" both read as olivine.
 
 There are three ways to name an analysis.
 
@@ -306,7 +308,7 @@ Where the reference is at least 1 wt.%, a deviation within 2 % is shown in green
 
 Build phase means averages the ticked analyses of each phase (and population) and opens the Phases page. The mean is the arithmetic mean, and the standard deviation of each oxide is kept for the Monte Carlo calculation.
 
-When ticked analyses are outliers of their phase and have nothing in Reason / note, Build phase means first names them and asks: Show them lists them with the Outliers filter, Build anyway builds the means with them, Cancel does nothing. An outlier left in a mean does not make the balance fail: the fit can still be Solved, with a small residual, and wrong modes. The Outlier column gives the oxide that sets the analysis apart and its modified z-score (beyond 3.5 is an outlier; +99 means far more of that oxide than the rest).
+When ticked analyses are outliers of their phase and have nothing in Reason / note, Build phase means first names them and asks: Show them lists them with the Outliers filter, Build anyway builds the means with them, Cancel does nothing. An outlier left in a mean does not make the balance fail: the fit can still be Solved, with a small residual, and wrong modes. The Outlier column gives the oxide that sets the analysis apart and its modified z-score (beyond 3.5 is an outlier; far high or far low means off the scale).
 
 Pressing the button again after changing names or ticks rebuilds the means. Phases you typed in by hand on the Phases page are kept; the settings of a rebuilt phase (in the balance, restore Fe, target k, domain) are kept as well.
 
@@ -488,6 +490,8 @@ Enter the composition of each starting material as loaded, in wt.%. The two colu
 Include the H2O and CO2 of volatile-bearing starting materials here. Wet loads are converted to dry inventories before the layers are mixed, so a wet layer and a dry layer combine correctly.
 
 ### Uncertainty of the starting composition
+
+To fill a column at once, open Paste a composition under the table, paste the column of a starting material copied from a spreadsheet (a column with the oxide names beside the numbers, a row of names over a row of values, or bare numbers in the order of the table, SiO2 to CO2; a decimal comma is read too), and press Fill with the name of the material. Check the values in the table afterwards.
 
 Open Uncertainties for Monte Carlo (1 SD) under the table to enter how well the starting materials are known: one standard deviation for each oxide of each material, in wt.%, and for layered charges the weighing error of each layer mass, in the unit of the masses. Zero means exact. The Monte Carlo calculation (section 9) then varies the starting bulk as well as the phase compositions.
 
@@ -840,11 +844,12 @@ The last command is a quick first look at a session. It accepts suggestions with
 
 Before reporting a number, go through these checks.
 
+- Which fit to report? The one chosen under Fit settings as the fit used for restoration and Monte Carlo: its numbers are in the tiles at the top and in Copy summary. Choose it before looking at the numbers: Wet_MB for volatile-free charges or when H2O and CO2 are measured, Dry_MB when the volatile content of the melt is unknown, a selected fit when some oxides are unreliable (for example Na2O lost under the beam). The other fits are checks.
 - Do the fits agree? Wet_MB, Dry_MB and the two selected fits should give similar modes and a similar Fe deficit. A fit that disagrees usually points at one poorly measured or poorly chosen oxide.
 - Is the misfit small? An RMSE of a few tenths of a wt.% is typical of good data. A larger value means a phase is missing or a composition is wrong; open Oxide residuals to see which oxide carries it.
 - Is the sum of yields close to one? A sum well below one, beyond what the lost iron explains, means missing mass: an unanalysed phase, lost melt or volatiles.
 - Are the phases resolved? A Gram determinant near zero or the status Phases not resolved means the balance cannot separate two phases.
-- Is the deficit resolved? Run the Monte Carlo calculation and read the verdict.
+- Is the deficit resolved? Run the Monte Carlo calculation and read the verdict. Its 95 % interval then stands under the Fe deficit tile. It carries the scatter of the analyses and the entered uncertainties of the starting composition and the weighing, not systematic errors such as calibration, a misnamed or mixed analysis or an unanalysed phase, so the true value can lie outside it. On the demo session the interval is about 19.2 to 19.8 % while the true value is 20 %: the remaining 0.5 % comes from the invented scatter of the analyses themselves.
 - Are the phases homogeneous? Look for entries in the Outlier column, and compare the Monte Carlo intervals with and without single-analysis draws.
 - Do the minerals and the melt agree? The Equilibrium K_D column should read within for olivine and pyroxenes that grew from the melt you analysed.
 
@@ -865,7 +870,8 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Glass is suggested as amphibole | The two overlap chemically. Check the texture and use Name ambiguous as glass. |
 | An analysis is red in Total rule | A nominally anhydrous mineral with a total outside 98.5 to 101.5 wt.%. Leave it out, or tick it and write the reason. |
 | Enter the starting composition | The Charge page has no composition for a starting material. |
-| No active phase | Every phase is unticked in the row In the balance. |
+| Nothing to fit yet | No phase is active: build the phase means on the Analyses page or enter compositions on the Phases page, or tick In the balance for at least one phase. The card names what is missing and opens the page for it. |
+| A starting material: the composition adds up to ... wt.% | A weighed starting composition is far above 100 wt.% (a mass or a misplaced decimal point), or empty while its mass is entered. Correct it on the Charge page. |
 | No feasible non-negative solution | No mixture of the phases with positive amounts matches the starting composition. Check the phase names and the starting composition. |
 | Too few oxides | Fewer fitted oxides than phases. Tick more oxides in Fit settings. |
 | Phases not resolved | Two phases are too alike in the fitted oxides. Add oxides that separate them, or combine the phases. |

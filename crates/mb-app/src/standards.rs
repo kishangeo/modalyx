@@ -160,12 +160,13 @@ mod tests {
     fn standards_stay_out_of_the_means() {
         let mut app = App::default();
         app.demo();
-        let n_ol = app.doc.spots.iter().filter(|r| r.hint.first().is_some_and(|h| h.0 == "Olivine")).count();
         for r in &mut app.doc.spots {
             if let Some(h) = r.hint.first().map(|h| h.0.clone()) {
                 crate::assign(r, &h);
             }
         }
+        // Olivine analyses that enter the mean (point 8 is left out by its low total).
+        let n_ol = app.doc.spots.iter().filter(|r| r.phase == "Olivine" && r.include).count();
         // Two olivine analyses become the standard "SC olivine".
         let picked: Vec<usize> = app.doc.spots.iter().enumerate().filter(|(_, r)| r.phase == "Olivine").map(|(i, _)| i).take(2).collect();
         for &i in &picked {

@@ -244,10 +244,10 @@ pub fn danger(ui: &egui::Ui, text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text).color(pal(ui).bad))
 }
 
-pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
+pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     egui::Frame::new().fill(color.gamma_multiply(0.16)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
         ui.label(RichText::new(text).size(13.0).color(color));
-    });
+    }).response
 }
 
 /// A headline number with its label and a line of context.

@@ -55,6 +55,19 @@ pub struct Material {
 }
 
 impl Material {
+    /// A material that is weighed in must have a composition, and one that adds up to a plausible total:
+    /// 0 is an empty form, far above 100 wt.% a typing error (a mass, or a misplaced decimal point).
+    pub fn check(&self) -> Result<(), String> {
+        let t = comp::total(&self.comp);
+        if !(t > 0.0) {
+            return Err(format!("{}: enter the composition", self.name));
+        }
+        if t > 110.0 {
+            return Err(format!("{}: the composition adds up to {t:.1} wt.%; check it (wt.% of the loaded material, near 100)", self.name));
+        }
+        Ok(())
+    }
+
     pub fn minor_of(&self, name: &str) -> f64 {
         self.minor.iter().find(|m| m.0.eq_ignore_ascii_case(name)).map_or(0.0, |m| m.1)
     }
@@ -123,6 +136,9 @@ impl Charge {
         let mut b = [0.0; N];
         let mut s = vec![0.0; self.geometry.n_materials()];
         for (l, &k) in layers.iter().enumerate() {
+            if self.masses[l] > 0.0 {
+                self.materials[k].check()?;
+            }
             s[k] += self.masses[l] / mt;
             for i in 0..N {
                 b[i] += self.masses[l] / mt * self.materials[k].comp[i];
@@ -164,6 +180,7 @@ pub fn joint(
     let mats: Vec<Comp> = (0..nk)
         .map(|k| {
             let m = &charge.materials[k];
+            m.check()?;
             if spec.selected_dry {
                 comp::dry(&m.comp).ok_or(format!("{}: enter the composition", m.name))
             } else if comp::total(&m.comp) > 0.0 {
@@ -252,4 +269,26 @@ pub fn joint(
         notes.push("A | B | A: only the total mass of A enters the whole-charge balance. Chemistry cannot split it between the two outer layers.".into());
     }
     Ok(Joint { s, range, bulk: mix(&sol.x[..nk]), dry_basis: spec.selected_dry, notes })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weighed_material_needs_a_plausible_composition() {
+        let mut c = Charge { geometry: Geometry::Bilayer, ..Charge::default() };
+        c.materials[0].comp[0] = 50.0;
+        c.materials[0].comp[1] = 50.0;
+        // B is weighed in but empty.
+        assert!(c.bulk().unwrap_err().contains("Starting material B"));
+        c.materials[1].comp = c.materials[0].comp;
+        assert!(c.bulk().is_ok());
+        // A misplaced decimal point: far above 100 wt.%.
+        c.materials[1].comp[0] = 1e6;
+        assert!(c.bulk().unwrap_err().contains("adds up to"));
+        // Weighed at zero mass: its composition does not matter.
+        c.masses[1] = 0.0;
+        assert!(c.bulk().is_ok());
+    }
 }

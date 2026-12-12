@@ -8,7 +8,7 @@ then publish the folder:  vercel deploy site --prod
 
 Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 """
-import glob, html, os, re, shutil, subprocess
+import glob, html, os, re, shutil, subprocess, tempfile
 
 
 def esc(text):
@@ -77,6 +77,7 @@ def manual_html(md):
 <div class="wrap manual">
 <aside>{''.join(toc)}</aside>
 <article>
+<p class="pdf-link"><a class="btn" href="modalyx-manual.pdf" download>Save the manual as PDF</a></p>
 {chr(10).join(out)}
 </article>
 </div>
@@ -103,6 +104,29 @@ def fill(page, name, text):
     return new
 
 
+CHROME = [r"C:\Program Files\Google\Chrome\Application\chrome.exe", "google-chrome", "chromium"]
+
+
+def manual_pdf():
+    """site/modalyx-manual.pdf: the manual page printed by headless Chrome with the print styles of
+    style.css (Times New Roman, black, A4), then its document properties set: author kishan tiwari,
+    no title, subject or keywords."""
+    import fitz  # PyMuPDF
+    chrome = next(c for c in CHROME if shutil.which(c) or os.path.exists(c))
+    out = os.path.join(SITE, "modalyx-manual.pdf")
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = os.path.join(tmp, "raw.pdf")
+        url = "file:///" + os.path.join(SITE, "manual.html").replace(os.sep, "/")
+        subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                        f"--user-data-dir={tmp}", f"--print-to-pdf={raw}", url], check=True, capture_output=True)
+        doc = fitz.open(raw)
+        assert doc.page_count > 20, f"manual PDF has only {doc.page_count} pages"
+        doc.set_metadata({"author": "kishan tiwari", "title": "", "subject": "", "keywords": "",
+                          "creator": "", "producer": ""})
+        doc.save(out, garbage=3, deflate=True)
+        doc.close()
+
+
 def main():
     md = open(os.path.join(ROOT, "docs", "manual.md"), encoding="utf-8").read()
     page = manual_html(md)
@@ -114,6 +138,7 @@ def main():
 
     shutil.copytree(os.path.join(ROOT, "docs", "img"), os.path.join(SITE, "img"), dirs_exist_ok=True)
     shutil.copy(os.path.join(ROOT, "crates", "mb-app", "assets", "logo.svg"), SITE)
+    manual_pdf()
 
     # The web version, with paths relative to site/app. TDM-GCC must not be on PATH for the wasm link.
     env = dict(os.environ, PATH=";".join(p for p in os.environ["PATH"].split(";") if p and "TDM-GCC" not in p))
