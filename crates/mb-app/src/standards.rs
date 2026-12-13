@@ -144,6 +144,24 @@ impl App {
                 });
             }
             ui.add_space(4.0);
+            crate::theme::fold("Paste a reference composition").show(ui, |ui| {
+                ui.label("Copy the accepted composition of a standard from a spreadsheet or its certificate and paste it here: a column with or without the oxide names beside it, or a row of names over a row of values.");
+                ui.add(egui::TextEdit::multiline(&mut self.paste).desired_rows(5).desired_width(320.0).hint_text("SiO2\t50.9\nTiO2\t4.1\nAl2O3\t12.5\n..."));
+                ui.horizontal_wrapped(|ui| {
+                    for s in self.doc.standards.iter_mut().filter(|s| names.contains(&s.name)) {
+                        if ui.add_enabled(!self.paste.trim().is_empty(), egui::Button::new(format!("Fill {}", s.name))).clicked() {
+                            self.status = match mb_core::comp::from_text(&self.paste) {
+                                Ok(c) => {
+                                    s.reference = c;
+                                    self.paste.clear();
+                                    format!("{}: reference filled, total {:.2} wt.%. Check it in the table.", s.name, mb_core::comp::total(&c))
+                                }
+                                Err(e) => e,
+                            };
+                        }
+                    }
+                });
+            });
             if ui.button("Copy standards table (Markdown)").clicked() {
                 ui.ctx().copy_text(copy::markdown(&table(&self.doc)));
                 self.status = "Standards table copied to the clipboard.".into();

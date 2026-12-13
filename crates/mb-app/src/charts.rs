@@ -41,6 +41,20 @@ fn rgb(c: egui::Color32) -> svg::Rgb {
     [c.r(), c.g(), c.b()]
 }
 
+/// Grid steps of 1, 2 or 5 times a power of ten, about six across the axis. The default steps are
+/// powers of ten only, which leaves a narrow range with a single labelled tick.
+fn nice_steps(input: egui_plot::GridInput) -> [f64; 3] {
+    let raw = ((input.bounds.1 - input.bounds.0) / 6.0).max(1e-12);
+    let p = 10f64.powf(raw.log10().floor());
+    let s = p * match raw / p {
+        m if m < 1.5 => 1.0,
+        m if m < 3.5 => 2.0,
+        m if m < 7.5 => 5.0,
+        _ => 10.0,
+    };
+    [10.0 * s, s, s / 5.0]
+}
+
 /// A plot that leaves the mouse wheel to the page.
 fn plot(id: &str, height: f32) -> Plot<'_> {
     Plot::new(id).height(height).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false).show_x(false)
@@ -158,7 +172,7 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
     }
     ui.columns(2, |col| {
         col[0].label(RichText::new("Fe deficit over the draws (%). Lines: 2.5 %, median, 97.5 %.").size(13.0).color(c.weak));
-        theme::ink(&mut col[0], |ui| plot("mc fe", 200.0).show(ui, |pu| {
+        theme::ink(&mut col[0], |ui| plot("mc fe", 200.0).x_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).show(ui, |pu| {
             pu.bar_chart(BarChart::new(histogram(&m.fe_draws, 30, c.iron.gamma_multiply(0.75))));
             for (x, col) in [(m.fe_pct.lo95, c.weak), (m.fe_pct.median, c.text), (m.fe_pct.hi95, c.weak)] {
                 pu.vline(VLine::new(x).color(col));
@@ -177,7 +191,7 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
             });
             // ponytail: at most 3000 points drawn; thin the draws further if a larger run makes this slow.
             let pts: Vec<[f64; 2]> = m.mode_draws[pair.0].iter().zip(&m.mode_draws[pair.1]).take(3000).map(|(a, b)| [100.0 * a, 100.0 * b]).collect();
-            theme::ink(&mut col[1], |ui| plot("mc pair", 200.0).x_axis_label(m.names[pair.0].clone()).y_axis_label(m.names[pair.1].clone()).show(ui, |pu| {
+            theme::ink(&mut col[1], |ui| plot("mc pair", 200.0).x_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).x_axis_label(m.names[pair.0].clone()).y_axis_label(m.names[pair.1].clone()).show(ui, |pu| {
                 pu.points(Points::new(pts).radius(1.5_f32).color(c.teal.gamma_multiply(0.7)));
             }));
             col[1].label(RichText::new("A narrow diagonal band means the two phases trade off against each other: the fit separates them poorly.").size(13.0).color(c.weak));

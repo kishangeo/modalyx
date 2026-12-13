@@ -98,14 +98,20 @@ impl App {
                         }
                     }
                 });
-                let (mut include, mut pop) = (None, false);
+                let (mut include, mut pop, mut note) = (None, false, false);
                 if ui.button("Include").clicked() {
                     include = Some(true);
                 }
-                if ui.button("Exclude").clicked() {
+                if ui.button("Exclude").on_hover_text("Unticks Use; a reason typed in the box beside it is written into Reason / note.").clicked() {
                     include = Some(false);
+                    note = !self.bulk_note.trim().is_empty();
                 }
-                ui.add(egui::TextEdit::singleline(&mut self.bulk_pop).margin(egui::Margin::symmetric(6, 5)).hint_text("population").desired_width(90.0));
+                let entered = |r: egui::Response| r.lost_focus() && r.ctx.input(|i| i.key_pressed(egui::Key::Enter));
+                note |= entered(ui.add(egui::TextEdit::singleline(&mut self.bulk_note).margin(egui::Margin::symmetric(6, 5)).hint_text("reason / note").desired_width(100.0)).on_hover_text("Enter writes it into Reason / note of the selected analyses, like Set note."));
+                if ui.button("Set note").clicked() {
+                    note = true;
+                }
+                pop |= entered(ui.add(egui::TextEdit::singleline(&mut self.bulk_pop).margin(egui::Margin::symmetric(6, 5)).hint_text("population").desired_width(72.0)).on_hover_text("Enter sets it for the selected analyses, like Set population."));
                 if ui.button("Set population").clicked() {
                     pop = true;
                 }
@@ -119,6 +125,9 @@ impl App {
                     }
                     if pop {
                         r.population = self.bulk_pop.trim().to_string();
+                    }
+                    if note {
+                        r.reason = self.bulk_note.trim().to_string();
                     }
                 }
                 if ui.button("Clear selection").clicked() {
@@ -299,7 +308,7 @@ impl App {
                 ] {
                     ui.horizontal(|ui| {
                         theme::pill(ui, n, c.accent);
-                        ui.label(t);
+                        ui.add(egui::Label::new(t).wrap());
                     });
                 }
                 ui.add_space(6.0);

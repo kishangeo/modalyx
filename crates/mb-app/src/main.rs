@@ -185,6 +185,8 @@ struct App {
     tex: Option<(String, Result<egui::TextureHandle, String>)>,
     /// Manual: section shown and decoded screenshots.
     manual: usize,
+    /// Words typed into the search box of the manual.
+    manual_find: String,
     shots: std::collections::HashMap<&'static str, egui::TextureHandle>,
     /// Analyses page: text and quick filter, sort column, selected rows, last row clicked, chart.
     filter: String,
@@ -193,6 +195,7 @@ struct App {
     picked: std::collections::BTreeSet<usize>,
     anchor: Option<usize>,
     bulk_pop: String,
+    bulk_note: String,
     chart_on: bool,
     /// Clear analyses was pressed and waits for its confirmation.
     ask_clear: bool,
@@ -264,6 +267,7 @@ impl Default for App {
             styled: None,
             tex: None,
             manual: 0,
+            manual_find: String::new(),
             shots: Default::default(),
             filter: String::new(),
             quick: 0,
@@ -271,6 +275,7 @@ impl Default for App {
             picked: Default::default(),
             anchor: None,
             bulk_pop: String::new(),
+            bulk_note: String::new(),
             chart_on: false,
             ask_clear: false,
             ask_build: false,
@@ -620,6 +625,13 @@ impl App {
         self.results = Some(project::run(&self.doc.project, mc));
         self.ran_on = serde_json::to_string(&self.doc.project).unwrap_or_default();
         self.pair = (0, 1);
+        let source = self.doc.project.source;
+        if let Some((_, f)) = self.results.as_ref().and_then(|r| r.fits.iter().find(|(m, _)| *m == source)) {
+            self.status = match f {
+                Ok(f) => format!("Calculated ({}): Fe deficit {}, sum of yields {:.3}, RMSE {:.3} wt.%.", source.label(), f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), f.sum_y, f.rmse),
+                Err(e) => format!("{} was not solved: {e}", source.label()),
+            };
+        }
     }
 
     /// Run an action that replaces or closes the project, asking first when there are unsaved changes.
@@ -929,6 +941,28 @@ impl App {
                 }
             }
         });
+        // A composition from a paper or a spreadsheet goes into a directly entered phase in one paste.
+        // Phases built from analyses are left out: their mean belongs to those analyses.
+        if p.phases.iter().any(|e| e.spots.is_empty()) {
+            crate::theme::fold("Paste a composition").show(ui, |ui| {
+                ui.label("For a directly entered phase: copy its composition from a spreadsheet or a paper and paste it here, as a column with or without the oxide names beside it, or a row of names over a row of values. Bare numbers are read in the order of the table below, SiO2 to CO2.");
+                ui.add(egui::TextEdit::multiline(&mut self.paste).desired_rows(5).desired_width(320.0).hint_text("SiO2\t40.5\nFeO\t13.7\nMgO\t45.1\n..."));
+                ui.horizontal_wrapped(|ui| {
+                    for e in p.phases.iter_mut().filter(|e| e.spots.is_empty()) {
+                        if ui.add_enabled(!self.paste.trim().is_empty(), egui::Button::new(format!("Fill {}", e.phase.name))).clicked() {
+                            self.status = match comp::from_text(&self.paste) {
+                                Ok(c) => {
+                                    e.phase.comp = c;
+                                    self.paste.clear();
+                                    format!("{}: composition filled, total {:.2} wt.%. Check it in the table.", e.phase.name, comp::total(&c))
+                                }
+                                Err(e) => e,
+                            };
+                        }
+                    }
+                });
+            });
+        }
         ui.label(egui::RichText::new("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 x Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.").size(13.0).color(theme::pal(ui).weak));
         ui.add_space(4.0);
         let mut remove = None;
@@ -1029,7 +1063,13 @@ impl App {
                         let lines: Vec<String> = e
                             .minor
                             .iter()
-                            .map(|(name, mean, sd, n)| format!("{name} {mean:.3}{} (n = {n})", sd.map_or(String::new(), |s| format!(" \u{b1} {s:.3}"))))
+                            .map(|(name, mean, sd, n)| {
+                                if mean.abs() < 0.0005 && sd.is_none_or(|s| s < 0.0005) {
+                                    format!("{name} not detected (n = {n})")
+                                } else {
+                                    format!("{name} {mean:.3}{} (n = {n})", sd.map_or(String::new(), |s| format!(" \u{b1} {s:.3}")))
+                                }
+                            })
                             .collect();
                         ui.label(lines.join("\n"));
                     }
@@ -1073,7 +1113,11 @@ impl App {
                 ] {
                     // labels right-aligned against their fields, with a colon
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(format!("{label}:")));
-                    ui.add(text(v, 420.0).hint_text(hint));
+                    if label == "Notes" {
+                        ui.add(egui::TextEdit::multiline(v).margin(egui::Margin::symmetric(6, 5)).desired_rows(2).desired_width(420.0));
+                    } else {
+                        ui.add(text(v, 420.0).hint_text(hint));
+                    }
                     ui.end_row();
                 }
             });
@@ -1269,7 +1313,7 @@ impl App {
 
     fn ui_results(&mut self, ui: &mut egui::Ui) {
         let key = serde_json::to_string(&self.doc.project).unwrap_or_default();
-        egui::ScrollArea::both().show(ui, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
             let p = &mut self.doc.project;
             crate::theme::fold("Fit settings").show(ui, |ui| {
                 // Two settings as a form (right-aligned labels), the two-way basis as a segmented control.
@@ -1447,19 +1491,28 @@ impl App {
 fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return };
     let c = theme::pal(ui);
-    ui.horizontal_wrapped(|ui| {
-        // With Monte Carlo of this fit, its 95 % interval sits under the number it qualifies.
-        let under = match r.mc.as_ref().and_then(|m| m.as_ref().ok()).filter(|m| m.mode == p.source) {
-            Some(m) => format!("95 %: {:.1} to {:.1} % (scatter of the analyses)", m.fe_pct.lo95, m.fe_pct.hi95),
-            None => format!("{:.3} g Fe per 100 g initial", f.fe_elem),
-        };
-        theme::kpi(ui, "Apparent Fe deficit", &f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), &under, c.iron);
-        theme::kpi(ui, "Sum of yields", &format!("{:.3}", f.sum_y), "1.000 is full recovery", c.teal);
-        theme::kpi(ui, "Fit RMSE", &format!("{:.3}", f.rmse), &format!("wt.% over {} fitted oxides", f.n_fit), c.blue);
-        let ok = f.status == "Solved; inspect fit";
-        let note = if ok { "check the residuals below" } else { f.status.as_str() };
-        theme::kpi(ui, &format!("Fit ({})", p.source.label()), if ok { "Solved" } else { "Check" }, note, if ok { c.good } else { c.warn });
-    });
+    // With Monte Carlo of this fit, its 95 % interval sits under the number it qualifies.
+    let under = match r.mc.as_ref().and_then(|m| m.as_ref().ok()).filter(|m| m.mode == p.source) {
+        Some(m) => format!("95 %: {:.1} to {:.1} % (scatter only)", m.fe_pct.lo95, m.fe_pct.hi95),
+        None => format!("{:.3} g Fe per 100 g initial", f.fe_elem),
+    };
+    let ok = f.status == "Solved; inspect fit";
+    let tiles = [
+        ("Apparent Fe deficit".to_string(), f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), under, c.iron, "Iron of the starting material that the phases of the run product do not account for, in % of the iron loaded. Negative means an apparent gain. Fe is never fitted, so this is a result, not a fitting parameter. After Monte Carlo, the 95 % interval under it carries the scatter of the analyses and the entered uncertainties only, not systematic errors."),
+        ("Sum of yields".into(), format!("{:.3}", f.sum_y), "1.000 is full recovery".into(), c.teal, "g of all phases per g of starting material. Below 1: mass is missing (lost iron, volatiles, an unanalysed phase). Above 1: a composition or a phase is off."),
+        ("Fit RMSE".into(), format!("{:.3}", f.rmse), format!("wt.% over {} fitted oxides", f.n_fit), c.blue, "Root mean square of calculated minus loaded, over the fitted oxides. Compare it with the analytical scatter of the phases: a much larger value means the phases do not add up to the starting material."),
+        (format!("Fit ({})", p.source.label()), (if ok { "Solved" } else { "Check" }).into(), if ok { "check the residuals below".into() } else { f.status.clone() }, if ok { c.good } else { c.warn }, "The fit chosen under Fit settings: its numbers are in these tiles and are the ones to report. Solved means the calculation went through, not that the result is right: look at the residuals and the comparison below."),
+    ];
+    // Framed tiles do not wrap in a wrapping row, and one that overflows widens the whole page: as many columns as fit instead.
+    let n = match (ui.available_width() / 190.0) as usize { 0 | 1 => 1, 2 | 3 => 2, _ => 4 };
+    for row in tiles.chunks(n) {
+        ui.columns(n, |cols| {
+            for (ui, (label, value, note, color, hover)) in cols.iter_mut().zip(row) {
+                theme::kpi(ui, label, value, note, *color).on_hover_text(*hover);
+            }
+        });
+        ui.add_space(4.0);
+    }
     ui.add_space(8.0);
     theme::card(ui, "Retained phase modes", |ui| {
         let cols = [c.teal, c.blue, c.slate, c.iron, c.good, c.warn];
@@ -1524,10 +1577,15 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             Err(e) => theme::num_cell(ui, egui::RichText::new("-").weak()).on_hover_text(e),
         };
     };
-    egui::Grid::new("summary").striped(true).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt("summary scroll").show(ui, |ui| egui::Grid::new("summary").striped(true).show(ui, |ui| {
         crate::theme::head(ui, "Quantity");
         for (m, _) in &r.fits {
-            crate::theme::head_num(ui, m.label());
+            if *m == p.source {
+                let accent = theme::pal(ui).accent;
+                theme::num_cell(ui, egui::RichText::new(m.label()).font(theme::bold(12.0)).color(accent)).on_hover_text("The fit chosen under Fit settings: the one to report.");
+            } else {
+                crate::theme::head_num(ui, m.label());
+            }
         }
         ui.end_row();
         let rows: Vec<(&str, Box<dyn Fn(&mb_core::balance::Fit) -> String>)> = vec![
@@ -1563,7 +1621,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             }
             ui.end_row();
         }
-    });
+    }));
     ui.label("The closed, Fe-included column is a comparator only: it imposes mass closure and so cannot test for a deficit.");
     for (m, f) in &r.fits {
         match f {
@@ -1596,7 +1654,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
         }
     }
     crate::theme::fold("Oxide residuals as a table (calculated - target; * = fitted)").show(ui, |ui| {
-        egui::Grid::new("resid").striped(true).show(ui, |ui| {
+        egui::ScrollArea::horizontal().id_salt("resid scroll").show(ui, |ui| egui::Grid::new("resid").striped(true).show(ui, |ui| {
             crate::theme::head(ui, "Oxide");
             for (m, _) in &r.fits {
                 crate::theme::head_num(ui, m.label());
@@ -1617,7 +1675,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                 }
                 ui.end_row();
             }
-        });
+        }));
     });
     if let Some(x) = &r.restore {
         ui.add_space(14.0);
@@ -1629,10 +1687,10 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             Ok(x) => {
                 let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return jump };
                 ui.label(format!(
-                    "{}. Restored melt FeOT/MgO {:.6} (analytic root {:.6}); Fe closure {:.1e} (restored iron minus loaded iron: near zero means the restoration accounts for all of it). Non-Fe inventories are held fixed; this is not a recovered equilibrium assemblage.",
-                    x.status, x.z, x.z_direct, x.fe_closure
+                    "{}. Restored melt FeOT/MgO {:.6} (analytic root {:.6}); Fe closure {} (restored iron minus loaded iron: near zero means the restoration accounts for all of it). Non-Fe inventories are held fixed; this is not a recovered equilibrium assemblage.",
+                    x.status, x.z, x.z_direct, if x.fe_closure.abs() < 1e-12 { "0".to_string() } else { format!("{:.1e}", x.fe_closure) }
                 ));
-                egui::Grid::new("restore").striped(true).show(ui, |ui| {
+                egui::ScrollArea::horizontal().id_salt("restore scroll").show(ui, |ui| egui::Grid::new("restore").striped(true).show(ui, |ui| {
                     for h in ["Phase", "k (total Fe)", "K_D (Fe2+-Mg)", "Equilibrium K_D", "Measured FeOT", "Restored FeOT", "Fe added per old mass", "Measured mode (wt.%)", "Restored mode (wt.%)"] {
                         if matches!(h, "Phase" | "Equilibrium K_D") {
                             crate::theme::head(ui, h);
@@ -1672,7 +1730,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                         theme::num_cell(ui, format!("{:.3}", 100.0 * x.modes[j]));
                         ui.end_row();
                     }
-                });
+                }));
                 for n in project::exchange_notes(p) {
                     theme::bullet(ui, format!("{n}"));
                 }

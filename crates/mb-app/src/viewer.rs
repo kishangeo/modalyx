@@ -287,9 +287,9 @@ impl App {
         let describe = |im: &Image, doc: &Doc| {
             format!("{}   x{}   {} linked, {} more in field", im.name, im.mag, count(im, doc, Status::LinkedInField), count(im, doc, Status::InField))
         };
-        ui.horizontal_wrapped(|ui| {
+        egui::ScrollArea::horizontal().id_salt("image tools").show(ui, |ui| ui.horizontal_wrapped(|ui| {
             let current = describe(&self.doc.images[self.img], &self.doc);
-            crate::theme::combo("image").selected_text(current).width(520.0).show_ui(ui, |ui| {
+            crate::theme::combo("image").selected_text(current).width(ui.available_width().min(520.0)).show_ui(ui, |ui| {
                 for k in 0..self.doc.images.len() {
                     let label = describe(&self.doc.images[k], &self.doc);
                     crate::theme::pick(ui, &mut self.img, k, label);
@@ -353,7 +353,9 @@ impl App {
             let flags = crate::spots::outlier_flags(&self.doc.spots);
             let odd: Vec<usize> = (0..flags.len()).filter(|&i| flags[i].is_some()).collect();
             if !odd.is_empty() {
-                ui.label(format!("  outliers ({})", odd.len()));
+                let open = odd.iter().filter(|&&i| self.doc.spots[i].include && self.doc.spots[i].reason.trim().is_empty()).count();
+                ui.label(if open == odd.len() { format!("  outliers ({open})") } else { format!("  outliers ({}, {open} to review)", odd.len()) })
+                    .on_hover_text("Analyses that stand apart from the others of their phase. To review: still included and without a Reason / note, as counted on the Analyses page.");
                 let mut step = None;
                 if crate::theme::link(ui, "\u{25c0} previous").clicked() {
                     step = Some(false);
@@ -393,9 +395,9 @@ impl App {
                     }
                 }
             }
-        });
+        }));
         // A row of their own: sliders do not wrap, and an overfull row would widen the whole page.
-        ui.horizontal(|ui| {
+        egui::ScrollArea::horizontal().id_salt("image levels").show(ui, |ui| ui.horizontal(|ui| {
             let before = (self.bright, self.contrast);
             ui.label("brightness");
             crate::theme::slider(ui, &mut self.bright, -255.0..=255.0, false, Some(0));
@@ -415,8 +417,10 @@ impl App {
                     self.tex = Some((path.clone(), Ok(t)));
                 }
             }
-            ui.weak("display only; the file is not changed");
-        });
+            if ui.available_width() > 240.0 {
+                ui.weak("display only; the file is not changed");
+            }
+        }));
         let im = self.doc.images[self.img].clone();
         ui.label(format!(
             "{} {}; {:.4} um/pixel; scan rotation {} deg; centre X {:.4} Y {:.4} mm; position file names {} points.",

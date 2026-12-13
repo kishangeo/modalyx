@@ -1,3 +1,23 @@
+## 0.4.10
+
+- Analyses page: the selection bar has a reason / note box. Exclude writes the reason typed there into Reason / note of every selected analysis, and Set note writes it without excluding, so a decision on several outliers is recorded at once.
+- Mass balance page: in a narrow window the page no longer grows wider than the window. The four result tiles share the width (four in a row, or two by two), text wraps to it, and only the wide tables (comparison of fits, oxide residuals, Fe restoration) scroll sideways. The bars of the retained modes shrink with the window.
+- Mass balance page: the column of the fit to report is highlighted in the comparison table, and each result tile explains its number on hover.
+- Analyses page: Enter in the reason / note box or the population box of the selection bar applies it, like the button beside it.
+- Images page: the image list and the brightness and contrast row fit a narrow window.
+- Analyses page: the numbered steps of the Start here box wrap in a narrow window instead of running off its edge.
+- After Calculate the status bar gives the result of the reported fit (Fe deficit, sum of yields, RMSE) instead of keeping the previous message.
+- Mass balance page: the Monte Carlo interval under the Fe deficit fits on one line, so the four tiles have the same height; what the interval carries is in the tile's hover text.
+- Phases page: Paste a composition fills a directly entered phase from a column copied out of a spreadsheet or a paper, as on the Charge page.
+- Secondary standards: Paste a reference composition fills the reference of a standard in the same way.
+- Charge page: Notes is a two-line field, so a longer note is not cut off.
+- The phase lists (Name as..., Phase, Type) open taller: about seventeen of the thirty choices show at once instead of nine.
+- Monte Carlo charts: the axes carry more tick labels, so a narrow distribution is not left with a single number on its axis.
+- Fe restoration: a closure of rounding size is written as 0 instead of 0.0e0.
+- Manual page: Search the manual lists the sections that contain the words typed, with the number of lines that do, marks those lines in the text, opens the first section on Enter and scrolls to the first marked line. In a narrow window the contents become a list above the text instead of a column beside it.
+- Phases page: a minor analyte that every analysis reports as zero reads "not detected" instead of 0.000 ± 0.000.
+- Images page: the outlier count also says how many are still to review, the same number as on the Analyses page. In a very narrow window the two toolbars scroll sideways instead of being cut off.
+
 ## 0.4.9
 
 - Charge page: Paste a composition fills a starting material from a column copied out of a spreadsheet (names and values, or bare values in table order, decimal comma included), instead of typing fourteen values.

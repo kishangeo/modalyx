@@ -251,27 +251,30 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
 }
 
 /// A headline number with its label and a line of context.
-pub fn kpi(ui: &mut egui::Ui, label: &str, value: &str, note: &str, color: Color32) {
+pub fn kpi(ui: &mut egui::Ui, label: &str, value: &str, note: &str, color: Color32) -> egui::Response {
     let p = pal(ui);
     egui::Frame::new().fill(p.card).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(14)).show(ui, |ui| {
-        ui.set_min_width(168.0);
+        ui.set_min_width(ui.available_width());
         ui.vertical(|ui| {
             ui.label(RichText::new(label).size(13.0).color(p.weak));
             ui.label(RichText::new(value).font(bold(27.0)).color(color));
             ui.label(RichText::new(note).size(12.0).color(p.weak));
         });
-    });
+    }).response
 }
 
 /// One row of a horizontal bar chart: label, bar (fraction 0..1), value.
 pub fn bar(ui: &mut egui::Ui, label: &str, frac: f64, value: &str, color: Color32) {
     let p = pal(ui);
     ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(150.0, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_min_width(150.0);
-            ui.add(egui::Label::new(label).truncate());
+        // Label and bar give way in a narrow window; the value (about 80 px) keeps its room.
+        let room = ui.available_width();
+        let name = (room * 0.3).clamp(70.0, 150.0);
+        ui.allocate_ui_with_layout(egui::vec2(name, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_width(name);
+            ui.add(egui::Label::new(label).truncate()).on_hover_text(label);
         });
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(280.0, 12.0), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2((room - name - 100.0).clamp(40.0, 280.0), 12.0), egui::Sense::hover());
         ui.painter().rect_filled(rect, CornerRadius::same(6), if ui.visuals().dark_mode { rgb(0x3A3A3C) } else { rgb(0xE3E3E8) });
         let mut fill = rect;
         fill.set_width(rect.width() * frac.clamp(0.0, 1.0) as f32);
@@ -332,7 +335,7 @@ pub fn link(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
 
 /// Drop-down menu marked with a small up and down chevron instead of egui's triangle.
 pub fn combo(id: impl std::hash::Hash) -> egui::ComboBox {
-    egui::ComboBox::from_id_salt(id).icon(|ui, rect, v, _open, _side| {
+    egui::ComboBox::from_id_salt(id).height(440.0).icon(|ui, rect, v, _open, _side| {
         let (c, w, h) = (rect.center(), 3.5, 3.0);
         let s = Stroke::new(1.5_f32, v.fg_stroke.color);
         for d in [-1.0_f32, 1.0] {

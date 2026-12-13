@@ -2,7 +2,7 @@
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
-Modalyx turns electron microprobe (EPMA) spot analyses of an experimental charge into phase compositions, phase proportions and a signed estimate of how much iron the charge lost or gained. This manual follows the order of the sidebar: Analyses, Images, Phases, Charge, Mass balance, and then Run series, which compares several saved projects. The same text is available inside the application under Manual.
+Modalyx turns electron microprobe (EPMA) spot analyses of an experimental charge into phase compositions, phase proportions and a signed estimate of how much iron the charge lost or gained. This manual follows the order of the sidebar: Analyses, Images, Phases, Charge, Mass balance, and then Run series, which compares several saved projects. The same text is available inside the application under Manual, where the box Search the manual above the contents lists the sections that contain the words typed, with the number of lines that do; those lines are marked in the text, Enter opens the first section listed, and a section opened from a search scrolls to its first marked line.
 
 All screenshots use the synthetic demo session in the examples folder of the repository. No laboratory data are shown.
 
@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.9_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.10_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -58,7 +58,7 @@ The window has three parts.
 
 - The sidebar on the left lists the five steps of the workflow in order, followed by Run series (section 13). The number on the right of a step is a count: analyses included out of analyses imported, images found, phases defined, and the Fe deficit once a balance has been calculated.
 - The page in the middle belongs to the selected step. Its title and a one-line description are at the top. The one orange button on a page is the usual next action.
-- The status bar at the bottom reports what the last action did, for example how many analyses were imported. On its right it lists the main keyboard shortcuts, and it shows Unsaved changes whenever the project differs from the file last saved or opened.
+- The status bar at the bottom reports what the last action did, for example how many analyses were imported, or the Fe deficit, sum of yields and RMSE after Calculate. On its right it lists the main keyboard shortcuts, and it shows Unsaved changes whenever the project differs from the file last saved or opened.
 
 A small dot on the number of a step means that something on that page needs a look. Hover over the step to read why.
 
@@ -238,8 +238,9 @@ Click a row to select it. Ctrl-click adds a row to the selection or takes it out
 | Control of the bar | What it does to the selected rows |
 |---|---|
 | Name as... | Gives them all the chosen phase name. |
-| Include, Exclude | Ticks or unticks Use. |
-| population and Set population | Writes the label typed in the box into Population. |
+| Include, Exclude | Ticks or unticks Use. A reason typed in the reason / note box is written into Reason / note by Exclude. |
+| reason / note and Set note | Writes the text typed in the box into Reason / note, for example why a flagged analysis stays in. Enter in the box does the same. |
+| population and Set population | Writes the label typed in the box into Population. Enter in the box does the same. |
 | Clear selection | Deselects the rows. Nothing else changes. |
 
 ![The Outliers filter: the cracked olivine, left out by its total, and the mixed spot, selected, with the bar for the selection](img/14-analyses-outliers.png)
@@ -293,7 +294,7 @@ Type a label in Population to keep groups of one phase apart. Analyses named Oli
 
 A reference material measured with the session, for example a mineral or glass standard run as an unknown, is named Standard in the Phase column. Such an analysis is never ticked by the naming and never enters a phase mean, even when Use is ticked by hand. Its Population is the name of the standard, so several standards can be kept apart.
 
-While any analysis is named Standard, the box Secondary standards appears above the table. For each standard it lists the measured mean and standard deviation of every component. Type the accepted composition in the Reference column to see two checks.
+While any analysis is named Standard, the box Secondary standards appears above the table. For each standard it lists the measured mean and standard deviation of every component. Type the accepted composition in the Reference column to see two checks, or open Paste a reference composition under the tables, paste the composition copied from a spreadsheet or a certificate, and press Fill with the name of the standard.
 
 | Column | Meaning |
 |---|---|
@@ -360,7 +361,7 @@ A warning appears above the image when points are named by the position file but
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
 | auto | Sets brightness and contrast so that the darkest and brightest 1 % of the picture reach black and white. Useful for flat, grey images in which the phases are hard to tell apart. |
 | reset | Returns to the picture as stored. |
-| outliers: previous, next | Shown when analyses are flagged as outliers (section 5). Each press selects the next flagged analysis and shows the image it lies on, so every one can be judged where it sits. The status bar names the analysis and the oxide that sets it apart. |
+| outliers: previous, next | Shown when analyses are flagged as outliers (section 5). The number counts all flagged analyses; "to review" beside it counts those still included and without a Reason / note, as on the Analyses page. Each press selects the next flagged analysis and shows the image it lies on, so every one can be judged where it sits. The status bar names the analysis and the oxide that sets it apart. |
 | Save annotated image (SVG), (PNG) | Writes the whole image with everything drawn on it (see below). |
 
 Brightness and contrast change the display only. The image file is never altered, and the settings are not part of the project.
@@ -423,7 +424,7 @@ The Phases page holds one column per phase. These compositions are what the mass
 | Restore Fe | Whether lost iron is given back to this phase in the restoration. |
 | Target k | Optional. Fixes the ratio (FeOT/MgO of the phase) / (FeOT/MgO of the melt) instead of taking it from the measured compositions. |
 | Analyses (n) | The number of analyses in the mean, or entered for a typed composition. Hover to list the points. |
-| Minor analytes | Shown when the analyses hold oxides outside the fourteen components, such as NiO: the mean, the standard deviation and the number of analyses of each. They are reported here, in the CSV report and on the Final sheet of the workbook. In the balance they stay together in Other, unless one is given a row of its own. |
+| Minor analytes | Shown when the analyses hold oxides outside the fourteen components, such as NiO: the mean, the standard deviation and the number of analyses of each ("not detected" where every analysis reports zero). They are reported here, in the CSV report and on the Final sheet of the workbook. In the balance they stay together in Other, unless one is given a row of its own. |
 | NiO (own row), and others | One row for every minor oxide that has its own balance row (section 8). Build phase means fills it from the analyses; for a phase entered by hand, type the value. The amount is part of Other. |
 | SiO2 ... CO2 | The composition in wt.%. Hover over a value to see its standard deviation. |
 | Total | The sum of the column. |
@@ -446,7 +447,7 @@ The value is shown on the Formula line and on the Mineral formulae sheet of the 
 
 ### Entering a phase by hand
 
-Add phase (direct entry) adds an empty column. Type the name, choose the type and enter the composition. Use this for a phase analysed elsewhere, for a published composition, or for a fluid entered as its own phase.
+Add phase (direct entry) adds an empty column. Type the name, choose the type and enter the composition. Use this for a phase analysed elsewhere, for a published composition, or for a fluid entered as its own phase. To fill such a column at once, open Paste a composition above the table, paste the composition copied from a spreadsheet or a paper (as on the Charge page, section 8), and press Fill with the name of the phase. The Fill buttons are offered for directly entered phases only: the mean of a phase built from analyses belongs to those analyses.
 
 Enter iron as FeOT, total iron as FeO. If you have FeO and Fe2O3, FeOT = FeO + 0.89981 x Fe2O3.
 
@@ -844,7 +845,7 @@ The last command is a quick first look at a session. It accepts suggestions with
 
 Before reporting a number, go through these checks.
 
-- Which fit to report? The one chosen under Fit settings as the fit used for restoration and Monte Carlo: its numbers are in the tiles at the top and in Copy summary. Choose it before looking at the numbers: Wet_MB for volatile-free charges or when H2O and CO2 are measured, Dry_MB when the volatile content of the melt is unknown, a selected fit when some oxides are unreliable (for example Na2O lost under the beam). The other fits are checks.
+- Which fit to report? The one chosen under Fit settings as the fit used for restoration and Monte Carlo: its numbers are in the tiles at the top and in Copy summary, and its column heading in the comparison table is highlighted. Choose it before looking at the numbers: Wet_MB for volatile-free charges or when H2O and CO2 are measured, Dry_MB when the volatile content of the melt is unknown, a selected fit when some oxides are unreliable (for example Na2O lost under the beam). The other fits are checks.
 - Do the fits agree? Wet_MB, Dry_MB and the two selected fits should give similar modes and a similar Fe deficit. A fit that disagrees usually points at one poorly measured or poorly chosen oxide.
 - Is the misfit small? An RMSE of a few tenths of a wt.% is typical of good data. A larger value means a phase is missing or a composition is wrong; open Oxide residuals to see which oxide carries it.
 - Is the sum of yields close to one? A sum well below one, beyond what the lost iron explains, means missing mass: an unanalysed phase, lost melt or volatiles.
