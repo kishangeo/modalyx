@@ -11,6 +11,7 @@ const CHECKING: &str = "...";
 static FOUND: Mutex<Option<String>> = Mutex::new(None);
 /// The in-program update: None before it is asked for, then CHECKING while downloading, "" once the
 /// installer runs, else the reason it failed.
+#[cfg(windows)]
 static GET: Mutex<Option<String>> = Mutex::new(None);
 
 fn numbers(v: &str) -> Vec<u32> {
@@ -111,22 +112,24 @@ pub fn ui(ui: &mut egui::Ui) {
             Some(v) if newer(v, env!("CARGO_PKG_VERSION")) => {
                 ui.label(format!("Version {v} is available."));
                 #[cfg(windows)]
-                // Read the state first: a lock held through the match would block install() below.
-                let got = GET.lock().unwrap().clone();
-                match got.as_deref() {
-                    None => {
-                        if ui.button("Download and install").on_hover_text("Downloads the installer of the new version and starts it. Modalyx then closes (asking first about unsaved changes) so that the installer can replace it.").clicked() {
-                            install(ui.ctx(), v.to_string());
+                {
+                    // Read the state first: a lock held through the match would block install() below.
+                    let got = GET.lock().unwrap().clone();
+                    match got.as_deref() {
+                        None => {
+                            if ui.button("Download and install").on_hover_text("Downloads the installer of the new version and starts it. Modalyx then closes (asking first about unsaved changes) so that the installer can replace it.").clicked() {
+                                install(ui.ctx(), v.to_string());
+                            }
                         }
-                    }
-                    Some(CHECKING) => {
-                        ui.spinner();
-                        ui.label("Downloading the installer...");
-                    }
-                    Some("") => drop(ui.label("Follow the installer to finish the update.")),
-                    Some(e) => {
-                        ui.label(e);
-                        ui.hyperlink_to("Open the download page", page);
+                        Some(CHECKING) => {
+                            ui.spinner();
+                            ui.label("Downloading the installer...");
+                        }
+                        Some("") => drop(ui.label("Follow the installer to finish the update.")),
+                        Some(e) => {
+                            ui.label(e);
+                            ui.hyperlink_to("Open the download page", page);
+                        }
                     }
                 }
                 #[cfg(not(windows))]
