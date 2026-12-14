@@ -529,12 +529,12 @@ impl App {
                             if let Some((ox, z)) = flags[i] {
                                 // A score, not wt.%: said in words, and in words only when it is off the scale.
                                 let text = if z.abs() >= 99.0 { format!("{} far {}", NAMES[ox], if z > 0.0 { "high" } else { "low" }) } else { format!("{} z {:+.1}", NAMES[ox], z) };
-                                ui.colored_label(ui.visuals().warn_fg_color, text).on_hover_text(format!(
+                                ui.label(crate::theme::sci_job(&text, 14.0, ui.visuals().warn_fg_color, false)).on_hover_text(crate::theme::sci(ui, &format!(
                                     "{} is {:.1} robust standard deviations from the median of the other {} analyses (modified z-score; flagged beyond 3.5). Look at the point before deciding.",
                                     NAMES[ox],
                                     z.abs(),
                                     r.phase
-                                ));
+                                )));
                             }
                         });
                         row.col(|ui| match r.hint.first().cloned() {
@@ -627,9 +627,9 @@ impl App {
         ui.horizontal(|ui| {
             for (label, value) in [("X", &mut self.chart_x), ("Y", &mut self.chart_y)] {
                 ui.label(label);
-                crate::theme::combo(("chart axis", label)).selected_text(value.clone()).show_ui(ui, |ui| {
+                crate::theme::combo(("chart axis", label)).selected_text(crate::theme::sci(ui, value)).show_ui(ui, |ui| {
                     for o in &options {
-                        crate::theme::pick(ui, value, o.clone(), o);
+                        crate::theme::pick(ui, value, o.clone(), crate::theme::sci(ui, o));
                     }
                 });
             }
@@ -642,8 +642,8 @@ impl App {
         let scope = ui.scope(|ui| { ui.visuals_mut().override_text_color = Some(c.weak); Plot::new("spot chart")
             .height(250.0)
             .legend(Legend::default())
-            .x_axis_label(self.chart_x.clone())
-            .y_axis_label(self.chart_y.clone())
+            .x_axis_label(crate::theme::sci_job(&self.chart_x, 14.0, c.weak, false))
+            .y_axis_label(crate::theme::sci_job(&self.chart_y, 14.0, c.weak, false))
             .allow_scroll(false)
             .show(ui, |pu| {
                 for (name, col) in &colors {

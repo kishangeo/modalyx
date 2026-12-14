@@ -43,6 +43,19 @@ pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// Escaped text with formulas and indices as SVG subscripts and superscripts (see theme::pieces).
+pub fn rich(s: &str) -> String {
+    use crate::theme::Script;
+    crate::theme::pieces(s)
+        .into_iter()
+        .map(|(t, k)| match k {
+            Script::Normal => esc(&t),
+            Script::Sub => format!("<tspan baseline-shift=\"sub\" font-size=\"72%\">{}</tspan>", esc(&t)),
+            Script::Sup => format!("<tspan baseline-shift=\"super\" font-size=\"72%\">{}</tspan>", esc(&t)),
+        })
+        .collect()
+}
+
 pub fn hex(c: Rgb) -> String {
     format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
@@ -115,7 +128,7 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
     pad(&mut yl, &mut yh);
     let px = |x: f64| l + (x - xl) / (xh - xl) * (r - l);
     let py = |y: f64| b - (y - yl) / (yh - yl) * (b - t);
-    let _ = write!(s, "<text x=\"{:.1}\" y=\"20\" {FONT} font-size=\"13\" font-weight=\"bold\">{}</text>", l, esc(&c.title));
+    let _ = write!(s, "<text x=\"{:.1}\" y=\"20\" {FONT} font-size=\"13\" font-weight=\"bold\">{}</text>", l, rich(&c.title));
     // Grid and axis numbers.
     for (v, label) in ticks(yl, yh) {
         let _ = write!(s, "<line x1=\"{l:.1}\" x2=\"{r:.1}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#e2e2e2\"/><text x=\"{1:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"end\">{3}</text>", py(v), l - 6.0, py(v) + 4.0, label);
@@ -128,9 +141,9 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
         for (k, name) in c.cats.iter().enumerate() {
             let x = px(k as f64);
             if c.cats.len() > 6 {
-                let _ = write!(s, "<text {FONT} font-size=\"11\" text-anchor=\"end\" transform=\"translate({x:.1} {:.1}) rotate(-40)\">{}</text>", b + 14.0, esc(name));
+                let _ = write!(s, "<text {FONT} font-size=\"11\" text-anchor=\"end\" transform=\"translate({x:.1} {:.1}) rotate(-40)\">{}</text>", b + 14.0, rich(name));
             } else {
-                let _ = write!(s, "<text x=\"{x:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\" text-anchor=\"middle\">{}</text>", b + 18.0, esc(name));
+                let _ = write!(s, "<text x=\"{x:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\" text-anchor=\"middle\">{}</text>", b + 18.0, rich(name));
             }
         }
     }
@@ -158,14 +171,14 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
         let _ = write!(s, "<line x1=\"{0:.2}\" x2=\"{0:.2}\" y1=\"{t:.1}\" y2=\"{b:.1}\" stroke=\"#222\" stroke-dasharray=\"5 3\"/>", px(*v));
     }
     for (x, y, text) in &c.labels {
-        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\">{}</text>", px(*x) + 7.0, py(*y) - 6.0, esc(text));
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\">{}</text>", px(*x) + 7.0, py(*y) - 6.0, rich(text));
     }
     let _ = write!(s, "<rect x=\"{l:.1}\" y=\"{t:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"#222\"/>", r - l, b - t);
-    let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"12\" text-anchor=\"middle\">{}</text>", (l + r) / 2.0, H - 8.0, esc(&c.x));
-    let _ = write!(s, "<text {FONT} font-size=\"12\" text-anchor=\"middle\" transform=\"translate({:.1} {:.1}) rotate(-90)\">{}</text>", x0 + 16.0, (t + b) / 2.0, esc(&c.y));
+    let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"12\" text-anchor=\"middle\">{}</text>", (l + r) / 2.0, H - 8.0, rich(&c.x));
+    let _ = write!(s, "<text {FONT} font-size=\"12\" text-anchor=\"middle\" transform=\"translate({:.1} {:.1}) rotate(-90)\">{}</text>", x0 + 16.0, (t + b) / 2.0, rich(&c.y));
     for (k, q) in legend.iter().enumerate() {
         let y = t + 10.0 + 18.0 * k as f64;
-        let _ = write!(s, "<circle cx=\"{:.1}\" cy=\"{y:.1}\" r=\"4.5\" fill=\"{}\"/><text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\">{}</text>", r + 14.0, hex(q.color), r + 24.0, y + 4.0, esc(&q.name));
+        let _ = write!(s, "<circle cx=\"{:.1}\" cy=\"{y:.1}\" r=\"4.5\" fill=\"{}\"/><text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\">{}</text>", r + 14.0, hex(q.color), r + 24.0, y + 4.0, rich(&q.name));
     }
 }
 
@@ -221,7 +234,7 @@ mod tests {
             ..Default::default()
         };
         let s = chart(&[c]);
-        assert!(s.contains("&lt;test&gt;") && s.matches("<rect").count() == 4 && s.contains(">FeOT<"));
+        assert!(s.contains("&lt;test&gt;") && s.matches("<rect").count() == 4 && s.contains(">FeO<tspan baseline-shift=\"super\" font-size=\"72%\">T</tspan><") && s.contains("SiO<tspan baseline-shift=\"sub\""));
         let png = png(&s, 3.125).unwrap();
         let im = image::load_from_memory(&png).unwrap().to_rgba8();
         assert_eq!((im.width(), im.height()), (1750, 1250));

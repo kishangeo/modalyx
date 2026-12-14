@@ -424,7 +424,7 @@ impl App {
         }));
         let im = self.doc.images[self.img].clone();
         ui.label(format!(
-            "{} {}; {:.4} um/pixel; scan rotation {} deg; centre X {:.4} Y {:.4} mm; position file names {} points.",
+            "{} {}; {:.4} \u{b5}m/pixel; scan rotation {}\u{b0}; centre X {:.4} Y {:.4} mm; position file names {} points.",
             im.signal, im.time, im.pixel_um, im.rotation + 0.0, im.stage[0], im.stage[1], im.links.len()
         ));
         ui.horizontal_wrapped(|ui| {

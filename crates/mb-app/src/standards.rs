@@ -125,7 +125,7 @@ impl App {
                     }
                     ui.end_row();
                     for r in &rows {
-                        ui.label(NAMES[r.oxide]);
+                        ui.label(crate::theme::sci(ui, NAMES[r.oxide]));
                         crate::theme::num(ui, None, egui::DragValue::new(&mut refc[r.oxide]).speed(0.01).range(0.0..=100.0).max_decimals(3));
                         ui.label(format!("{:.3}", r.mean));
                         ui.label(r.sd.map_or(String::new(), |v| format!("{v:.3}")));

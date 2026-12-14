@@ -93,3 +93,4 @@ footer { padding: 36px 0 48px; color: var(--muted); font-size: 14px; }
   .manual img { max-width: 100%; max-height: 200mm; }
   .manual code { font: 12pt "Times New Roman", Times, serif; color: #000; background: none; }
 }
+sub, sup { line-height: 0; font-size: 72%; }

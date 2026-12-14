@@ -11,9 +11,21 @@ Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 import glob, html, os, re, shutil, subprocess, tempfile
 
 
+# The elements of theme.rs (crates/mb-app): oxide formulas, ions and FeOT are set as in the app.
+ELEM = "|".join(sorted("H Li B C O F Na Mg Al Si P S Cl K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Rb Sr Y Zr Nb Mo Sn Cs Ba La Ce Pr Nd Sm Eu Gd Dy Er Yb Lu Hf Ta Pb Th".split(), key=len, reverse=True))
+
+
+def sci(text):
+    """SiO2 -> SiO<sub>2</sub>, Fe3+ -> Fe<sup>3+</sup>, FeOT -> FeO<sup>T</sup>, K_D -> K<sub>D</sub>."""
+    text = re.sub(r"\bFeOT\b", "FeO<sup>T</sup>", text)
+    text = re.sub(rf"\b({ELEM})(\d\+)", r"\1<sup>\2</sup>", text)
+    text = re.sub(r"\bK_D\b", "K<sub>D</sub>", text)
+    return re.sub(rf"\b(?:(?:{ELEM})\d*){{2,}}\b", lambda m: re.sub(r"(\d+)", r"<sub>\1</sub>", m[0]) if re.search(r"\d", m[0]) else m[0], text)
+
+
 def esc(text):
-    """Escaped text, with `code` kept as code."""
-    return re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(text))
+    """Escaped text, with `code` kept as code and formulas set with sub- and superscripts."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", sci(html.escape(text)))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")

@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.12_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.13_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -82,7 +82,7 @@ Below the steps, Manual opens this text (Save the manual as PDF, above its conte
 | Load demo session | Loads a synthetic microprobe session that is built into the program: 25 analyses, one BSE image and the starting composition. Use it to try every step (section 4). |
 | Load synthetic example | Loads a two-phase case with a known answer, calculates it and opens the Mass balance page. |
 | Light theme / Dark theme | Switches the colours. |
-| Check for updates | Desktop application only. Asks the website for the newest version number and shows the answer on the Methods page, with a link to the download when a newer version exists. Nothing is sent, and nothing is asked unless the button is pressed. |
+| Check for updates | Desktop application only. Asks the website for the newest version number and shows the answer on the Methods page. When a newer version exists, Windows offers Download and install: the installer is downloaded and started from inside Modalyx, which then closes (asking first about unsaved changes) so that the installer can replace it. On macOS and Linux a link opens the download page. Nothing is sent, and nothing is asked unless the button is pressed. |
 
 You can also drop a session folder, a project file, a saved run series or a table (CSV or Excel) onto the window.
 
@@ -298,7 +298,7 @@ While any analysis is named Standard, the box Secondary standards appears above 
 
 | Column | Meaning |
 |---|---|
-| Recovery (%) | 100 x measured mean / reference. |
+| Recovery (%) | 100 × measured mean / reference. |
 | First to last (%) | The last analysis minus the first, in % of the reference: a sign of drift through the session. The analyses are ordered by their time, then by sample and point number. |
 
 Where the reference is at least 1 wt.%, a deviation within 2 % is shown in green, within 5 % in amber and beyond that in red. Below 1 wt.% the values are not coloured, because the relative error of the probe is large there. These limits are a guide for the eye, not an acceptance rule of any laboratory. The reference compositions are saved with the project. Copy standards table (Markdown) puts the table on the clipboard, and the Excel workbook has it on the sheet Standards.
@@ -449,7 +449,7 @@ The value is shown on the Formula line and on the Mineral formulae sheet of the 
 
 Add phase (direct entry) adds an empty column. Type the name, choose the type and enter the composition. Use this for a phase analysed elsewhere, for a published composition, or for a fluid entered as its own phase. To fill such a column at once, open Paste a composition above the table, paste the composition copied from a spreadsheet or a paper (as on the Charge page, section 8), and press Fill with the name of the phase. The Fill buttons are offered for directly entered phases only: the mean of a phase built from analyses belongs to those analyses.
 
-Enter iron as FeOT, total iron as FeO. If you have FeO and Fe2O3, FeOT = FeO + 0.89981 x Fe2O3.
+Enter iron as FeOT, total iron as FeO. If you have FeO and Fe2O3, FeOT = FeO + 0.89981 × Fe2O3.
 
 Leave H2O and CO2 at zero when they were not measured and work on the dry basis (section 11).
 
@@ -539,7 +539,7 @@ The bars below are the retained phase modes: the yields scaled to sum to 100 wt.
 
 For each fitted oxide, the starting composition must equal the sum of the phase compositions multiplied by their yields. The yields are found by least squares and cannot be negative. Iron is never fitted. The sum of the yields is not forced to one, because a charge that lost material should not be made to close.
 
-The Fe deficit follows afterwards: D = FeOT loaded - sum of (yield x FeOT of each phase). As a percentage, 100 x D / FeOT loaded. As elemental iron, D x 55.845 / 71.844.
+The Fe deficit follows afterwards: D = FeOT loaded − sum of (yield × FeOT of each phase). As a percentage, 100 × D / FeOT loaded. As elemental iron, D × 55.845 / 71.844.
 
 ### The five fits
 
@@ -894,8 +894,8 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Yield | y, grams of a phase per gram loaded. Not forced to sum to one. |
 | Retained mode | The yield of a phase divided by the sum of the yields. |
 | Fit | Minimises the sum over fitted oxides of ((calculated - loaded) / scale) squared, with every yield zero or positive. |
-| Fe deficit | D = FeOT loaded - sum of (yield x FeOT). Percent = 100 D / FeOT loaded. Elemental Fe = D x 55.845 / 71.844. |
-| Total iron | FeOT = FeO + 0.89981 x Fe2O3. |
+| Fe deficit | D = FeOT loaded − sum of (yield × FeOT). Percent = 100 D / FeOT loaded. Elemental Fe = D × 55.845 / 71.844. |
+| Total iron | FeOT = FeO + 0.89981 × Fe2O3. |
 | Fe restoration | k = (FeOT/MgO) phase / (FeOT/MgO) melt. Restored FeOT of a phase = k x z x MgO, with z, the melt FeOT/MgO, solved so that the phases hold the loaded iron. |
 | Total rule | 98.5 to 101.5 wt.% inclusive, nominally anhydrous minerals only. |
 | Outlier flag | Modified z-score 0.6745 x (value - median) / MAD above 3.5 in any oxide with a median of at least 0.5 wt.%, within one phase and population of five or more analyses. |

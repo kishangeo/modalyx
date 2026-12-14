@@ -65,10 +65,16 @@ fn cells(row: &str) -> Vec<String> {
     row.trim().trim_matches('|').replace("\\|", "\u{1}").split('|').map(|c| c.trim().replace('\u{1}', "|")).collect()
 }
 
-/// Text of the manual, with a faint accent background when it contains the search words `q`.
-fn mark(ui: &egui::Ui, q: &str, t: &str) -> RichText {
-    let r = RichText::new(t);
-    if !q.is_empty() && t.to_lowercase().contains(q) { r.background_color(theme::pal(ui).accent.gamma_multiply(0.3)) } else { r }
+/// Text of the manual with formulas set properly (SiO2, K_D, Fe3+), and a faint accent background
+/// when it contains the search words `q`.
+fn mark(ui: &egui::Ui, q: &str, t: &str) -> egui::text::LayoutJob {
+    let mut job = theme::sci(ui, &t.replace("+/-", "\u{b1}"));
+    if !q.is_empty() && t.to_lowercase().contains(q) {
+        for s in &mut job.sections {
+            s.format.background = theme::pal(ui).accent.gamma_multiply(0.3);
+        }
+    }
+    job
 }
 
 fn table(ui: &mut egui::Ui, id: usize, rows: &[&str], q: &str) {
@@ -78,7 +84,7 @@ fn table(ui: &mut egui::Ui, id: usize, rows: &[&str], q: &str) {
         egui::Grid::new(("manual table", id)).striped(true).max_col_width(width).spacing([18.0, 8.0]).show(ui, |ui| {
             for (k, row) in rows.iter().filter(|r| !r.contains("---")).enumerate() {
                 for c in cells(row) {
-                    ui.add(egui::Label::new(if k == 0 { RichText::new(c).font(theme::bold(15.0)) } else { mark(ui, q, &c) }).wrap());
+                    ui.add(egui::Label::new(if k == 0 { theme::sci_job(&c, 15.0, ui.visuals().strong_text_color(), true) } else { mark(ui, q, &c) }).wrap());
                 }
                 ui.end_row();
             }
@@ -189,7 +195,7 @@ impl App {
                     ui.add_space(3.0);
                 } else if let Some(t) = line.strip_prefix("### ") {
                     ui.add_space(10.0);
-                    ui.label(RichText::new(t).font(theme::bold(17.0)));
+                    ui.label(theme::sci_job(t, 17.0, ui.visuals().strong_text_color(), true));
                 } else if let Some(t) = line.strip_prefix("- ") {
                     theme::bullet(ui, mark(ui, &q, t));
                 } else if let Some(t) = line.strip_prefix("> ") {
@@ -203,7 +209,7 @@ impl App {
                         ui.add_space(4.0);
                         ui.add(egui::Image::new(&t).fit_to_exact_size(egui::vec2(w, w * t.size_vec2().y / t.size_vec2().x)).corner_radius(egui::CornerRadius::same(8)));
                     }
-                    ui.label(RichText::new(caption).size(13.0).color(c.weak));
+                    ui.label(theme::sci_job(caption, 13.0, c.weak, false));
                     ui.add_space(4.0);
                 } else {
                     ui.add(egui::Label::new(mark(ui, &q, line)).wrap());

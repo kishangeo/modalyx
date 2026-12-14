@@ -643,6 +643,13 @@ impl App {
                 Ok(f) => format!("Calculated ({}): Fe deficit {}, sum of yields {:.3}, RMSE {:.3} wt.%.", source.label(), f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), f.sum_y, f.rmse),
                 Err(e) => format!("{} was not solved: {e}.", source.label()),
             };
+            if mc {
+                self.status += &match self.results.as_ref().and_then(|r| r.mc.as_ref()) {
+                    Some(Ok(m)) => format!(" Monte Carlo: Fe deficit 95 % interval {:.1} to {:.1} %, from the scatter of the analyses only.", m.fe_pct.lo95, m.fe_pct.hi95),
+                    Some(Err(e)) => format!(" Monte Carlo did not run: {e}."),
+                    None => String::new(),
+                };
+            }
         }
     }
 
@@ -791,7 +798,8 @@ impl App {
             }
         }
         self.doc.images.sort_by(|a, b| a.name.cmp(&b.name));
-        self.status += &format!(" {} BSE images with calibration.", self.doc.images.len());
+        let n = self.doc.images.len();
+        self.status += &format!(" {n} BSE image{} with calibration.", if n == 1 { "" } else { "s" });
     }
 
     fn add_spots(&mut self, new: Vec<Spot>) {
@@ -969,7 +977,7 @@ impl App {
         // Phases built from analyses are left out: their mean belongs to those analyses.
         if p.phases.iter().any(|e| e.spots.is_empty()) {
             crate::theme::fold("Paste a composition").show(ui, |ui| {
-                ui.label("For a directly entered phase: copy its composition from a spreadsheet or a paper and paste it here, as a column with or without the oxide names beside it, or a row of names over a row of values. Bare numbers are read in the order of the table below, SiO2 to CO2.");
+                ui.label(theme::sci(ui, "For a directly entered phase: copy its composition from a spreadsheet or a paper and paste it here, as a column with or without the oxide names beside it, or a row of names over a row of values. Bare numbers are read in the order of the table below, SiO2 to CO2."));
                 ui.add(egui::TextEdit::multiline(&mut self.paste).desired_rows(5).desired_width(320.0).hint_text("SiO2\t40.5\nFeO\t13.7\nMgO\t45.1\n..."));
                 ui.horizontal_wrapped(|ui| {
                     for e in p.phases.iter_mut().filter(|e| e.spots.is_empty()) {
@@ -987,7 +995,7 @@ impl App {
                 });
             });
         }
-        ui.label(egui::RichText::new("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 x Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.").size(13.0).color(theme::pal(ui).weak));
+        ui.label(theme::sci_job("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 \u{d7} Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.", 13.0, theme::pal(ui).weak, false));
         ui.add_space(4.0);
         let mut remove = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
@@ -1026,7 +1034,7 @@ impl App {
                     crate::theme::check(ui, &mut e.phase.restore, "");
                 }
                 ui.end_row();
-                ui.strong("Target k").on_hover_text("Optional override of k = (FeOT/MgO) phase / (FeOT/MgO) melt. Needs an independent justification.");
+                ui.strong("Target k").on_hover_text(theme::sci(ui, "Optional override of k = (FeOT/MgO)_{phase} / (FeOT/MgO)_{melt}. Needs an independent justification."));
                 for e in &mut p.phases {
                     ui.horizontal(|ui| {
                         let mut on = e.phase.k_override.is_some();
@@ -1046,7 +1054,7 @@ impl App {
                 }
                 ui.end_row();
                 for i in 0..N {
-                    ui.strong(NAMES[i]);
+                    ui.label(theme::sci_strong(ui, NAMES[i]));
                     for e in &mut p.phases {
                         let sd = e.sd.map(|s| s[i]);
                         let r = theme::num(ui, Some(NUM.into()), dv(&mut e.phase.comp[i]));
@@ -1078,7 +1086,7 @@ impl App {
                 ui.strong("Formula");
                 for e in &p.phases {
                     let s = formula::summary(&e.choice, &e.phase.comp);
-                    ui.label(s.split(';').next().unwrap_or("").to_string()).on_hover_text(s);
+                    ui.label(s.split(';').next().unwrap_or("").to_string()).on_hover_text(theme::sci(ui, &s));
                 }
                 ui.end_row();
                 if p.phases.iter().any(|e| !e.minor.is_empty()) {
@@ -1095,7 +1103,7 @@ impl App {
                                 }
                             })
                             .collect();
-                        ui.label(lines.join("\n"));
+                        ui.label(theme::sci(ui, &lines.join("\n")));
                     }
                     ui.end_row();
                 }
@@ -1184,7 +1192,7 @@ impl App {
             ui.add_space(12.0);
             theme::card(ui, "Starting compositions (as loaded, wt.%)", |ui| {
             let nk = p.charge.geometry.n_materials();
-            ui.label("Include H2O and CO2 of volatile-bearing starting materials here: wet loads are converted to dry inventories before mixing.");
+            ui.label(theme::sci(ui, "Include H2O and CO2 of volatile-bearing starting materials here: wet loads are converted to dry inventories before mixing."));
             let bulk = if p.charge.loads_known || nk == 1 { p.charge.bulk().ok().map(|b| b.0) } else { None };
             let dry = bulk.and_then(|b| comp::dry(&b));
             egui::Grid::new("materials").striped(true).show(ui, |ui| {
@@ -1196,7 +1204,7 @@ impl App {
                 crate::theme::head(ui, "Bulk, dry basis");
                 ui.end_row();
                 for i in 0..N {
-                    ui.strong(NAMES[i]);
+                    ui.label(theme::sci_strong(ui, NAMES[i]));
                     for m in p.charge.materials.iter_mut().take(nk) {
                         theme::num(ui, Some(NUM.into()), dv(&mut m.comp[i]));
                     }
@@ -1253,7 +1261,7 @@ impl App {
             }
             ui.add_space(6.0);
             crate::theme::fold("Paste a composition").show(ui, |ui| {
-                ui.label("Copy a starting material from a spreadsheet and paste it here: a column with or without the oxide names beside it, or a row of names over a row of values. Bare numbers are read in the order of the table above, SiO2 to CO2.");
+                ui.label(theme::sci(ui, "Copy a starting material from a spreadsheet and paste it here: a column with or without the oxide names beside it, or a row of names over a row of values. Bare numbers are read in the order of the table above, SiO2 to CO2."));
                 ui.add(egui::TextEdit::multiline(paste).desired_rows(5).desired_width(320.0).hint_text("SiO2\t49.8\nTiO2\t1.2\nAl2O3\t15.3\n..."));
                 ui.horizontal_wrapped(|ui| {
                     for (k, m) in p.charge.materials.iter_mut().take(nk).enumerate() {
@@ -1280,7 +1288,7 @@ impl App {
                     }
                     ui.end_row();
                     for i in 0..N {
-                        ui.label(NAMES[i]);
+                        ui.label(theme::sci(ui, NAMES[i]));
                         for m in p.charge.materials.iter_mut().take(nk) {
                             theme::num(ui, Some(NUM.into()), dv(&mut m.sd[i]));
                         }
@@ -1361,7 +1369,7 @@ impl App {
                     crate::theme::head(ui, "Scale (wt.%)");
                     ui.end_row();
                     for i in 0..N {
-                        ui.label(NAMES[i]);
+                        ui.label(theme::sci(ui, NAMES[i]));
                         if i == comp::FE {
                             ui.weak("never fitted");
                             ui.weak("never fitted");
@@ -1394,7 +1402,7 @@ impl App {
                     label(ui, "Load-fraction tolerance (wt.% RMSE)");
                     theme::num(ui, Some(wide), dv(&mut p.joint_tol));
                     ui.end_row();
-                    label(ui, "Melt Fe3+/total Fe").on_hover_text("Used for the CIPW norm of the melt and for the Fe2+-corrected K_D of the restoration table. Zero: all Fe as FeO.");
+                    label(ui, "Melt Fe3+/total Fe").on_hover_text(theme::sci(ui, "Used for the CIPW norm of the melt and for the Fe2+-corrected K_D of the restoration table. Zero: all Fe as FeO."));
                     theme::num(ui, Some(wide), egui::DragValue::new(&mut p.cipw_fe3).speed(0.01).range(0.0..=0.99));
                     ui.end_row();
                 });
@@ -1586,7 +1594,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     }
                 });
                 for n in &j.notes {
-                    theme::bullet(ui, format!("{n}"));
+                    theme::bullet(ui, theme::sci(ui, &n.to_string()));
                 }
             }
         }
@@ -1665,7 +1673,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             }
             Ok(f) => {
                 for n in f.notes.iter().filter(|n| !n.starts_with("Wet basis") || *m == Mode::Wet) {
-                    theme::bullet(ui, format!("{}: {n}", m.label()));
+                    theme::bullet(ui, theme::sci(ui, &format!("{}: {n}", m.label())));
                 }
             }
         }
@@ -1688,7 +1696,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             charts::contributions(ui, f, &oxide);
         }
     }
-    crate::theme::fold("Oxide residuals as a table (calculated - target; * = fitted)").show(ui, |ui| {
+    crate::theme::fold("Oxide residuals as a table (calculated \u{2212} target; * = fitted)").show(ui, |ui| {
         egui::ScrollArea::horizontal().id_salt("resid scroll").show(ui, |ui| egui::Grid::new("resid").striped(true).show(ui, |ui| {
             crate::theme::head(ui, "Oxide");
             for (m, _) in &r.fits {
@@ -1696,7 +1704,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             }
             ui.end_row();
             for i in 0..N {
-                ui.label(NAMES[i]);
+                ui.label(theme::sci(ui, NAMES[i]));
                 for (_, f) in &r.fits {
                     cell(ui, f, &|f| format!("{:+.4}{}", f.resid[i], if f.fitted[i] { " *" } else { "" }));
                 }
@@ -1721,10 +1729,10 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             }
             Ok(x) => {
                 let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return jump };
-                ui.label(format!(
+                ui.label(theme::sci(ui, &format!(
                     "{}. Restored melt FeOT/MgO {:.6} (analytic root {:.6}); Fe closure {} (restored iron minus loaded iron: near zero means the restoration accounts for all of it). Non-Fe inventories are held fixed; this is not a recovered equilibrium assemblage.",
                     x.status, x.z, x.z_direct, if x.fe_closure.abs() < 1e-12 { "0".to_string() } else { format!("{:.1e}", x.fe_closure) }
-                ));
+                )));
                 egui::ScrollArea::horizontal().id_salt("restore scroll").show(ui, |ui| egui::Grid::new("restore").striped(true).show(ui, |ui| {
                     for h in ["Phase", "k (total Fe)", "K_D (Fe2+-Mg)", "Equilibrium K_D", "Measured FeOT", "Restored FeOT", "Fe added per old mass", "Measured mode (wt.%)", "Restored mode (wt.%)"] {
                         if matches!(h, "Phase" | "Equilibrium K_D") {
@@ -1738,20 +1746,20 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                         ui.label(&f.names[j]);
                         // The melt is the reference of k and K_D: its own values are 1 by definition.
                         if p.phases.iter().find(|e| e.phase.name == f.names[j]).is_some_and(|e| e.choice == "Silicate glass/melt") {
-                            theme::num_cell(ui, "melt").on_hover_text("k and K_D compare each mineral with the melt, so the melt itself has none.");
+                            theme::num_cell(ui, "melt").on_hover_text(theme::sci(ui, "k and K_D compare each mineral with the melt, so the melt itself has none."));
                             theme::num_cell(ui, "-");
                             ui.label("");
                         } else {
                         theme::num_cell(ui, format!("{:.4}", x.k[j]));
                         // k uses total Fe; with the melt's Fe3+/total Fe it becomes the Fe2+-Mg exchange coefficient, which is what the published ranges are for.
                         let kd = project::kd_fe2(p, x.k[j]);
-                        theme::num_cell(ui, format!("{kd:.4}")).on_hover_text(format!("k / (1 - melt Fe3+/total Fe), with melt Fe3+/total Fe = {} (Fit settings). Fe3+ in the mineral is neglected.", p.cipw_fe3));
+                        theme::num_cell(ui, format!("{kd:.4}")).on_hover_text(theme::sci(ui, &format!("k / (1 \u{2212} melt Fe3+/total Fe), with melt Fe3+/total Fe = {} (Fit settings). Fe3+ in the mineral is neglected.", p.cipw_fe3)));
                         match p.phases.iter().find(|e| e.phase.name == f.names[j]).and_then(|e| qc::kd_check(&e.choice, kd)) {
                             Some((word, mid, half, source)) => {
                                 let col = if word == "within" { theme::pal(ui).good } else { ui.visuals().warn_fg_color };
-                                ui.colored_label(col, format!("{word} {mid:.2} \u{b1} {half:.2}")).on_hover_text(format!(
+                                ui.colored_label(col, format!("{word} {mid:.2} \u{b1} {half:.2}")).on_hover_text(theme::sci(ui, &format!(
                                     "Fe-Mg exchange between this mineral and the melt at equilibrium: K_D = {mid:.2} \u{b1} {half:.2} ({source}).\nCompared with the Fe2+-corrected K_D of this row. If the melt's Fe3+/total Fe is not known, leave it at zero: a value below the range can then still be equilibrium, while one above it is not explained by Fe3+.\nA mismatch points to disequilibrium, quench growth, or Fe lost from the melt after the crystals formed."
-                                ));
+                                )));
                             }
                             None => {
                                 ui.label("");
@@ -1767,7 +1775,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     }
                 }));
                 for n in project::exchange_notes(p) {
-                    theme::bullet(ui, format!("{n}"));
+                    theme::bullet(ui, theme::sci(ui, &n.to_string()));
                 }
             }
         }
@@ -1775,10 +1783,10 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
     if let Some((implied, by_diff)) = project::melt_volatiles(p, r) {
         ui.add_space(14.0);
         theme::section(ui, "Melt volatile budget");
-        ui.label(format!(
-            "If the melt holds all H2O and CO2 of the charge, it contains {implied:.2} wt.% volatiles. The melt analysis leaves {by_diff:.2} wt.% by difference (100 - total)."
-        ));
-        ui.label("The first value is an upper bound when hydrous minerals, carbonate or a fluid are present. A by-difference value well below it points to volatile loss or a fluid phase; well above it, to unanalysed elements, Fe3+ or beam damage.");
+        ui.label(theme::sci(ui, &format!(
+            "If the melt holds all H2O and CO2 of the charge, it contains {implied:.2} wt.% volatiles. The melt analysis leaves {by_diff:.2} wt.% by difference (100 \u{2212} total)."
+        )));
+        ui.label(theme::sci(ui, "The first value is an upper bound when hydrous minerals, carbonate or a fluid are present. A by-difference value well below it points to volatile loss or a fluid phase; well above it, to unanalysed elements, Fe3+ or beam damage."));
     }
     if let Some(m) = &r.mc {
         ui.add_space(14.0);
@@ -1813,7 +1821,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     row("Fe deficit (%)".into(), &m.fe_pct, 1.0);
                 });
                 for n in &m.notes {
-                    theme::bullet(ui, format!("{n}"));
+                    theme::bullet(ui, theme::sci(ui, &n.to_string()));
                 }
                 ui.add_space(6.0);
                 charts::monte_carlo(ui, m, pair, export);
@@ -1829,20 +1837,58 @@ fn ui_about(ui: &mut egui::Ui) {
     #[cfg(not(target_arch = "wasm32"))]
     update::ui(ui);
     ui.separator();
-    for line in [
-        "Conserved-oxide fit: B_i = sum_j y_j C_ij on the selected non-Fe components, y_j >= 0, minimising sum_i ((calc_i - B_i) / a_i)^2. The sum of yields is not constrained when a deficit is estimated.",
-        "Apparent Fe deficit: D = B_FeOT - sum_j y_j C_FeOT,j; percent = 100 D / B_FeOT; elemental Fe = D x 55.845 / 71.844.",
-        "Dry_MB normalises all 12 dry rows to 100 before excluding Fe. Selected_norm closes the chosen subset to 100, solves q >= 0 with sum(q) = 1 and converts y_j = q_j S_B / S_j.",
-        "Fe restoration: k_j = (FeOT/MgO)_j / (FeOT/MgO)_melt, R_j = k_j z MgO_j, solve sum_j y_j R_j = B_FeOT by 60 bisections; non-Fe inventories stay fixed.",
-        "Layered and sandwich charges: the whole-charge bulk sums weighed component masses before normalising. Unknown load fractions are solved jointly with the yields and reported with their feasible range.",
-        "Phase suggestions compare each analysis with percentile bands from the RockMin ID mineral reference (rockminid.github.io), plus a cation-sum check. When the suggestions are used, cite Tiwari & Ghosh (2026), SoftwareX 36, 103264, doi:10.1016/j.softx.2026.103264.",
-        "Total rule: nominally anhydrous minerals 98.5-101.5 wt.% inclusive on the as-reported total. No total threshold for hydrous or carbonate minerals, melts and fluids.",
-        "Equilibrium checks: K_D(Fe2+-Mg) = k / (1 - melt Fe3+/total Fe) against Roeder & Emslie (1970), Putirka (2008) and, for garnet, Walter (1998) and Grove et al. (2013); plagioclase-melt K_D(Ca-Na) with the guide values of Sisson & Grove (1993).",
-        "Fe3+ from stoichiometry (Droop 1987): Fe3+ = 2X (1 - T/S) per X oxygens for pyroxenes (6 O, 4 cations), garnets (12, 8) and spinels (4, 3). An estimate; the balance always uses total FeO.",
-        "Monte Carlo: phase means are resampled from their analyses; the starting bulk is varied with the entered standard deviations of the starting compositions and of the weighed masses.",
-        "Sources: Albarede & Provost (1977); Bryan, Finger & Chayes (1969); Droop (1987); Grove et al. (2013); Prissel, Olive & Krawczynski (2023); Putirka (2008); Ratajeski & Sisson (1999); Roeder & Emslie (1970); Sisson & Grove (1993); Tiwari & Ghosh (2026); Walter (1998).",
+    // Each method: a heading, its equations on lines of their own, then what the symbols mean.
+    let head = |ui: &mut egui::Ui, t: &str| {
+        ui.add_space(10.0);
+        ui.label(theme::sci_strong(ui, t));
+    };
+    let eq = |ui: &mut egui::Ui, t: &str| {
+        ui.horizontal(|ui| {
+            ui.add_space(28.0);
+            ui.label(theme::sci_job(t, 15.0, ui.visuals().strong_text_color(), false));
+        });
+    };
+    let text = |ui: &mut egui::Ui, t: &str| drop(ui.add(egui::Label::new(theme::sci(ui, t)).wrap()));
+    head(ui, "Conserved-oxide fit");
+    eq(ui, "B_{i} = \u{3a3}_{j} y_{j} C_{ij}");
+    eq(ui, "minimise  \u{3a3}_{i} [ (\u{3a3}_{j} y_{j} C_{ij} \u{2212} B_{i}) / a_{i} ]^{2},   y_{j} \u{2265} 0");
+    text(ui, "B_{i}: oxide i of the starting bulk; C_{ij}: oxide i of phase j; y_{j}: yield of phase j, in g per g of starting material; a_{i}: scale of oxide i (Fit settings). Only the selected non-Fe oxides are fitted. The sum of yields is not constrained when a deficit is estimated.");
+    head(ui, "Apparent Fe deficit");
+    eq(ui, "D = B_{FeOT} \u{2212} \u{3a3}_{j} y_{j} C_{FeOT,j}");
+    eq(ui, "D (%) = 100 D / B_{FeOT}        Fe (g per 100 g) = D \u{d7} 55.845 / 71.844");
+    text(ui, "FeOT is total iron as FeO. Fe is never fitted, so D is a result of the fit, not a parameter of it; a negative D is an apparent gain.");
+    head(ui, "Normalised fits");
+    eq(ui, "q_{j} \u{2265} 0,   \u{3a3}_{j} q_{j} = 1,   y_{j} = q_{j} S_{B} / S_{j}");
+    text(ui, "Dry_MB normalises all 12 dry rows to 100 before excluding Fe. Selected_norm closes the chosen oxides to 100 and solves for q_{j}; S_{B} and S_{j} are the sums of the chosen oxides in the bulk and in phase j.");
+    head(ui, "Fe restoration");
+    eq(ui, "k_{j} = (FeOT/MgO)_{j} / (FeOT/MgO)_{melt}");
+    eq(ui, "R_{j} = k_{j} z MgO_{j},    \u{3a3}_{j} y_{j} R_{j} = B_{FeOT}");
+    text(ui, "z: restored FeOT/MgO of the melt, found by 60 bisections and checked against the analytic root; R_{j}: restored FeOT of phase j per gram of its old mass. Non-Fe inventories stay fixed: this is a conditional sensitivity model, not a recovered equilibrium assemblage.");
+    head(ui, "Equilibrium checks");
+    eq(ui, "K_D(Fe2+\u{2013}Mg) = k / (1 \u{2212} Fe3+/\u{3a3}Fe of the melt)");
+    text(ui, "Compared with Roeder & Emslie (1970) and Putirka (2008), and for garnet with Walter (1998) and Grove et al. (2013); plagioclase\u{2013}melt K_D(Ca\u{2013}Na) with the guide values of Sisson & Grove (1993). Fe3+ in the mineral is neglected.");
+    head(ui, "Fe3+ from stoichiometry (Droop 1987)");
+    eq(ui, "Fe3+ = 2X (1 \u{2212} T/S)");
+    text(ui, "Cations per formula unit, with X oxygens, T ideal cations and S cations calculated from the analysis: pyroxenes X = 6, T = 4; garnets 12, 8; spinels 4, 3. An estimate shown with the formula; the balance always uses total iron.");
+    head(ui, "Layered and sandwich charges");
+    text(ui, "The whole-charge bulk sums the weighed component masses before normalising. Unknown load fractions are solved jointly with the yields and reported with their feasible range.");
+    head(ui, "Phase suggestions and the total rule");
+    text(ui, "Each analysis is compared with percentile bands from the RockMin ID mineral reference (rockminid.github.io), plus a cation-sum check; when the suggestions are used, cite Tiwari & Ghosh (2026). Nominally anhydrous minerals need a total of 98.5\u{2013}101.5 wt.% inclusive, as reported; hydrous and carbonate minerals, melts and fluids have no total threshold.");
+    head(ui, "Monte Carlo");
+    text(ui, "Phase means are resampled from their analyses; the starting bulk is varied with the entered standard deviations of the starting compositions and of the weighed masses. The intervals carry these scatters only, not systematic errors.");
+    head(ui, "Sources");
+    for r in [
+        "Albar\u{e8}de & Provost (1977): petrological mass balance and its error treatment.",
+        "Bryan, Finger & Chayes (1969): least-squares mixing.",
+        "Droop (1987): ferric iron from stoichiometry.",
+        "Iglewicz & Hoaglin (1993): the modified z-score for outliers.",
+        "Prissel, Olive & Krawczynski (2023): mass balance with iron excluded, and its uncertainty.",
+        "Ratajeski & Sisson (1999): iron loss to capsules.",
+        "Roeder & Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013): Fe\u{2013}Mg exchange between minerals and melt.",
+        "Sisson & Grove (1993): Ca\u{2013}Na exchange between plagioclase and hydrous melt.",
+        "Tiwari & Ghosh (2026), SoftwareX 36, 103264, doi:10.1016/j.softx.2026.103264: the RockMin ID mineral reference behind the phase suggestions.",
     ] {
-        theme::bullet(ui, format!("{line}"));
+        theme::bullet(ui, theme::sci(ui, r));
     }
 }
 
@@ -1865,16 +1911,16 @@ impl App {
                     ui.end_row();
                     for (h, role) in p.cols.iter().filter(|x| !x.1.is_empty()) {
                         ui.label(h);
-                        ui.label(role);
+                        ui.label(theme::sci(ui, role));
                         ui.end_row();
                     }
                 });
             });
             let has = |n: &str| p.cols.iter().any(|x| x.1.to_ascii_lowercase().starts_with(n));
             if has("fe2o3") && (has("feo ") || has("feo*") || has("feot")) {
-                ui.label(egui::RichText::new("FeO and Fe2O3 are both present: iron is summed as FeOT = FeO + 0.89981 x Fe2O3.").color(c.warn));
+                ui.label(theme::sci_job("FeO and Fe2O3 are both present: iron is summed as FeOT = FeO + 0.89981 \u{d7} Fe2O3.", 14.0, c.warn, false));
             } else if has("fe2o3") {
-                ui.label(egui::RichText::new("Iron is reported as Fe2O3: it is converted to FeOT (x 0.89981).").color(c.warn));
+                ui.label(theme::sci_job("Iron is reported as Fe2O3: it is converted to FeOT (\u{d7} 0.89981).", 14.0, c.warn, false));
             }
             if !p.cols.iter().any(|x| x.1 == "reported total") {
                 ui.label(egui::RichText::new("No Total column: the total is the sum of the oxide columns.").color(c.weak));
@@ -2234,9 +2280,9 @@ impl eframe::App for App {
                         if self.dirty {
                             theme::pill(ui, "Unsaved changes", c.warn);
                         }
-                        // The message takes what is left, cut short if it has to be.
+                        // The message takes what is left and wraps onto a second line rather than being cut.
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(egui::Label::new(egui::RichText::new(&self.status).size(13.0).color(c.weak)).truncate()).on_hover_text(&self.status);
+                            ui.add(egui::Label::new(theme::sci_job(&self.status, 13.0, c.weak, false)).wrap());
                         });
                     });
                 });

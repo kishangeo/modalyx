@@ -255,9 +255,9 @@ impl App {
             self.series_y = self.series_y.min(cols.len() - 1);
             ui.horizontal(|ui| {
                 ui.label("Chart:");
-                crate::theme::combo("series y").selected_text(cols[self.series_y].0.clone()).show_ui(ui, |ui| {
+                crate::theme::combo("series y").selected_text(crate::theme::sci(ui, &cols[self.series_y].0)).show_ui(ui, |ui| {
                     for (k, (name, ..)) in cols.iter().enumerate() {
-                        crate::theme::pick(ui, &mut self.series_y, k, name);
+                        crate::theme::pick(ui, &mut self.series_y, k, crate::theme::sci(ui, name));
                     }
                 });
                 ui.label("against");
@@ -284,7 +284,7 @@ impl App {
             {
                 {
                     use egui_plot::{Line, Plot, PlotPoint, Points, Text};
-                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(cols[self.series_y].0.clone()).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick);
+                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(crate::theme::sci(ui, &cols[self.series_y].0)).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick);
                     if ax == 0 {
                         // The order of the rows is not a quantity: no grid lines between the runs.
                         plot = plot.show_grid([false, true]).x_axis_formatter(move |mark, _| {

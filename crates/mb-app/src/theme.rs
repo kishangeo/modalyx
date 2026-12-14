@@ -306,6 +306,7 @@ pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &
         Some((col, why)) => {
             painter.circle_filled(c + egui::vec2(9.0, -9.0), 5.0, p.panel);
             painter.circle_filled(c + egui::vec2(9.0, -9.0), 3.8, col);
+            let why = sci(ui, &why);
             resp.on_hover_text(why).clicked()
         }
         None => resp.clicked(),
@@ -418,7 +419,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, items: &
             ui.painter().rect_filled(r, CornerRadius::same(5), if dark { rgb(0x48484A) } else { rgb(0xD8D8DC) });
         }
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *text, font.clone(), p.text);
-        let resp = if hover.is_empty() { resp } else { resp.on_hover_text(*hover) };
+        let resp = if hover.is_empty() { resp } else { resp.on_hover_text(sci(ui, hover)) };
         if resp.clicked() && !on {
             *value = *v;
             changed = true;
@@ -515,7 +516,129 @@ pub fn fold(text: impl Into<egui::WidgetText>) -> egui::CollapsingHeader {
 /// Column heading of a table: small, semibold and secondary.
 pub fn head(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
     let c = pal(ui).weak;
-    ui.label(RichText::new(text).font(bold(12.0)).color(c))
+    ui.label(sci_job(&text.into(), 12.0, c, true))
+}
+
+/// How a piece of text sits on the line.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Script {
+    Normal,
+    Sub,
+    Sup,
+}
+
+/// Elements that may start a formula. English-looking symbols (In, As, Be, No, I) are left out.
+const ELEMENTS: [&str; 50] = [
+    "H", "Li", "B", "C", "O", "F", "Na", "Mg", "Al", "Si", "P", "S", "Cl", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
+    "Ga", "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Sn", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Sm", "Eu", "Gd", "Dy", "Er", "Yb", "Lu", "Hf", "Ta", "Pb", "Th",
+];
+
+/// A formula at the start of `w` (SiO2, Fe2O3, FeOT, Fe2+) as pieces, with the bytes it takes.
+/// None for anything else, so words and names (Clinopyroxene, CSV, DEMO_0001) stay as they are.
+fn formula(w: &str) -> Option<(Vec<(String, Script)>, usize)> {
+    let mut parts: Vec<(&str, &str)> = Vec::new();
+    let mut j = 0;
+    loop {
+        let rest = &w[j..];
+        let two = rest.get(..2).filter(|e| e.as_bytes()[1].is_ascii_lowercase() && ELEMENTS.contains(e));
+        let Some(e) = two.or_else(|| rest.get(..1).filter(|e| ELEMENTS.contains(e))) else { break };
+        j += e.len();
+        let n = w[j..].bytes().take_while(u8::is_ascii_digit).count();
+        parts.push((e, &w[j..j + n]));
+        j += n;
+    }
+    let after = &w[j..];
+    let alnum = |s: &str| s.chars().next().is_some_and(char::is_alphanumeric);
+    let normal = |t: &str| (t.to_string(), Script::Normal);
+    // Total iron as FeO: FeO with a superscript T.
+    if parts == [("Fe", ""), ("O", "")] && after.starts_with('T') && !alnum(&after[1..]) {
+        return Some((vec![normal("FeO"), ("T".into(), Script::Sup)], j + 1));
+    }
+    if alnum(after) || after.starts_with('_') {
+        return None;
+    }
+    // An ion: Fe2+, Fe3+.
+    if let [(e, n)] = parts[..] {
+        return (!n.is_empty() && after.starts_with('+')).then(|| (vec![normal(e), (format!("{n}+"), Script::Sup)], j + 1));
+    }
+    if parts.len() < 2 || parts.iter().all(|p| p.1.is_empty()) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (e, n) in parts {
+        out.push(normal(e));
+        if !n.is_empty() {
+            out.push((n.to_string(), Script::Sub));
+        }
+    }
+    Some((out, j))
+}
+
+/// Text as it is set in print: formulas with their subscripts (SiO2, Al2O3), FeOT with a superscript T,
+/// Fe2+ and Fe3+ with superscript charges, K_D with a subscript D, and `_{..}` / `^{..}` for any other index.
+pub fn pieces(s: &str) -> Vec<(String, Script)> {
+    let mut out: Vec<(String, Script)> = Vec::new();
+    let mut push = |t: &str, k: Script| match out.last_mut() {
+        Some((last, lk)) if *lk == k => last.push_str(t),
+        _ => out.push((t.to_string(), k)),
+    };
+    let mut i = 0;
+    while i < s.len() {
+        let rest = &s[i..];
+        let start = s[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_');
+        if let (Some(k), Some(end)) = (rest.get(..2).and_then(|m| [("_{", Script::Sub), ("^{", Script::Sup)].into_iter().find(|p| p.0 == m)), rest.find('}')) {
+            push(&rest[2..end], k.1);
+            i += end + 1;
+            continue;
+        }
+        if start {
+            if rest.starts_with("K_D") && !rest[3..].chars().next().is_some_and(char::is_alphanumeric) {
+                push("K", Script::Normal);
+                push("D", Script::Sub);
+                i += 3;
+                continue;
+            }
+            if let Some((ps, n)) = formula(rest) {
+                for (t, k) in ps {
+                    push(&t, k);
+                }
+                i += n;
+                continue;
+            }
+        }
+        let c = rest.chars().next().unwrap_or(' ');
+        push(&rest[..c.len_utf8()], Script::Normal);
+        i += c.len_utf8();
+    }
+    out
+}
+
+/// `pieces` laid out for egui: indices at 72 % size, lowered or raised.
+/// Color32::PLACEHOLDER takes the colour of the widget it is shown in.
+pub fn sci_job(s: &str, size: f32, color: Color32, strong: bool) -> egui::text::LayoutJob {
+    let family = if strong { FontFamily::Name("bold".into()) } else { FontFamily::Proportional };
+    let mut job = egui::text::LayoutJob::default();
+    for (t, k) in pieces(s) {
+        let small = FontId::new(size * 0.72, family.clone());
+        let (font_id, valign, line_height) = match k {
+            Script::Normal => (FontId::new(size, family.clone()), egui::Align::BOTTOM, None),
+            // Bottom-aligned with a shortened line: the baseline drops about a third of the small size below the text's.
+            Script::Sub => (small, egui::Align::BOTTOM, Some(size * 0.66)),
+            Script::Sup => (small, egui::Align::TOP, None),
+        };
+        job.append(&t, 0.0, egui::TextFormat { font_id, color, valign, line_height, ..Default::default() });
+    }
+    job
+}
+
+/// Body text with formulas and indices set properly (see `pieces`).
+pub fn sci(ui: &egui::Ui, s: &str) -> egui::text::LayoutJob {
+    sci_job(s, egui::TextStyle::Body.resolve(ui.style()).size, Color32::PLACEHOLDER, false)
+}
+
+/// Bold body text with formulas set properly.
+pub fn sci_strong(ui: &egui::Ui, s: &str) -> egui::text::LayoutJob {
+    sci_job(s, egui::TextStyle::Body.resolve(ui.style()).size, ui.visuals().strong_text_color(), true)
 }
 
 /// Logo mark: a ring of phase proportions that does not close; the gap is the iron
@@ -529,4 +652,24 @@ pub fn logo(painter: &egui::Painter, c: egui::Pos2, r: f32, dark: bool) {
         painter.add(egui::Shape::line(pts, Stroke::new(r * 0.36, col)));
     }
     painter.circle_filled(at(338.0, r), r * 0.2, p.iron);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pieces, Script::*};
+
+    fn show(s: &str) -> String {
+        pieces(s).into_iter().map(|(t, k)| match k { Normal => t, Sub => format!("_{{{t}}}"), Sup => format!("^{{{t}}}") }).collect()
+    }
+
+    #[test]
+    fn formulas_ions_and_indices() {
+        assert_eq!(show("SiO2, Al2O3 and FeOT/MgO; P2O5 H2O CO2"), "SiO_{2}, Al_{2}O_{3} and FeO^{T}/MgO; P_{2}O_{5} H_{2}O CO_{2}");
+        assert_eq!(show("K_D(Fe2+-Mg), melt Fe3+/total Fe"), "K_{D}(Fe^{2+}-Mg), melt Fe^{3+}/total Fe");
+        assert_eq!(show("B_{i} = y_{j} C_{ij}, a^{2}"), "B_{i} = y_{j} C_{ij}, a^{2}");
+        // Names, words and file labels stay as written.
+        for plain in ["Dry_MB", "Selected_norm", "Clinopyroxene", "CSV", "DEMO_0001_QNT/25", "COMPO", "BSE", "CaO", "6 O, 4 cations", "S1", "image001", "MgO z -5.2"] {
+            assert_eq!(show(plain), plain);
+        }
+    }
 }

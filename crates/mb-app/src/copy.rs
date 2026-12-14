@@ -59,16 +59,25 @@ pub fn markdown(rows: &Rows) -> String {
 
 /// A `tabular` with booktabs rules (\usepackage{booktabs}).
 pub fn latex(rows: &Rows) -> String {
+    // Formulas keep their indices: SiO$_{\mathrm{2}}$, FeO$^{\mathrm{T}}$.
     let cell = |c: &String| {
         let mut t = String::new();
-        for ch in c.chars() {
-            match ch {
-                '%' | '&' | '#' | '_' => {
-                    t.push('\\');
-                    t.push(ch);
+        for (piece, k) in crate::theme::pieces(c) {
+            match k {
+                crate::theme::Script::Sub => t += &format!("$_{{\\mathrm{{{piece}}}}}$"),
+                crate::theme::Script::Sup => t += &format!("$^{{\\mathrm{{{piece}}}}}$"),
+                crate::theme::Script::Normal => {
+                    for ch in piece.chars() {
+                        match ch {
+                            '%' | '&' | '#' | '_' => {
+                                t.push('\\');
+                                t.push(ch);
+                            }
+                            '\u{b1}' => t += "$\\pm$",
+                            _ => t.push(ch),
+                        }
+                    }
                 }
-                '\u{b1}' => t += "$\\pm$",
-                _ => t.push(ch),
             }
         }
         t
@@ -101,6 +110,7 @@ mod tests {
         assert_eq!((ph.len(), ph[1][0].as_str(), ph[1][1].as_str(), ph[1][2].as_str()), (5, "SiO2", "60.00", "40.00 \u{b1} 0.25"));
         let md = markdown(&ph);
         assert!(md.starts_with("| wt.% | Melt | Olivine |\n| --- | --- | --- |\n| SiO2 | 60.00 | 40.00 \u{b1} 0.25 |"));
+        assert!(super::latex(&ph).contains("SiO$_{\\mathrm{2}}$ & 60.00 & 40.00 $\\pm$ 0.25 \\\\"));
         let tex = latex(&ph);
         assert!(tex.contains("wt.\\% & Melt & Olivine \\\\\n\\midrule") && tex.contains("40.00 $\\pm$ 0.25"));
         let s = summary(p, &mb_core::project::run(p, false));

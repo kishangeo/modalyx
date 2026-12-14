@@ -79,8 +79,9 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
     let bars: Vec<Bar> =
         rows.iter().enumerate().map(|(k, r)| Bar::new(k as f64, r.1).width(0.6).name(r.0).fill(if r.2 { c.blue } else { c.iron })).collect();
     let names: Vec<String> = rows.iter().map(|r| r.0.to_string()).collect();
-    ui.label(RichText::new("Calculated minus loaded, wt.%. Blue: fitted oxides. Orange: not fitted (FeOT is the deficit). Click a bar to see what each phase contributes.").size(13.0).color(c.weak));
-    let axis = names.clone();
+    ui.label(theme::sci_job("Calculated minus loaded, wt.%. Blue: fitted oxides. Orange: not fitted (FeOT is the deficit). Click a bar to see what each phase contributes.", 13.0, c.weak, false));
+    // The axis keeps room for the names but writes blanks; the names are drawn below with their subscripts.
+    let axis: Vec<String> = names.iter().map(|n| " ".repeat(n.len())).collect();
     let resp = theme::ink(ui, |ui| plot("residual chart", 190.0)
         .show_grid([false, true])
         .x_axis_formatter(move |mark, _| {
@@ -88,6 +89,12 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
             if (mark.value - k).abs() < 1e-6 && k >= 0.0 { axis.get(k as usize).cloned().unwrap_or_default() } else { String::new() }
         })
         .show(ui, |pu| pu.bar_chart(BarChart::new(bars))));
+    let ink = ui.visuals().text_color();
+    for (k, n) in names.iter().enumerate() {
+        let x = resp.transform.position_from_point(&egui_plot::PlotPoint::new(k as f64, 0.0)).x;
+        let g = ui.fonts(|f| f.layout_job(theme::sci_job(n, 12.0, ink, false)));
+        ui.painter().galley(egui::pos2(x - g.size().x / 2.0, resp.transform.frame().bottom() + 4.0), g, ink);
+    }
     if let Some(at) = resp.response.interact_pointer_pos().filter(|_| resp.response.clicked()) {
         let k = resp.transform.value_from_position(at).x.round();
         *drill = names.get(k as usize).filter(|_| k >= 0.0).cloned();
@@ -113,7 +120,7 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
 /// What each phase contributes to one of the fourteen components: yield times its content.
 pub fn contributions(ui: &mut egui::Ui, f: &Fit, oxide: &str) {
     let Some(i) = NAMES.iter().position(|n| *n == oxide) else {
-        ui.label(format!("{oxide} is a minor-oxide row: its phase values are on the Phases page."));
+        ui.label(theme::sci(ui, &format!("{oxide} is a minor-oxide row: its phase values are on the Phases page.")));
         return;
     };
     egui::Grid::new("contributions").striped(true).show(ui, |ui| {

@@ -1,3 +1,12 @@
+## 0.4.13
+
+- Methods page rewritten: the equations of the fit, the Fe deficit, the normalised fits, Fe restoration, the K_D check and the Droop (1987) ferric iron are set as equations with sub- and superscripts, each followed by what its symbols mean, and the sources are listed one per line.
+- Formulas are set as in print throughout the app: SiO2, Al2O3, H2O and CO2 with subscripts, FeOT with a superscript T, Fe2+ and Fe3+ as ions, and K_D with a subscript D, in labels, tables, hover texts, the status line, the chart axes, SVG and PNG chart exports, the LaTeX summary and the manual (in the app, on the website and in its PDF). CSV, Excel and Markdown keep plain text so they can be read by other programs.
+- Check for updates, Windows: a newer version is downloaded and its installer started from inside Modalyx (Download and install), instead of sending you to the website. Modalyx then closes, asking first about unsaved changes, so the installer can replace it. On macOS and Linux the button still opens the download page.
+- Status line: a long message wraps onto a second line instead of being cut off with "...", so the end of it (for example what the demo session asks you to do next) can be read.
+- Calculate with Monte Carlo: the status line also gives the 95 % interval of the Fe deficit, or why the Monte Carlo did not run.
+- Images page: the image line reads "µm/pixel" and "scan rotation 0°" instead of "um/pixel" and "0 deg"; the import message says "1 BSE image" instead of "1 BSE images".
+
 ## 0.4.12
 
 - Web version: saving a file (project, report, workbook, chart, table) starts the download at once. Before, a small unstyled box asked to "click here to download your file" first.
