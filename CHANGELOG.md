@@ -1,3 +1,15 @@
+## 0.4.11
+
+- Analyses page: a selected row that a filter hides leaves the selection, so Exclude, Name as... and Set note act only on rows that are shown. Before, a row clicked earlier stayed selected behind the Outliers filter.
+- Monte Carlo charts: the tick labels of an axis have the same number of decimals (19.8, 20.0 instead of 19.8, 20). The vertical axis of the chart of two modes carries several labels, like its horizontal axis.
+- Images page: the two save buttons are now "Save annotated image: SVG PNG", so the toolbar no longer wraps a lone button onto a row of its own.
+- Run series: against "Order in the table" the chart has no vertical grid lines, since the order is not a quantity.
+- Phases, Charge and Fit settings: the number boxes of a column have one width, also for values with six digits.
+- Saved charts (SVG and PNG): the numbers on an axis have equal decimals, as on screen (19.8, 20.0 and not 19.8, 20).
+- Run series: the chart axes carry about six labelled values, like the Monte Carlo charts. Before, a narrow range had only one or two.
+- Run series: "Add the open project" confirms in the status line, with the number of the run.
+- Manual: eighteen pictures retaken from this version.
+
 ## 0.4.10
 
 - Analyses page: the selection bar has a reason / note box. Exclude writes the reason typed there into Reason / note of every selected analysis, and Set note writes it without excluding, so a decision on several outliers is recorded at once.

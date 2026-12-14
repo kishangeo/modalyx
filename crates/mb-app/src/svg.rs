@@ -60,23 +60,21 @@ pub fn b64(bytes: &[u8]) -> String {
     out
 }
 
-/// Tick positions with a 1-2-5 step, about six over the range.
-fn ticks(lo: f64, hi: f64) -> Vec<f64> {
+/// Tick positions with a 1-2-5 step, about six over the range, each with its label.
+/// The labels carry the decimals of the step, so an axis reads 19.8, 20.0 and not 19.8, 20.
+fn ticks(lo: f64, hi: f64) -> Vec<(f64, String)> {
     let raw = (hi - lo) / 6.0;
     let pow = 10f64.powf(raw.log10().floor());
     let step = [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * pow).find(|s| *s >= raw).unwrap_or(pow);
+    let dec = (-(step.log10() + 1e-9).floor()).max(0.0) as usize;
     let mut t = (lo / step).ceil() * step;
     let mut out = vec![];
     while t <= hi + 1e-9 * step && out.len() < 50 {
-        out.push(if t.abs() < 1e-9 * step { 0.0 } else { t });
+        let v = if t.abs() < 1e-9 * step { 0.0 } else { t };
+        out.push((v, format!("{v:.dec$}")));
         t += step;
     }
     out
-}
-
-fn tick_label(v: f64) -> String {
-    let s = format!("{v:.6}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 const W: f64 = 560.0;
@@ -119,12 +117,12 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
     let py = |y: f64| b - (y - yl) / (yh - yl) * (b - t);
     let _ = write!(s, "<text x=\"{:.1}\" y=\"20\" {FONT} font-size=\"13\" font-weight=\"bold\">{}</text>", l, esc(&c.title));
     // Grid and axis numbers.
-    for v in ticks(yl, yh) {
-        let _ = write!(s, "<line x1=\"{l:.1}\" x2=\"{r:.1}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#e2e2e2\"/><text x=\"{1:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"end\">{3}</text>", py(v), l - 6.0, py(v) + 4.0, tick_label(v));
+    for (v, label) in ticks(yl, yh) {
+        let _ = write!(s, "<line x1=\"{l:.1}\" x2=\"{r:.1}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#e2e2e2\"/><text x=\"{1:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"end\">{3}</text>", py(v), l - 6.0, py(v) + 4.0, label);
     }
     if c.cats.is_empty() {
-        for v in ticks(xl, xh) {
-            let _ = write!(s, "<line x1=\"{0:.1}\" x2=\"{0:.1}\" y1=\"{b:.1}\" y2=\"{1:.1}\" stroke=\"#222\"/><text x=\"{0:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"middle\">{3}</text>", px(v), b + 5.0, b + 18.0, tick_label(v));
+        for (v, label) in ticks(xl, xh) {
+            let _ = write!(s, "<line x1=\"{0:.1}\" x2=\"{0:.1}\" y1=\"{b:.1}\" y2=\"{1:.1}\" stroke=\"#222\"/><text x=\"{0:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"middle\">{3}</text>", px(v), b + 5.0, b + 18.0, label);
         }
     } else {
         for (k, name) in c.cats.iter().enumerate() {
@@ -214,7 +212,8 @@ mod tests {
     #[test]
     fn chart_as_svg_and_png() {
         assert_eq!((b64(b"M"), b64(b"Ma"), b64(b"Man")), ("TQ==".to_string(), "TWE=".to_string(), "TWFu".to_string()));
-        assert_eq!(ticks(0.0, 10.0), vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
+        assert_eq!(ticks(0.0, 10.0).iter().map(|t| t.1.as_str()).collect::<Vec<_>>(), ["0", "2", "4", "6", "8", "10"]);
+        assert_eq!(ticks(19.75, 20.3).iter().map(|t| t.1.as_str()).collect::<Vec<_>>(), ["19.8", "19.9", "20.0", "20.1", "20.2", "20.3"]);
         let c = Chart {
             title: "Residuals <test>".into(),
             cats: vec!["SiO2".into(), "FeOT".into()],

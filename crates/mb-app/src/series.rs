@@ -168,7 +168,7 @@ impl App {
             Ok(doc) => {
                 self.series.push(Run::new(name, doc.project));
                 self.tab = Tab::Series;
-                self.status = format!("Added {} to the run series ({} runs).", file_name(name), self.series.len());
+                self.status = format!("Added {} to the run series as run {}.", file_name(name), self.series.len());
             }
             Err(e) => self.status = format!("{} is not a project file: {e}", file_name(name)),
         }
@@ -183,6 +183,7 @@ impl App {
             if ui.button("Add the open project").on_hover_text("Adds the project you are working on, as it is now.").clicked() {
                 let name = self.path.clone().unwrap_or_else(|| "open project".into());
                 self.series.push(Run::new(&name, self.doc.project.clone()));
+                self.status = format!("Added the open project to the run series as run {}.", self.series.len());
             }
             if !self.series.is_empty() {
                 if ui.button("Sort by run name").clicked() {
@@ -271,7 +272,7 @@ impl App {
                 (0..runs.len()).filter_map(|k| Some((x_value(runs, ax, k)?, cols[self.series_y].1[k]?, runs[k].label.as_str()))).collect();
             if pts.len() < runs.len() {
                 let why = if ax == 0 { "no value" } else { "no number in that run detail, or no value" };
-                ui.label(RichText::new(format!("{} of {} runs are not plotted: {why}.", runs.len() - pts.len(), runs.len())).size(13.0).color(c.weak));
+                ui.label(RichText::new(format!("Runs not plotted: {} of {} ({why}).", runs.len() - pts.len(), runs.len())).size(13.0).color(c.weak));
             }
             // Error bars of the plotted runs: x, then the 95 % and 68 % intervals.
             let bands: Vec<(f64, [f64; 4])> = (0..runs.len()).filter_map(|k| Some((x_value(runs, ax, k)?, cols[self.series_y].2[k]?))).collect();
@@ -283,12 +284,15 @@ impl App {
             {
                 {
                     use egui_plot::{Line, Plot, PlotPoint, Points, Text};
-                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(cols[self.series_y].0.clone());
+                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(cols[self.series_y].0.clone()).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick);
                     if ax == 0 {
-                        plot = plot.x_axis_formatter(move |mark, _| {
+                        // The order of the rows is not a quantity: no grid lines between the runs.
+                        plot = plot.show_grid([false, true]).x_axis_formatter(move |mark, _| {
                             let k = mark.value.round();
                             if (mark.value - k).abs() < 1e-6 && k >= 0.0 { labels.get(k as usize).cloned().unwrap_or_default() } else { String::new() }
                         });
+                    } else {
+                        plot = plot.x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(charts::nice_tick);
                     }
                     crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
                         for (x, b) in &bands {

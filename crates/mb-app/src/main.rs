@@ -486,7 +486,7 @@ fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
 const PROJECT_EXT: &str = "modalyx";
 
 /// One width for every number box, so columns of values line up.
-const NUM: [f32; 2] = [66.0, 26.0];
+const NUM: [f32; 2] = [76.0, 26.0]; // wide enough for 10.4875, so every box of a column has one width
 
 fn dv(v: &mut f64) -> egui::DragValue<'_> {
     egui::DragValue::new(v).speed(0.01).range(0.0..=1.0e6).max_decimals(4)

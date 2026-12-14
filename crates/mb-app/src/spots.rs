@@ -366,6 +366,8 @@ impl App {
                         .any(|s| s.to_lowercase().contains(&needle)))
             })
             .collect();
+        // A selected row that a filter hides is dropped from the selection: Exclude must not reach rows that are not shown.
+        self.picked.retain(|i| view.contains(i));
         if let Some((key, asc)) = self.sort.clone() {
             let spots = &self.doc.spots;
             let num = |i: usize| -> f64 {

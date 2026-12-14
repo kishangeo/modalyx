@@ -141,11 +141,11 @@ impl App {
                     }
                     ui.add_space(8.0);
                     if find(ui, &mut self.manual_find) {
-                if let Some(k) = hits.iter().position(|&h| h > 0) {
-                    self.manual = k;
-                    jump = true;
-                }
-            }
+                        if let Some(k) = hits.iter().position(|&h| h > 0) {
+                            self.manual = k;
+                            jump = true;
+                        }
+                    }
                     ui.add_space(8.0);
                     ui.label(RichText::new("CONTENTS").size(11.0).color(c.weak));
                     // neutral grey for the open section, like the sidebar, instead of the blue text selection

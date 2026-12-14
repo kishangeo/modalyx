@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.10_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.11_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -233,7 +233,7 @@ The filter box above the table keeps the rows whose sample name, phase, suggesti
 
 The line above the table says how many rows are shown. Filtering and sorting change only what you see: every analysis stays in the project.
 
-Click a row to select it. Ctrl-click adds a row to the selection or takes it out. Shift-click selects every row from the last one clicked to this one. With rows selected, a bar appears above the table. Analyses can also be selected on a BSE image with the lasso (section 6).
+Click a row to select it. Ctrl-click adds a row to the selection or takes it out. Shift-click selects every row from the last one clicked to this one. A selected row that a filter then hides leaves the selection, so the bar acts only on rows that are shown. With rows selected, a bar appears above the table. Analyses can also be selected on a BSE image with the lasso (section 6).
 
 | Control of the bar | What it does to the selected rows |
 |---|---|
@@ -362,7 +362,7 @@ A warning appears above the image when points are named by the position file but
 | auto | Sets brightness and contrast so that the darkest and brightest 1 % of the picture reach black and white. Useful for flat, grey images in which the phases are hard to tell apart. |
 | reset | Returns to the picture as stored. |
 | outliers: previous, next | Shown when analyses are flagged as outliers (section 5). The number counts all flagged analyses; "to review" beside it counts those still included and without a Reason / note, as on the Analyses page. Each press selects the next flagged analysis and shows the image it lies on, so every one can be judged where it sits. The status bar names the analysis and the oxide that sets it apart. |
-| Save annotated image (SVG), (PNG) | Writes the whole image with everything drawn on it (see below). |
+| Save annotated image: SVG, PNG | Writes the whole image with everything drawn on it (see below). |
 
 Brightness and contrast change the display only. The image file is never altered, and the settings are not part of the project.
 

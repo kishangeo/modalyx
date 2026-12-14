@@ -384,7 +384,8 @@ impl App {
                     self.status = format!("Outlier {} of {n}: {} ({} {z:+.1} modified z).{place}", k + 1, spot.id(), mb_core::comp::NAMES[oxide]);
                 }
             }
-            for (label, vector) in [("Save annotated image (SVG)", true), ("Save annotated image (PNG)", false)] {
+            ui.label("Save annotated image:");
+            for (label, vector) in [("SVG", true), ("PNG", false)] {
                 if ui.button(label).on_hover_text("The whole image as shown here, whatever the zoom: points and numbers, scale bar, measured distances and a legend. SVG keeps the marks as vectors over the photo; PNG has the photo's own resolution.").clicked() {
                     let im = &self.doc.images[self.img];
                     let stem = crate::file_name(&im.name).rsplit_once('.').map_or(crate::file_name(&im.name), |x| x.0).to_string();
