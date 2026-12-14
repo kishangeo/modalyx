@@ -172,9 +172,27 @@ enum Pick {
     Folder,
 }
 
+/// Every keyboard shortcut, for the ? list; the manual's table says the same.
+const KEYS: [(&str, &str); 12] = [
+    ("Ctrl+S", "Save the project"),
+    ("Ctrl+Shift+S", "Save as"),
+    ("Ctrl+O", "Open a project"),
+    ("Ctrl+Z", "Undo"),
+    ("Ctrl+Y, Ctrl+Shift+Z", "Redo"),
+    ("Ctrl+Enter", "Calculate and open the Mass balance page"),
+    ("Ctrl+1 to Ctrl+6", "Analyses, Images, Phases, Charge, Mass balance, Run series"),
+    ("F1", "Open the manual"),
+    ("?", "This list"),
+    ("Up, Down", "Analyses: select the row above or below"),
+    ("Space, A, N, I", "Analyses: include or exclude, take the suggestion, next to review, open the image"),
+    ("Delete", "Images: remove the selected point, or the lasso selection"),
+];
+
 struct App {
     doc: Doc,
     tab: Tab,
+    /// The keyboard shortcut list, opened with ? or from the status bar.
+    keys_help: bool,
     results: Option<Results>,
     /// Serialised project the results were computed from: detects stale results.
     ran_on: String,
@@ -268,6 +286,7 @@ impl Default for App {
         App {
             doc: Doc::default(),
             tab: Tab::Spots,
+            keys_help: false,
             results: None,
             ran_on: String::new(),
             status: "Import a JEOL session or enter compositions directly on the Phases page.".into(),
@@ -1305,6 +1324,10 @@ impl App {
                             self.status = "Summary table copied to the clipboard.".into();
                         }
                     }
+                    if ui.button("Copy methods paragraph").on_hover_text("A paragraph for the Methods section, written from what this project used: the version and DOI of Modalyx, the phases and their analyses, the oxides fitted and their basis, the scales, Monte Carlo and the melt Fe3+/total Fe. Check it and edit it to your journal's style.").clicked() {
+                        ui.ctx().copy_text(copy::methods(&self.doc.project, r));
+                        self.status = "Methods paragraph copied to the clipboard.".into();
+                    }
                 }
             });
             if self.auto && self.ran_on != key && !ui.input(|i| i.pointer.any_down()) && ui.memory(|m| m.focused().is_none()) {
@@ -1945,7 +1968,22 @@ impl eframe::App for App {
             } else if key(egui::Modifiers::COMMAND, egui::Key::Z) {
                 self.step(true);
             }
+            if ctx.input(|i| i.key_pressed(egui::Key::Questionmark)) {
+                self.keys_help = !self.keys_help;
+            }
         }
+        let mut open = self.keys_help;
+        egui::Window::new("Keyboard shortcuts").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            egui::Grid::new("keys").num_columns(2).spacing([18.0, 5.0]).show(ui, |ui| {
+                for (k, what) in KEYS {
+                    ui.label(egui::RichText::new(k).strong());
+                    ui.label(what);
+                    ui.end_row();
+                }
+            });
+            ui.weak("On macOS the Command key takes the place of Ctrl. Keys without Ctrl work when no box is being typed in.");
+        });
+        self.keys_help = open;
         if ctx.input(|i| i.viewport().close_requested()) && !self.quit && self.snapshot() != self.saved {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.confirm = Some(Pending::Close);
@@ -2189,8 +2227,10 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // The shortcuts give way to the message in a narrow window.
-                        if ui.available_width() > 1100.0 {
-                            ui.label(egui::RichText::new("Ctrl+S save   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Enter calculate   F1 manual").size(12.0).color(c.weak));
+                        if ui.available_width() > 1100.0
+                            && ui.add(egui::Label::new(egui::RichText::new("Ctrl+S save   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Enter calculate   F1 manual   ? all keys").size(12.0).color(c.weak)).sense(egui::Sense::click())).on_hover_text("Show every keyboard shortcut.").clicked()
+                        {
+                            self.keys_help = true;
                         }
                         if self.dirty {
                             theme::pill(ui, "Unsaved changes", c.warn);

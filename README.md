@@ -91,6 +91,12 @@ modalyx-cli import "path\to\session folder"
 
 lists every analysis below a JEOL session folder with its suggested phase and total-rule flag.
 
+```powershell
+modalyx-cli series run1.json run2.json run3.json > series.csv
+```
+
+writes the run series table (P, T, duration, Fe deficit, sum of yields, RMSE and modes of every run) as CSV.
+
 ## Methods
 
 The equations reproduce the mass-balance spreadsheet used in the author's laboratory

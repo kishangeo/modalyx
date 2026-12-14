@@ -17,6 +17,9 @@ Usage:
                                             lists every analysis with its suggested phase, total rule
                                             and Mg number (--xlsx accepts every first suggestion, builds
                                             the means and writes the workbook)
+  modalyx-cli series <project.json | runs.modalyx-series> ...
+                                            prints the run series table as CSV: one row per run with
+                                            P, T, duration, Fe deficit, sum of yields, RMSE and modes
   modalyx-cli --version                     prints the version
   modalyx-cli --help                        prints this text
 
@@ -35,6 +38,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         }
         Some("run") => report(args),
         Some("import") => import(args),
+        Some("series") => series(args),
         _ => return None,
     };
     Some(match result {
@@ -116,6 +120,21 @@ fn import(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The run series table of several projects or saved series, as the Run series page saves it.
+fn series(args: &[String]) -> Result<(), String> {
+    let files = &args[2..];
+    if files.is_empty() {
+        return Err("series needs project files: modalyx-cli series run1.json run2.json".into());
+    }
+    let mut runs = vec![];
+    for path in files {
+        let body = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+        runs.extend(series::runs_of(path, &body)?);
+    }
+    print!("{}", series::csv(&runs));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     fn args(a: &[&str]) -> Vec<String> {
@@ -132,6 +151,8 @@ mod tests {
         assert_eq!(super::run(&args(&["modalyx", "run", "Cargo.toml"])), Some(1));
         assert_eq!(super::run(&args(&["modalyx", "import", "no-such-folder"])), Some(1));
         assert_eq!(super::run(&args(&["modalyx", "import", "src"])), Some(1));
+        assert_eq!(super::run(&args(&["modalyx", "series"])), Some(1));
+        assert_eq!(super::run(&args(&["modalyx", "series", "Cargo.toml"])), Some(1));
         assert!(super::xlsx_out(&args(&["modalyx", "run", "p.json", "--xlsx"])).is_err());
         assert!(super::xlsx_out(&args(&["modalyx", "run", "p.json", "--xlsx", "--mc"])).is_err());
     }

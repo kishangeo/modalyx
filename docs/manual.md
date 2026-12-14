@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.17_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.18_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -104,6 +104,7 @@ Once the project has a file, the title bar of the window shows its name, with an
 | Ctrl+Enter | Calculate and open the Mass balance page. |
 | Ctrl+1 to Ctrl+6 | Go to Analyses, Images, Phases, Charge, Mass balance, Run series. |
 | F1 | Open this manual. |
+| ? | Show this list in a small window, when no box is being typed in. "? all keys" in the status bar does the same. |
 
 On macOS the Command key takes the place of Ctrl.
 
@@ -398,7 +399,7 @@ Switch back to pick to click single points.
 
 ### Saving the annotated image
 
-Save annotated image writes the whole image, whatever the zoom, with the analysis points and their numbers, the scale bar, the measured distances and a legend strip under the picture. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected.
+Save annotated image writes the whole image, whatever the zoom, with the analysis points and their numbers, the scale bar, the measured distances and a legend strip under the picture. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected. With colour by phase ticked, the points take their phase colours and the legend names the phases.
 
 | Format | Use |
 |---|---|
@@ -455,7 +456,11 @@ Below the table, Classification diagrams shows up to three diagrams, each with t
 - Pyroxene quadrilateral, for orthopyroxene and clinopyroxene: Wo, En and Fs from Ca, Mg and Fe + Mn in mol%, with the fields of Morimoto (1988). All iron is counted, as Morimoto does.
 - Feldspar ternary, for plagioclase and alkali feldspar: An, Ab and Or from Ca, Na and K, with the names of Deer, Howie and Zussman (1992).
 
-A diagram appears when the project has a phase of its kind. Each can be saved as SVG or PNG like the other charts.
+When the charge is weighed in on the Charge page, the starting material is a diamond on TAS, so the melt can be read against what was loaded. A composition on a field boundary, or an end-member such as pure diopside or Or 100, takes the name of the field it touches.
+
+The pyroxene fields apply to Ca-Mg-Fe pyroxenes only. A pyroxene with Q/(Q + J) below 0.8 (Q = Ca + Mg + Fe, J = 2 Na; Morimoto, 1988), such as omphacite or aegirine-augite, is still plotted but reported as Na-rich, outside the fields, not given a quadrilateral name.
+
+Hover a point to see the analysis, its phase and its values. A diagram appears when the project has a phase of its kind. Each can be saved as SVG or PNG like the other charts, and Save chart data writes a CSV table of every analysis and phase mean with its values and field.
 
 ### Ferric iron from stoichiometry
 
@@ -666,7 +671,7 @@ The garnet range covers two sets of peridotite melting experiments: 0.45 +/- 0.0
 
 For every plagioclase, a line under the table gives the Ca-Na exchange coefficient with the melt, K_D = (Ca/Na of plagioclase) / (Ca/Na of melt), in moles. It rises with the water dissolved in the melt: mostly below 2 in dry melts (rising with pressure, all below 2.5 up to 20 kbar), about 1.7 at 2 wt.%, 3.4 at 4 wt.% and 5.5 at 6 wt.% H2O (Sisson and Grove, 1993). Read it against the water content you expect; it is not marked as pass or fail.
 
-With a melt and an olivine among the phases, the section Olivine-melt equilibrium (Rhodes diagram) plots the Mg number of each olivine against that of the melt, with the equilibrium curves of the olivine K_D range above. The melt's Mg number uses Fe2+ only, from the melt Fe3+/total Fe of Fit settings. Phase means are large points and their analyses small ones, all at the Mg number of the melt mean. An olivine above the curves is too magnesian for the melt, as when the melt lost iron. The diagram can be saved as SVG or PNG.
+With a melt and an olivine among the phases, the section Olivine-melt equilibrium (Rhodes diagram) plots the Mg number of each olivine against that of the melt, with the equilibrium curves of the olivine K_D range above. The melt's Mg number uses Fe2+ only, from the melt Fe3+/total Fe of Fit settings. Phase means are large points and their analyses small ones, all at the Mg number of the melt mean. An olivine above the curves is too magnesian for the melt, as when the melt lost iron. An orthopyroxene or a clinopyroxene gets the same diagram of its own, with its own K_D range (Putirka, 2008). Hovering a point names the analysis and gives its Mg number. Each diagram can be saved as SVG or PNG.
 
 A mismatch has three common causes: the mineral and the melt did not equilibrate, the mineral rim grew during the quench, or the melt lost iron after the crystals formed. The last one matters here: iron lost late from the melt lowers the Fe/Mg of the melt and raises k. Treat the check as one more piece of evidence about when the iron was lost, not as a verdict.
 
@@ -782,6 +787,8 @@ Chart figures are drawn from the plotted numbers, not copied from the screen. Th
 
 Copy summary gives the yields and modes of the fit that feeds restoration, the sum of yields, the RMSE and the Fe deficit; after a Monte Carlo calculation the modes and the deficit carry their 68 % intervals.
 
+Copy methods paragraph, beside it, writes a paragraph for the Methods section from what the project used: the version of Modalyx with its DOI, the phases with the number of analyses behind each mean, the fit, the oxides it fitted and their basis, any row scales, the sum of yields, RMSE and Fe deficit, the Monte Carlo draws and seed when they ran, and the melt Fe3+/total Fe. It is a starting point: check it and edit it to the journal's style.
+
 The two save buttons on the Mass balance page appear after a calculation.
 
 A project file is plain text in the JSON format. Files with the ending .json, as written by earlier versions and by the examples in the repository, open in the same way, and a project may be saved under either ending.
@@ -837,7 +844,9 @@ Under the table, the chart plots any column against the order in the table, or a
 
 So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. A number without a unit is taken as already in the unit of the axis. Runs without a number there are left out, and a line says how many. The CSV table carries the converted values beside the text.
 
-Runs with both a temperature and a pressure are also placed on a P-T diagram, Phase assemblages in P-T: each run at its temperature and pressure, labelled with the phases of its fit (modes above 0.5 wt.%, minerals abbreviated as Ol, Opx, Cpx, Grt, Pl and so on after Whitney and Evans, 2010), with a marker that grows with the mode of the melt. It can be saved as SVG or PNG like the other charts.
+Runs with both a temperature and a pressure are also placed on a P-T diagram, Phase assemblages in P-T: each run at its temperature and pressure, labelled with the phases of its fit (modes above 0.5 wt.%, minerals abbreviated as Ol, Opx, Cpx, Grt, Pl and so on after Whitney and Evans, 2010), with a marker that grows with the mode of the melt. Runs at the same temperature and pressure, such as a time series or a reversal, share one marker, and their labels are joined. Hovering a marker gives its runs, temperature, pressure and melt mode. It can be saved as SVG or PNG like the other charts.
+
+Phase modes, stacked shows the modes of each run as bands that add up to 100 wt.%, against the quantity chosen for the chart above (temperature, pressure, duration or the order of the table). Read across it to see where a phase comes in or goes out and which phases a rising melt fraction consumes. Runs without that value or without a solved fit are left out. It can be saved as SVG or PNG.
 
 Every project is calculated as it was saved, with its own Monte Carlo settings. Where a run has something to propagate (analyses behind its phase means, or entered uncertainties), the chart draws error bars on the Fe deficit, the sum of yields and the modes: thick for the 68 % interval, thin for the 95 % interval. Hover over a value in the table to read the intervals.
 
@@ -858,6 +867,7 @@ The desktop program also works without its window.
 | modalyx-cli run project.json --xlsx out.xlsx | Also writes the Excel workbook. |
 | modalyx-cli import folder | Lists every analysis with its suggested phase, total rule and Mg number. |
 | modalyx-cli import folder --xlsx out.xlsx | Accepts every first suggestion, builds the means and writes the workbook. |
+| modalyx-cli series run1.json run2.json ... | Prints the Run series table as CSV, as Save table (CSV) on the Run series page writes it. Saved series (.modalyx-series) can be given too. |
 | modalyx-cli --help | Lists these commands. |
 | modalyx-cli --version | Prints the version. |
 

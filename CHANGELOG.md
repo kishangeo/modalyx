@@ -1,3 +1,16 @@
+## 0.4.18
+
+- Classification diagrams: hovering a point names the analysis with its values; Save chart data writes them as CSV with the field of each point. Corner names of the ternaries are bold in saved figures.
+- Pyroxene quadrilateral: a Na-rich pyroxene (Q/(Q + J) below 0.8, Morimoto 1988), such as omphacite, is reported as outside the Wo-En-Fs fields instead of being given a quadrilateral name.
+- TAS: the loaded starting material is a diamond beside the melt. A composition on a field boundary or at an end-member (pure diopside, Or 100) is named instead of "outside the fields"; K-feldspar keeps its capital; corner names no longer touch the edge of saved figures.
+- Mineral-melt equilibrium: orthopyroxene and clinopyroxene get the diagram olivine has (Rhodes), each with its own K_D range. Hovering a point names the analysis.
+- Phase assemblages in P-T: runs at the same temperature and pressure share one marker and label instead of being drawn on top of each other; hovering a marker gives its runs and melt mode.
+- Mass balance: Copy methods paragraph writes a Methods paragraph from what the project used (version and DOI, phases and analyses, fitted oxides and basis, scales, Monte Carlo, melt Fe3+/total Fe).
+- Run series: Phase modes, stacked, a chart of the modes as bands adding up to 100 wt.% against temperature, pressure, duration or order, saved as SVG or PNG.
+- Command line: `modalyx-cli series` prints the run series table of several projects or saved series as CSV.
+- Press ? (or click "? all keys" in the status bar) for a list of every keyboard shortcut.
+- Images page: with colour by phase ticked, the saved annotated image uses the phase colours and names the phases in its legend.
+
 ## 0.4.17
 
 - Phases page: classification diagrams. TAS (Le Bas et al. 1986) for the melt, the pyroxene quadrilateral (Morimoto 1988) and the feldspar ternary (An-Ab-Or), with the analyses, the phase means and the field each mean falls in. Saved as SVG or PNG.

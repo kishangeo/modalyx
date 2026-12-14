@@ -211,8 +211,13 @@ pub fn melt_norms(p: &Project) -> Vec<(String, Norm)> {
 
 /// Plain CSV report: opens directly in Excel.
 pub fn report_csv(p: &Project, r: &Results) -> String {
+    csv(report_rows(p, r))
+}
+
+/// Rows of cells as CSV, a cell quoted when it holds a comma, quote or line break.
+pub fn csv(rows: impl IntoIterator<Item = Vec<String>>) -> String {
     let mut s = String::new();
-    for cells in report_rows(p, r) {
+    for cells in rows {
         let row: Vec<String> = cells
             .into_iter()
             .map(|c| if c.contains([',', '"', '\n']) { format!("\"{}\"", c.replace('"', "\"\"")) } else { c })

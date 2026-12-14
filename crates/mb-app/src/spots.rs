@@ -67,9 +67,15 @@ fn axis(r: &SpotRow, name: &str) -> Option<f64> {
     }
 }
 
+/// Eight colours for phases, in turn.
+pub(crate) fn colour_cycle(dark: bool) -> [egui::Color32; 8] {
+    let p = theme::palette(dark);
+    [p.teal, p.blue, p.iron, p.good, p.warn, p.bad, egui::Color32::from_rgb(0xB0, 0x7C, 0xF5), egui::Color32::from_rgb(0xE8, 0x79, 0xC4)]
+}
+
 pub(crate) fn phase_colors(spots: &[SpotRow], dark: bool) -> Vec<(String, egui::Color32)> {
     let p = theme::palette(dark);
-    let cycle = [p.teal, p.blue, p.iron, p.good, p.warn, p.bad, egui::Color32::from_rgb(0xB0, 0x7C, 0xF5), egui::Color32::from_rgb(0xE8, 0x79, 0xC4)];
+    let cycle = colour_cycle(dark);
     let mut names: Vec<String> = vec![];
     for r in spots {
         if r.phase != "Unidentified" && !names.contains(&r.phase) {

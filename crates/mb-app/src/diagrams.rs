@@ -72,10 +72,16 @@ fn fsp(v: [f64; 3]) -> [f64; 2] {
     tri(v[2], v[0])
 }
 
-/// Ray casting: is `p` inside the polygon?
+/// Ray casting: is `p` inside the polygon? A point on an edge counts as inside, so an end-member
+/// (pure diopside, Or 100) or a composition on a boundary gets a name.
 fn inside(p: [f64; 2], poly: &[[f64; 2]]) -> bool {
     let mut c = false;
     for (a, b) in poly.iter().zip(poly.iter().cycle().skip(1)) {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        if (a[0] + t * dx - p[0]).hypot(a[1] + t * dy - p[1]) < 1e-6 {
+            return true;
+        }
         if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) {
             c = !c;
         }
@@ -94,34 +100,65 @@ fn centre(f: &[[f64; 2]]) -> [f64; 2] {
     f.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / f.len() as f64, a[1] + p[1] / f.len() as f64])
 }
 
+/// One plotted analysis or phase mean.
+struct Pt {
+    phase: String,
+    /// Analysis name, empty for a phase mean.
+    id: String,
+    /// The plotted quantities, in the order of `Diagram::cols`.
+    vals: Vec<f64>,
+    xy: [f64; 2],
+    /// Set when the composition lies outside what the diagram classifies.
+    outside: Option<String>,
+}
+
 struct Diagram {
     id: &'static str,
     title: &'static str,
     note: String,
     x: &'static str,
     y: &'static str,
+    cols: &'static [&'static str],
     ternary: bool,
     /// Name, label on the drawing, corners.
     fields: Vec<(&'static str, &'static str, Vec<[f64; 2]>)>,
     corners: Vec<([f64; 2], &'static str)>,
-    spots: Vec<[f64; 2]>,
-    means: Vec<(String, [f64; 2])>,
+    spots: Vec<Pt>,
+    means: Vec<Pt>,
+    /// The loaded starting material, on TAS.
+    bulk: Option<Pt>,
+}
+
+/// A field name inside a sentence: lower case, but K-feldspar keeps its capital.
+fn lower(name: &str) -> String {
+    if name.as_bytes().get(1) == Some(&b'-') { name.to_string() } else { name.to_lowercase() }
 }
 
 impl Diagram {
-    fn field_of(&self, p: [f64; 2]) -> &'static str {
-        self.fields.iter().find(|f| inside(p, &f.2)).map_or("outside the fields", |f| f.0)
+    fn field_of(&self, p: &Pt) -> String {
+        p.outside.clone().unwrap_or_else(|| self.fields.iter().find(|f| inside(p.xy, &f.2)).map_or("outside the fields".into(), |f| lower(f.0)))
+    }
+
+    /// "Cpx 3: Wo 42.1, En 45.0, Fs 12.9": the point and its numbers, for the hover text.
+    fn describe(&self, p: &Pt) -> String {
+        let vals: Vec<String> = self.cols.iter().zip(&p.vals).map(|(c, v)| format!("{c} {v:.2}")).collect();
+        format!("{} ({}): {}", if p.id.is_empty() { "mean" } else { &p.id }, p.phase, vals.join(", "))
     }
 
     fn show(&self, ui: &mut egui::Ui, out: &mut Option<Export>) {
         let c = theme::pal(ui);
         ui.add_space(10.0);
         ui.label(egui::RichText::new(self.title).strong());
-        let names: Vec<String> = self.means.iter().map(|m| format!("{}: {}", m.0, self.field_of(m.1).to_lowercase())).collect();
+        let mut names: Vec<String> = self.means.iter().map(|m| format!("{}: {}", m.phase, self.field_of(m))).collect();
+        names.extend(self.bulk.iter().map(|b| format!("starting bulk: {}", self.field_of(b))));
         ui.label(theme::sci(ui, &format!("{} {}.", self.note, names.join("; "))));
         let closed = |f: &[[f64; 2]]| f.iter().chain(f.first()).copied().collect::<Vec<_>>();
         let mut plot = Plot::new(self.id).height(if self.ternary { 300.0 } else { 320.0 }).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false);
-        plot = if self.ternary { plot.show_axes(false).show_grid(false).data_aspect(1.0).show_x(false).show_y(false) } else { plot.x_axis_label(theme::sci(ui, self.x)).y_axis_label(theme::sci(ui, self.y)) };
+        // Hovering a point names it with its own numbers; plane coordinates of a ternary mean nothing.
+        // egui_plot hovers only with show_x or show_y on: the ternary keeps y, with its guide line invisible.
+        let ternary = self.ternary;
+        plot = plot.label_formatter(move |name, v| if !name.is_empty() || ternary { name.to_string() } else { format!("SiO\u{2082} {:.1}, Na\u{2082}O + K\u{2082}O {:.1} wt.%", v.x, v.y) });
+        plot = if self.ternary { plot.show_axes(false).show_grid(false).data_aspect(1.0).show_x(false).cursor_color(egui::Color32::TRANSPARENT) } else { plot.x_axis_label(theme::sci(ui, self.x)).y_axis_label(theme::sci(ui, self.y)) };
         plot.show(ui, |pu| {
             for (_, label, f) in &self.fields {
                 pu.line(Line::new(closed(f)).color(c.weak.gamma_multiply(0.6)).width(1.0_f32));
@@ -130,13 +167,31 @@ impl Diagram {
             for (p, name) in &self.corners {
                 pu.text(Text::new(PlotPoint::from(*p), egui::RichText::new(*name).size(12.0).strong()).color(c.text));
             }
-            pu.points(Points::new(self.spots.clone()).radius(2.5_f32).color(c.teal.gamma_multiply(0.7)));
-            for (name, p) in &self.means {
-                pu.points(Points::new(vec![*p]).radius(6.0_f32).color(c.iron).name(name));
+            for p in &self.spots {
+                pu.points(Points::new(vec![p.xy]).radius(2.5_f32).color(c.teal.gamma_multiply(0.7)).name(self.describe(p)));
+            }
+            for p in &self.means {
+                pu.points(Points::new(vec![p.xy]).radius(6.0_f32).color(c.iron).name(self.describe(p)));
+            }
+            if let Some(p) = &self.bulk {
+                pu.points(Points::new(vec![p.xy]).radius(7.0_f32).shape(egui_plot::MarkerShape::Diamond).color(c.text).name(self.describe(p)));
             }
         });
         let drawing = || self.svg(&c);
-        crate::charts::export_buttons(ui, self.id, &drawing, None, out);
+        let data = || self.csv();
+        crate::charts::export_buttons(ui, self.id, &drawing, Some(&data), out);
+    }
+
+    /// The plotted values with the field of each point: analyses, then phase means.
+    fn csv(&self) -> String {
+        let mut rows = vec![["phase", "analysis"].iter().chain(self.cols).chain(&["field"]).map(|s| s.to_string()).collect::<Vec<_>>()];
+        for p in self.spots.iter().chain(&self.means).chain(&self.bulk) {
+            let mut row = vec![p.phase.clone(), if p.id.is_empty() { "mean".into() } else { p.id.clone() }];
+            row.extend(p.vals.iter().map(|v| format!("{v:.3}")));
+            row.push(self.field_of(p));
+            rows.push(row);
+        }
+        mb_core::project::csv(rows)
     }
 
     /// The diagram as a vector drawing on white; the ternaries without axes, at equal scales.
@@ -144,58 +199,75 @@ impl Diagram {
         let rgb = |k: egui::Color32| [k.r(), k.g(), k.b()];
         let closed = |f: &[[f64; 2]]| f.iter().chain(f.first()).copied().collect::<Vec<_>>();
         let mut series: Vec<Series> = self.fields.iter().map(|f| Series { name: String::new(), color: [150, 150, 150], kind: Kind::Line(0.8, false), pts: closed(&f.2) }).collect();
-        series.push(Series { name: "analyses".into(), color: rgb(c.teal), kind: Kind::Points(2.5), pts: self.spots.clone() });
-        series.push(Series { name: "phase means".into(), color: rgb(c.iron), kind: Kind::Points(5.0), pts: self.means.iter().map(|m| m.1).collect() });
-        let mut names: Vec<(f64, f64, String)> = self.fields.iter().map(|f| {
+        series.push(Series { name: "analyses".into(), color: rgb(c.teal), kind: Kind::Points(2.5), pts: self.spots.iter().map(|p| p.xy).collect() });
+        series.push(Series { name: "phase means".into(), color: rgb(c.iron), kind: Kind::Points(5.0), pts: self.means.iter().map(|p| p.xy).collect() });
+        if let Some(b) = &self.bulk {
+            series.push(Series { name: "starting bulk".into(), color: [34, 34, 34], kind: Kind::Points(5.5), pts: vec![b.xy] });
+        }
+        let names = self.fields.iter().map(|f| {
             let m = centre(&f.2);
             (m[0], m[1], f.1.to_string())
         }).collect();
-        names.extend(self.corners.iter().map(|(p, n)| (p[0], p[1], n.to_string())));
-        let labels = self.means.iter().map(|m| (m.1[0], m.1[1], m.0.clone())).collect();
-        svg::chart(&[svg::Chart { title: self.title.into(), x: self.x.into(), y: self.y.into(), series, labels, names, plain: self.ternary, ..Default::default() }])
+        let corners = self.corners.iter().map(|(p, n)| (p[0], p[1], n.to_string())).collect();
+        let labels = self.means.iter().map(|m| (m.xy[0], m.xy[1], m.phase.clone())).chain(self.bulk.iter().map(|b| (b.xy[0], b.xy[1], "starting bulk".into()))).collect();
+        svg::chart(&[svg::Chart { title: self.title.into(), x: self.x.into(), y: self.y.into(), series, labels, names, corners, plain: self.ternary, ..Default::default() }])
     }
 }
+
+/// Plotted values, plane position and, when it lies outside what the diagram classifies, why.
+type At<'a> = &'a dyn Fn(&Comp) -> Option<(Vec<f64>, [f64; 2], Option<String>)>;
 
 /// The diagrams that have something to show: TAS for silicate melts, Wo-En-Fs for pyroxenes, An-Ab-Or for feldspars.
 fn diagrams(p: &Project) -> Vec<Diagram> {
     let mut out = vec![];
-    let pick = |want: &dyn Fn(&str) -> bool, at: &dyn Fn(&Comp) -> Option<[f64; 2]>| {
+    let pick = |want: &dyn Fn(&str) -> bool, at: At| {
         let es: Vec<_> = p.phases.iter().filter(|e| want(&e.choice)).collect();
-        let spots: Vec<[f64; 2]> = es.iter().flat_map(|e| e.spots.iter()).filter_map(at).collect();
-        let means: Vec<(String, [f64; 2])> = es.iter().filter_map(|e| Some((e.phase.name.clone(), at(&e.phase.comp)?))).collect();
+        let pt = |phase: &str, id: &str, c: &Comp| at(c).map(|(vals, xy, outside)| Pt { phase: phase.into(), id: id.into(), vals, xy, outside });
+        let spots: Vec<Pt> = es.iter().flat_map(|e| e.spots.iter().enumerate().filter_map(|(k, c)| pt(&e.phase.name, e.spot_ids.get(k).map_or("", |s| s.as_str()), c))).collect();
+        let means: Vec<Pt> = es.iter().filter_map(|e| pt(&e.phase.name, "", &e.phase.comp)).collect();
         (spots, means)
     };
-    let (spots, means) = pick(&|c| mb_core::qc::is_melt(c) && c != "Carbonate melt", &tas);
+    let (spots, means) = pick(&|c| mb_core::qc::is_melt(c) && c != "Carbonate melt", &|c| tas(c).map(|xy| (xy.to_vec(), xy, None)));
+    let bulk = p.charge.bulk().ok().and_then(|(b, _)| tas(&b)).map(|xy| Pt { phase: "charge".into(), id: "starting bulk".into(), vals: xy.to_vec(), xy, outside: None });
     if !means.is_empty() {
         out.push(Diagram {
             id: "tas_diagram",
             title: "Total alkali\u{2013}silica (TAS)",
-            note: "Melt and glass on the TAS diagram of Le Bas et al. (1986), recalculated to 100 wt.% volatile-free. Fields as labelled by Le Bas et al.: Pc picrobasalt, B basalt, O1 basaltic andesite, O2 andesite, O3 dacite, R rhyolite, S1 trachybasalt, S2 basaltic trachyandesite, S3 trachyandesite, T trachyte or trachydacite, U1 tephrite or basanite, U2 phonotephrite, U3 tephriphonolite, Ph phonolite, F foidite. A rock name for an experimental glass is a guide for comparison with natural rocks, not a classification.".into(),
+            note: "Melt and glass on the TAS diagram of Le Bas et al. (1986), recalculated to 100 wt.% volatile-free; the diamond is the loaded starting material, when the charge is weighed in. Fields as labelled by Le Bas et al.: Pc picrobasalt, B basalt, O1 basaltic andesite, O2 andesite, O3 dacite, R rhyolite, S1 trachybasalt, S2 basaltic trachyandesite, S3 trachyandesite, T trachyte or trachydacite, U1 tephrite or basanite, U2 phonotephrite, U3 tephriphonolite, Ph phonolite, F foidite. A rock name for an experimental glass is a guide for comparison with natural rocks, not a classification.".into(),
             x: "SiO2 (wt.%)",
             y: "Na2O + K2O (wt.%)",
+            cols: &["SiO2", "Na2O + K2O"],
             ternary: false,
             fields: TAS.iter().map(|f| (f.0, f.1, f.2.to_vec())).collect(),
             corners: vec![],
             spots,
             means,
+            bulk,
         });
     }
-    let (spots, means) = pick(&|c| c.ends_with("pyroxene"), &|c| formula::ternary("Clinopyroxene", c).map(px));
+    let quad = |c: &Comp| {
+        let v = formula::ternary("Clinopyroxene", c)?;
+        let q = formula::quad_fraction(c)?;
+        Some((v.to_vec(), px(v), (q < 0.8).then(|| format!("Na-rich, Q/(Q + J) = {q:.2}: a Ca-Na or Na pyroxene, outside the Wo-En-Fs fields"))))
+    };
+    let (spots, means) = pick(&|c| c.ends_with("pyroxene"), &quad);
     if !means.is_empty() {
         out.push(Diagram {
             id: "pyroxene_quadrilateral",
             title: "Pyroxene quadrilateral (Wo\u{2013}En\u{2013}Fs)",
-            note: "Ca, Mg and Fe + Mn in mol% (all Fe counted, as Morimoto 1988 does), with the fields of Morimoto (1988).".into(),
+            note: "Ca, Mg and Fe + Mn in mol% (all Fe counted, as Morimoto 1988 does), with the fields of Morimoto (1988). They apply to Ca-Mg-Fe pyroxenes, with Q/(Q + J) of at least 0.8 (Q = Ca + Mg + Fe, J = 2 Na).".into(),
             x: "",
             y: "",
+            cols: &["Wo", "En", "Fs"],
             ternary: true,
             fields: PYROXENE.iter().map(|f| (f.0, f.0, f.1.iter().map(|v| px(*v)).collect())).collect(),
-            corners: vec![([-4.0, -3.0], "En"), ([100.0, -3.0], "Fs"), ([25.0, 47.0], "Di"), ([75.0, 47.0], "Hd")],
+            corners: vec![([-4.0, -3.0], "En"), ([104.0, -3.0], "Fs"), ([25.0, 47.0], "Di"), ([75.0, 47.0], "Hd")],
             spots,
             means,
+            bulk: None,
         });
     }
-    let (spots, means) = pick(&|c| c == "Plagioclase" || c == "Alkali feldspar", &|c| formula::ternary("Plagioclase", c).map(fsp));
+    let (spots, means) = pick(&|c| c == "Plagioclase" || c == "Alkali feldspar", &|c| formula::ternary("Plagioclase", c).map(|v| (v.to_vec(), fsp(v), None)));
     if !means.is_empty() {
         out.push(Diagram {
             id: "feldspar_ternary",
@@ -203,11 +275,13 @@ fn diagrams(p: &Project) -> Vec<Diagram> {
             note: "Ca, Na and K in mol%, with the feldspar names of Deer, Howie & Zussman (1992).".into(),
             x: "",
             y: "",
+            cols: &["An", "Ab", "Or"],
             ternary: true,
             fields: FELDSPAR.iter().map(|f| (f.0, f.0, f.1.iter().map(|v| fsp(*v)).collect())).collect(),
-            corners: vec![([-4.0, -3.0], "Ab"), ([102.0, -3.0], "An"), ([50.0, 90.0], "Or")],
+            corners: vec![([-4.0, -3.0], "Ab"), ([104.0, -3.0], "An"), ([50.0, 90.0], "Or")],
             spots,
             means,
+            bulk: None,
         });
     }
     out
@@ -253,6 +327,15 @@ mod tests {
         assert_eq!(field(&PYROXENE, [2.0, 85.0, 13.0], px), Some("Enstatite"));
         assert_eq!(field(&FELDSPAR, [60.0, 38.0, 2.0], fsp), Some("Labradorite"));
         assert_eq!(field(&FELDSPAR, [2.0, 30.0, 68.0], fsp), Some("K-feldspar"));
+        // End-members sit on an edge and still get their name, which keeps its capital K.
+        assert_eq!((field(&PYROXENE, [50.0, 50.0, 0.0], px), field(&FELDSPAR, [0.0, 0.0, 100.0], fsp)), (Some("Diopside"), Some("K-feldspar")));
+        assert_eq!((lower("K-feldspar"), lower("Labradorite")), ("K-feldspar".to_string(), "labradorite".to_string()));
+        // The synthetic example's weighed starting material is the diamond on TAS.
+        let mut app = crate::App::default();
+        app.example();
+        let ex = diagrams(&app.doc.project);
+        let bulk = ex.iter().find(|d| d.id == "tas_diagram").and_then(|d| d.bulk.as_ref()).expect("starting bulk on TAS");
+        assert!(ex[0].csv().contains("charge,starting bulk,") && ex[0].svg(&theme::palette(false)).contains(">starting bulk<"), "{:?}", bulk.vals);
         // A melt composition reaches the diagram volatile-free.
         let melt = comp::from_pairs([("SiO2", 47.0), ("Na2O", 2.0), ("K2O", 0.5), ("MgO", 45.5), ("H2O", 5.0)]);
         let p = tas(&melt).unwrap();
@@ -274,8 +357,16 @@ mod tests {
         }
         let d = diagrams(&p);
         assert_eq!(d.iter().map(|d| d.id).collect::<Vec<_>>(), ["tas_diagram", "feldspar_ternary"]);
-        assert_eq!((d[0].means.len(), d[0].field_of(d[0].means[0].1)), (1, "Basalt"));
-        assert_eq!(d[1].field_of(d[1].means[0].1), "Labradorite");
+        assert_eq!((d[0].means.len(), d[0].field_of(&d[0].means[0])), (1, "basalt".to_string()));
+        assert_eq!(d[1].field_of(&d[1].means[0]), "labradorite");
+        assert_eq!(d[1].csv().lines().next(), Some("phase,analysis,An,Ab,Or,field"));
+        assert!(d[1].csv().lines().nth(2).unwrap().starts_with("Plag,mean,64.") && d[1].csv().ends_with(",labradorite\n"));
+        // Omphacite is not named in the quadrilateral.
+        let mut q = Project::default();
+        let omp = comp::from_pairs([("SiO2", 56.0), ("Al2O3", 10.0), ("MgO", 9.0), ("CaO", 14.0), ("FeOT", 3.0), ("Na2O", 7.0)]);
+        q.phases.push(mb_core::project::PhaseEntry { phase: mb_core::balance::Phase { name: "Omp".into(), comp: omp, active: true, restore: true, k_override: None }, choice: "Clinopyroxene".into(), domain: String::new(), spots: vec![], spot_ids: vec![], sd: None, minor: vec![] });
+        let d = diagrams(&q);
+        assert!(d[0].field_of(&d[0].means[0]).starts_with("Na-rich, Q/(Q + J) = 0."), "{}", d[0].field_of(&d[0].means[0]));
         // Both kinds of drawing render: the ternary has no axis numbers or frame.
         for x in &d {
             let s = x.svg(&theme::palette(false));

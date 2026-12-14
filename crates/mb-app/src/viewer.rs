@@ -209,8 +209,9 @@ fn um_per_pixel(im: &Image, picture_width: f64) -> f64 {
 
 /// The picture with everything the viewer draws on it, as a drawing: the photo (with the display levels),
 /// analysis points and numbers, scale bar, measured distances and a legend strip under the photo.
-/// Vector marks stay sharp at any size; the photo keeps its own pixels.
-fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only: bool) -> Result<String, String> {
+/// Vector marks stay sharp at any size; the photo keeps its own pixels. With `by_phase` the marks take the
+/// colour of their phase, as on screen, and the legend names the phases.
+fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only: bool, by_phase: bool) -> Result<String, String> {
     use std::fmt::Write as _;
     let (w, h) = (size[0] as f64, size[1] as f64);
     let mut png = std::io::Cursor::new(Vec::new());
@@ -226,8 +227,10 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
         svg::b64(&png.into_inner())
     );
     let hexc = |c: egui::Color32| svg::hex([c.r(), c.g(), c.b()]);
-    let mark = |s: &mut String, x: f64, y: f64, r: f64, st: Status| {
-        let style = format!("fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"", hexc(colour(st)), 1.8 * u);
+    let phases = by_phase.then(|| crate::spots::phase_colors(&doc.spots, true));
+    let colour_of = |i: usize, st: Status| phases.as_ref().and_then(|p| p.iter().find(|q| q.0 == doc.spots[i].phase)).map_or(colour(st), |q| q.1);
+    let mark = |s: &mut String, x: f64, y: f64, r: f64, st: Status, col: egui::Color32| {
+        let style = format!("fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"", hexc(col), 1.8 * u);
         let _ = match st {
             Status::InField => write!(s, "<polygon points=\"{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" {style}/>", x, y - 1.25 * r, x + 1.1 * r, y + 0.85 * r, x - 1.1 * r, y + 0.85 * r),
             Status::OtherDate => write!(s, "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" {style}/>", x - r, y - r, 2.0 * r, 2.0 * r),
@@ -240,8 +243,8 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
         if *verdict == Some(true) {
             let _ = write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"{:.2}\"/>", 11.0 * u, 1.5 * u);
         }
-        mark(&mut s, x, y, 6.0 * u, *st);
-        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"{}\" stroke=\"#000000\" stroke-width=\"{:.2}\" paint-order=\"stroke\">{}</text>", x + 8.0 * u, y - 6.0 * u, 15.0 * u, hexc(colour(*st)), 2.5 * u, doc.spots[*i].spot.no);
+        mark(&mut s, x, y, 6.0 * u, *st, colour_of(*i, *st));
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"{}\" stroke=\"#000000\" stroke-width=\"{:.2}\" paint-order=\"stroke\">{}</text>", x + 8.0 * u, y - 6.0 * u, 15.0 * u, hexc(colour_of(*i, *st)), 2.5 * u, doc.spots[*i].spot.no);
     }
     let um = um_per_pixel(im, w);
     if um.is_finite() && um > 0.0 {
@@ -258,12 +261,17 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
             let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"{:.2}\" paint-order=\"stroke\" text-anchor=\"middle\">{}: {}</text>", (r.a[0] + r.b[0]) as f64 / 2.0, (r.a[1] + r.b[1]) as f64 / 2.0 - 9.0 * u, 16.0 * u, 3.0 * u, k + 1, svg::esc(&length_label(len)));
         }
     }
-    // Legend: only the kinds of point that are on the picture.
+    // Legend: only the phases and the kinds of point that are on the picture.
     let mut x = 20.0 * u;
     let y = h + strip / 2.0;
+    for (name, col) in phases.iter().flatten().filter(|q| shown.iter().any(|p| doc.spots[p.0].phase == q.0)) {
+        let _ = write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"{}\"/><text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{}</text>", 5.0 * u, hexc(*col), x + 10.0 * u, y + 5.0 * u, 15.0 * u, svg::esc(name));
+        x += (22.0 + 7.6 * name.len() as f64) * u;
+    }
+    let grey = egui::Color32::from_rgb(0x55, 0x55, 0x55);
     for (st, text) in [(Status::LinkedInField, "linked by the position file"), (Status::InField, "inside the field only"), (Status::OtherDate, "in the field, other session")] {
         if shown.iter().any(|p| p.2 == st) {
-            mark(&mut s, x, y, 6.0 * u, st);
+            mark(&mut s, x, y, 6.0 * u, st, if by_phase { grey } else { colour(st) });
             let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{text}</text>", x + 12.0 * u, y + 5.0 * u, 15.0 * u);
             x += (24.0 + 7.6 * text.len() as f64) * u;
         }
@@ -390,7 +398,7 @@ impl App {
                 if ui.button(label).on_hover_text("The whole image as shown here, whatever the zoom: points and numbers, scale bar, measured distances and a legend. SVG keeps the marks as vectors over the photo; PNG has the photo's own resolution.").clicked() {
                     let im = &self.doc.images[self.img];
                     let stem = crate::file_name(&im.name).rsplit_once('.').map_or(crate::file_name(&im.name), |x| x.0).to_string();
-                    match self.pix.as_ref().ok_or("The picture is not loaded.".to_string()).and_then(|(size, rgba)| annotated(&self.doc, im, *size, levels(rgba, self.bright, self.contrast), self.linked_only)) {
+                    match self.pix.as_ref().ok_or("The picture is not loaded.".to_string()).and_then(|(size, rgba)| annotated(&self.doc, im, *size, levels(rgba, self.bright, self.contrast), self.linked_only, self.by_phase)) {
                         Ok(drawing) if vector => self.export = Some(charts::Export::Data(format!("{stem}_annotated.svg"), drawing)),
                         Ok(drawing) => self.export = Some(charts::Export::Png(format!("{stem}_annotated.png"), drawing, 1.0)),
                         Err(e) => self.status = e,
@@ -757,9 +765,13 @@ mod tests {
         let (size, rgba) = app.pix.clone().expect("picture");
         let n = visible(&app.doc, &im, false, None).len();
         assert!(n > 0);
-        let s = annotated(&app.doc, &im, size, rgba, false).unwrap();
+        let s = annotated(&app.doc, &im, size, rgba.clone(), false, false).unwrap();
         assert!(s.contains("data:image/png;base64,iVBOR") && s.contains("\u{b5}m") && s.contains(">3: "));
         assert_eq!(s.matches("paint-order").count(), n + 3);
+        // Coloured by phase: the legend names the phase of a point on the picture.
+        let first = &app.doc.spots[visible(&app.doc, &im, false, None)[0].0].phase;
+        let t = annotated(&app.doc, &im, size, rgba.clone(), false, true).unwrap();
+        assert!(t.contains(&format!(">{}</text>", svg::esc(first))) && !s.contains(&format!(">{}</text>", svg::esc(first))), "{first}");
         let png = svg::png(&s, 1.0).unwrap();
         let out = image::load_from_memory(&png).unwrap();
         assert_eq!(out.width() as usize, size[0]);

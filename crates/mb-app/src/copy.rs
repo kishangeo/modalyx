@@ -45,6 +45,51 @@ pub fn summary(p: &Project, r: &Results) -> Rows {
     rows
 }
 
+/// A Methods paragraph for a manuscript, from what this project actually used: the phases and their
+/// analyses, the oxides fitted and their basis, the scales, Monte Carlo and the melt Fe3+/total Fe.
+/// Empty when the fit that feeds restoration did not solve.
+pub fn methods(p: &Project, r: &Results) -> String {
+    let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return String::new() };
+    let list = |v: Vec<String>| match v.len() {
+        0 => String::new(),
+        1 => v[0].clone(),
+        n => format!("{} and {}", v[..n - 1].join(", "), v[n - 1]),
+    };
+    let phases = list(f.names.iter().map(|n| match p.phases.iter().find(|e| e.phase.name == *n).map(|e| e.spots.len()) {
+        Some(k) if k > 0 => format!("{n} (mean of {k} analyses)"),
+        _ => format!("{n} (entered composition)"),
+    }).collect());
+    // Fitted rows that hold something: an oxide at zero everywhere says nothing in a Methods section.
+    let held = |i: usize| f.fitted[i] && (f.bulk[i] > 0.0 || f.comps.iter().any(|c| c[i] > 0.0));
+    let fitted = list((0..N).filter(|&i| held(i)).map(|i| NAMES[i].to_string()).collect());
+    let mut s = format!(
+        "Phase proportions were calculated with Modalyx {} (Tiwari, 2026; https://doi.org/10.5281/zenodo.24786204) by least-squares mass balance of {phases} against the bulk composition of the charge as loaded. The fit ({}) used {fitted}, on the {} compositions",
+        env!("CARGO_PKG_VERSION"),
+        f.mode.label(),
+        if f.dry_basis { "volatile-free (dry) recalculated" } else { "analysed" },
+    );
+    let scaled: Vec<String> = (0..N).filter(|&i| held(i) && p.spec.scale[i] != 1.0).map(|i| format!("{} {}", NAMES[i], p.spec.scale[i])).collect();
+    if !scaled.is_empty() {
+        s += &format!(", with row scales of {}", list(scaled));
+    }
+    s += &format!(". The sum of yields is {:.3} and the RMSE {:.3} wt.%.", f.sum_y, f.rmse);
+    if let Some(fe) = f.fe_pct {
+        s += &format!(" Iron was not fitted; the apparent Fe deficit, the share of the loaded Fe that the phases do not account for, is {fe:.1} %.");
+    }
+    if let Some(Ok(_)) = &r.mc {
+        s += &format!(
+            " Uncertainties are 68 % intervals of {} Monte Carlo draws (seed {}), in which each phase composition varied within {}.",
+            p.draws,
+            p.seed,
+            if p.mc_single { "the standard deviation of its analyses (one analysis per phase in each draw)" } else { "the standard error of its mean" }
+        );
+    }
+    if p.melt.is_some() {
+        s += &format!(" The melt was taken to have Fe3+/total Fe = {} for its CIPW norm and the Fe2+–Mg exchange coefficients.", p.cipw_fe3);
+    }
+    s
+}
+
 /// Tab-separated: pastes as a table into Excel, and into Word (Insert, Table, Convert Text to Table).
 pub fn tsv(rows: &Rows) -> String {
     rows.iter().map(|r| r.join("\t") + "\n").collect()
@@ -132,5 +177,8 @@ mod tests {
         assert!(tsv(&ph).starts_with("wt.%\tMelt\tOlivine\nSiO2\t60.00\t40.00 \u{b1} 0.25\n"));
         let s = summary(p, &mb_core::project::run(p, false));
         assert_eq!((s[1][1].as_str(), s[2][1].as_str(), s[3][1].as_str(), s[5][1].as_str()), ("0.600", "0.360", "0.960", "23.3"));
+        // The Methods paragraph names the version, the phases with their analyses and the Fe deficit.
+        let m = methods(p, &mb_core::project::run(p, false));
+        assert!(m.contains(env!("CARGO_PKG_VERSION")) && m.contains("Melt (") && m.contains("deficit") && m.contains("23.3 %") && !m.contains("Monte Carlo"), "{m}");
     }
 }

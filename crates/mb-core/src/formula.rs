@@ -103,6 +103,14 @@ pub fn ternary(choice: &str, c: &Comp) -> Option<[f64; 3]> {
     (t > 0.0).then(|| v.map(|x| 100.0 * x / t))
 }
 
+/// Morimoto (1988) Q/(Q + J) of a pyroxene, Q = Ca + Mg + Fe and J = 2 Na (cations): below 0.8 it is
+/// a Ca-Na or Na pyroxene, outside the Wo-En-Fs fields.
+pub fn quad_fraction(c: &Comp) -> Option<f64> {
+    let m = |i: usize| c[i].max(0.0) / OX[i].0 * OX[i].1;
+    let (q, j) = (m(CA) + m(MG) + m(FE), 2.0 * m(NA));
+    (q + j > 0.0).then(|| q / (q + j))
+}
+
 /// One-line formula summary for the review tables.
 pub fn summary(choice: &str, c: &Comp) -> String {
     let fe3 = droop(choice, c).map_or(String::new(), |f| format!("; Fe3+/total Fe {f:.2} from stoichiometry (Droop 1987)"));

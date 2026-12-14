@@ -124,7 +124,15 @@ fn columns(runs: &[Run]) -> Vec<(String, Vec<Option<f64>>, Vec<Band>)> {
     cols
 }
 
-fn csv(runs: &[Run]) -> String {
+/// The runs of a file: every project of a saved series, or the one project of a project file.
+pub(crate) fn runs_of(name: &str, body: &[u8]) -> Result<Vec<Run>, String> {
+    if let Ok(file) = serde_json::from_slice::<SeriesFile>(body) {
+        return Ok(file.runs.into_iter().map(|(f, p)| Run::new(&f, p)).collect());
+    }
+    serde_json::from_slice::<Doc>(body).map(|doc| vec![Run::new(name, doc.project)]).map_err(|e| format!("{} is not a project file: {e}", file_name(name)))
+}
+
+pub(crate) fn csv(runs: &[Run]) -> String {
     let q = |s: &str| format!("\"{}\"", s.replace('"', "'"));
     let cols = columns(runs);
     let mut s = String::from("Run,File,Pressure,Temperature,Duration,Pressure (GPa),Temperature (C),Duration (h),Fit,Status");
@@ -158,19 +166,19 @@ fn csv(runs: &[Run]) -> String {
 impl App {
     pub(crate) fn add_run(&mut self, name: &str, body: &[u8]) {
         // A saved series replaces the one shown.
-        if let Ok(file) = serde_json::from_slice::<SeriesFile>(body) {
-            self.series = file.runs.into_iter().map(|(f, p)| Run::new(&f, p)).collect();
-            self.tab = Tab::Series;
-            self.status = format!("Opened the run series {} ({} runs).", file_name(name), self.series.len());
-            return;
-        }
-        match serde_json::from_slice::<Doc>(body) {
-            Ok(doc) => {
-                self.series.push(Run::new(name, doc.project));
+        let series = serde_json::from_slice::<SeriesFile>(body).is_ok();
+        match runs_of(name, body) {
+            Ok(runs) if series => {
+                self.series = runs;
+                self.tab = Tab::Series;
+                self.status = format!("Opened the run series {} ({} runs).", file_name(name), self.series.len());
+            }
+            Ok(runs) => {
+                self.series.extend(runs);
                 self.tab = Tab::Series;
                 self.status = format!("Added {} to the run series as run {}.", file_name(name), self.series.len());
             }
-            Err(e) => self.status = format!("{} is not a project file: {e}", file_name(name)),
+            Err(e) => self.status = e,
         }
     }
 
@@ -320,16 +328,46 @@ impl App {
                 }])
             };
             charts::export_buttons(ui, "run_series", &drawing, None, &mut self.export);
+            let (names, stack) = stacked(runs, ax);
+            if stack.len() >= 2 {
+                use egui_plot::{Line, Plot};
+                ui.add_space(14.0);
+                theme::section(ui, "Phase modes, stacked");
+                ui.label(RichText::new(format!("The modes of each run as bands that add up to 100 wt.%, against {}: where a phase comes in or goes out and what melting consumes. Runs without that value or without a solved fit are left out.", X_AXES[ax].to_lowercase())).size(13.0).color(c.weak));
+                let cycle = crate::spots::colour_cycle(self.dark);
+                let labels: Vec<String> = runs.iter().map(|r| r.label.clone()).collect();
+                let mut plot = Plot::new("stacked modes").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).include_y(0.0).include_y(100.0).x_axis_label(X_AXES[ax]).y_axis_label("Mode (wt.%)").legend(egui_plot::Legend::default());
+                if ax == 0 {
+                    plot = plot.show_grid([false, true]).x_axis_formatter(move |mark, _| {
+                        let k = mark.value.round();
+                        if (mark.value - k).abs() < 1e-6 && k >= 0.0 { labels.get(k as usize).cloned().unwrap_or_default() } else { String::new() }
+                    });
+                }
+                crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
+                    // Top band first: each filled area covers the one above it down to zero.
+                    for j in (0..names.len()).rev() {
+                        pu.line(Line::new(stack.iter().map(|(x, top)| [*x, top[j]]).collect::<Vec<_>>()).fill(0.0_f32).fill_alpha(1.0_f32).color(cycle[j % cycle.len()]).name(&names[j]));
+                    }
+                }));
+                let drawing = || {
+                    let series = (0..names.len()).rev().map(|j| {
+                        let k = cycle[j % cycle.len()];
+                        crate::svg::Series { name: names[j].clone(), color: [k.r(), k.g(), k.b()], kind: crate::svg::Kind::Area, pts: stack.iter().map(|(x, top)| [*x, top[j]]).collect() }
+                    }).collect();
+                    crate::svg::chart(&[crate::svg::Chart { x: if ax == 0 { String::new() } else { X_AXES[ax].to_string() }, y: "Mode (wt.%)".into(), cats: if ax == 0 { cats.clone() } else { vec![] }, series, ..Default::default() }])
+                };
+                charts::export_buttons(ui, "stacked_modes", &drawing, None, &mut self.export);
+            }
             let pt = assemblages(runs);
             if !pt.is_empty() {
                 use egui_plot::{Plot, PlotPoint, Points, Text};
                 ui.add_space(14.0);
                 theme::section(ui, "Phase assemblages in P\u{2013}T");
                 ui.label(RichText::new("Each run with a temperature and a pressure among its run details, labelled with the phases of its fit (modes above 0.5 wt.%; Ol olivine, Cpx clinopyroxene and the other abbreviations of Whitney & Evans 2010). The larger the marker, the more melt.").size(13.0).color(c.weak));
-                let plot = Plot::new("pt chart").height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]);
+                let plot = Plot::new("pt chart").label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]);
                 crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
                     for (t, p, label, melt) in &pt {
-                        pu.points(Points::new(vec![[*t, *p]]).radius(4.0 + 10.0 * *melt as f32).color(c.iron));
+                        pu.points(Points::new(vec![[*t, *p]]).radius(4.0 + 10.0 * *melt as f32).color(c.iron).name(format!("{label}; melt {:.1} wt.%", 100.0 * melt)));
                         pu.text(Text::new(PlotPoint::new(*t, *p), format!("   {label}")).anchor(egui::Align2::LEFT_CENTER).color(c.text));
                     }
                 }));
@@ -374,8 +412,35 @@ fn abbreviation(choice: &str) -> Option<&'static str> {
 }
 
 /// Runs with both a temperature and a pressure: (T in \u{b0}C, P in GPa, "run: phase + phase", melt mode as a fraction).
+/// Phase names, and for each run with a fit and an x value (sorted by x) the top of each phase's band:
+/// the modes in wt.% added up in the order of the names.
+fn stacked(runs: &[Run], ax: usize) -> (Vec<String>, Vec<(f64, Vec<f64>)>) {
+    let mut names: Vec<String> = vec![];
+    for f in runs.iter().filter_map(Run::fit) {
+        for n in &f.names {
+            if !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+    }
+    let mut out: Vec<(f64, Vec<f64>)> = (0..runs.len())
+        .filter_map(|k| {
+            let (x, f) = (x_value(runs, ax, k)?, runs[k].fit()?);
+            let tops = names.iter().scan(0.0, |sum, n| {
+                *sum += f.names.iter().position(|m| m == n).map_or(0.0, |j| 100.0 * f.modes[j]);
+                Some(*sum)
+            });
+            Some((x, tops.collect()))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (names, out)
+}
+
+/// Runs at the same temperature and pressure (a time series, a reversal) share one marker and one label.
 fn assemblages(runs: &[Run]) -> Vec<(f64, f64, String, f64)> {
-    (0..runs.len())
+    let mut out: Vec<(f64, f64, String, f64)> = vec![];
+    for q in (0..runs.len())
         .filter_map(|k| {
             let (t, p) = (x_value(runs, 1, k)?, x_value(runs, 2, k)?);
             let r = &runs[k];
@@ -385,7 +450,13 @@ fn assemblages(runs: &[Run]) -> Vec<(f64, f64, String, f64)> {
             let melt = f.zip(r.project.melt.and_then(|m| r.project.phases.get(m))).and_then(|(f, e)| f.names.iter().position(|n| *n == e.phase.name).map(|j| f.modes[j]));
             Some((t, p, format!("{}: {phases}", r.label), melt.unwrap_or(0.0)))
         })
-        .collect()
+    {
+        match out.iter_mut().find(|o| o.0 == q.0 && o.1 == q.1) {
+            Some(o) => (o.2, o.3) = (format!("{}; {}", o.2, q.2), o.3.max(q.3)),
+            None => out.push(q),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -416,8 +487,13 @@ mod tests {
         assert!(assemblages(&runs).is_empty());
         let mut pt = app.doc.project.clone();
         (pt.meta.temperature, pt.meta.pressure) = ("1250 C".into(), "10 kbar".into());
-        let a = assemblages(&[Run::new("pt.json", pt)]);
-        assert_eq!((a.len(), a[0].0, a[0].1), (1, 1250.0, 1.0));
+        let a = assemblages(&[Run::new("pt.json", pt.clone()), Run::new("pt again.json", pt)]);
+        // Stacked modes: the bands of the last phase reach the sum of the modes, 100 %.
+        let (names, st) = stacked(&runs, 0);
+        assert_eq!((names.len(), st.len()), (3, 2));
+        assert!(st.iter().all(|(_, top)| (top[names.len() - 1] - 100.0).abs() < 1e-6 && top.windows(2).all(|w| w[1] >= w[0])), "{st:?}");
+        // Two runs at the same P and T: one marker, both labels.
+        assert_eq!((a.len(), a[0].0, a[0].1, a[0].2.matches("Synthetic example:").count()), (1, 1250.0, 1.0, 2));
         assert!(a[0].2.starts_with("Synthetic example: melt + Ol") || a[0].2.starts_with("Synthetic example: Melt + Ol"), "{}", a[0].2);
         // Units: everything is brought to deg C, GPa and hours.
         let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);

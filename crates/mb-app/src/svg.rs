@@ -15,6 +15,8 @@ pub enum Kind {
     Bars(f64),
     /// A line through the points, this wide (drawing units); dashed when the flag is set.
     Line(f64, bool),
+    /// The area under a line through the points, down to zero, filled: stacked bands drawn top first.
+    Area,
 }
 
 pub struct Series {
@@ -41,6 +43,8 @@ pub struct Chart {
     pub labels: Vec<(f64, f64, String)>,
     /// Names of fields, small and grey, centred on their point.
     pub names: Vec<(f64, f64, String)>,
+    /// Corner names of a ternary: bold, centred on their point.
+    pub corners: Vec<(f64, f64, String)>,
     /// No axes, grid or frame, and equal scales on x and y: a ternary diagram drawn in its own coordinates.
     pub plain: bool,
 }
@@ -110,7 +114,7 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
         for p in &q.pts {
             (xl, xh, yl, yh) = (xl.min(p[0] - half), xh.max(p[0] + half), yl.min(p[1]), yh.max(p[1]));
         }
-        if half > 0.0 {
+        if half > 0.0 || matches!(q.kind, Kind::Area) {
             (yl, yh) = (yl.min(0.0), yh.max(0.0));
         }
     }
@@ -119,6 +123,10 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
     }
     for v in &c.vlines {
         (xl, xh) = (xl.min(*v), xh.max(*v));
+    }
+    // Field and corner names stay inside the frame.
+    for (x, y, _) in c.names.iter().chain(&c.corners) {
+        (xl, xh, yl, yh) = (xl.min(*x), xh.max(*x), yl.min(*y), yh.max(*y));
     }
     if !c.cats.is_empty() {
         (xl, xh) = (xl.min(-0.5), xh.max(c.cats.len() as f64 - 0.5));
@@ -165,6 +173,11 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
     }
     for q in &c.series {
         let col = hex(q.color);
+        if let (Kind::Area, Some(a), Some(z)) = (&q.kind, q.pts.first(), q.pts.last()) {
+            let pts: Vec<String> = q.pts.iter().chain(&[[z[0], 0.0], [a[0], 0.0]]).map(|p| format!("{:.2},{:.2}", px(p[0]), py(p[1].max(yl).min(yh)))).collect();
+            let _ = write!(s, "<polygon points=\"{}\" fill=\"{col}\"/>", pts.join(" "));
+            continue;
+        }
         if let Kind::Line(w, dashed) = q.kind {
             let pts: Vec<String> = q.pts.iter().map(|p| format!("{:.2},{:.2}", px(p[0]), py(p[1]))).collect();
             let dash = if dashed { " stroke-dasharray=\"5 3\"" } else { "" };
@@ -176,7 +189,7 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
                 Kind::Points(rad) => {
                     let _ = write!(s, "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{rad}\" fill=\"{col}\" fill-opacity=\"0.85\"/>", px(p[0]), py(p[1]));
                 }
-                Kind::Line(..) => {}
+                Kind::Line(..) | Kind::Area => {}
                 Kind::Bars(w) => {
                     let (y0, y1) = (py(0.0f64.max(yl).min(yh)), py(p[1]));
                     let _ = write!(s, "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{col}\"/>", px(p[0] - w / 2.0), y0.min(y1), px(p[0] + w / 2.0) - px(p[0] - w / 2.0), (y0 - y1).abs());
@@ -192,6 +205,9 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
     }
     for (x, y, text) in &c.names {
         let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"9\" fill=\"#666\" text-anchor=\"middle\">{}</text>", px(*x), py(*y) + 3.0, rich(text));
+    }
+    for (x, y, text) in &c.corners {
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"12\" font-weight=\"bold\" fill=\"#222\" text-anchor=\"middle\">{}</text>", px(*x), py(*y) + 4.0, rich(text));
     }
     for (x, y, text) in &c.labels {
         let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\">{}</text>", px(*x) + 7.0, py(*y) - 6.0, rich(text));
@@ -284,5 +300,9 @@ mod tests {
         assert_eq!((s.matches("<polyline").count(), s.matches("stroke-dasharray=\"5 3\"").count()), (2, 1));
         let im = image::load_from_memory(&png(&s, 1.0).unwrap()).unwrap().to_rgba8();
         assert!(im.pixels().any(|p| p.0 == [40, 160, 60, 255]), "line not drawn");
+        // A filled band reaches down to zero.
+        let s = chart(&[Chart { series: vec![Series { name: "Melt".into(), color: [200, 30, 30], kind: Kind::Area, pts: vec![[1.0, 40.0], [2.0, 60.0]] }], ..Default::default() }]);
+        assert_eq!(s.matches("<polygon").count(), 1);
+        assert!(image::load_from_memory(&png(&s, 1.0).unwrap()).unwrap().to_rgba8().pixels().any(|p| p.0 == [200, 30, 30, 255]));
     }
 }
