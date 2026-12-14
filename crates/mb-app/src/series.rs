@@ -212,7 +212,7 @@ impl App {
         }
         let cols = columns(&self.series);
         let mut remove = None;
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The table scrolls sideways on its own: the chart below keeps the width of the page.
             egui::ScrollArea::horizontal().id_salt("series table").show(ui, |ui| theme::card(ui, "", |ui| {
                 egui::Grid::new("series").striped(true).show(ui, |ui| {

@@ -1,3 +1,15 @@
+## 0.4.12
+
+- Web version: saving a file (project, report, workbook, chart, table) starts the download at once. Before, a small unstyled box asked to "click here to download your file" first.
+- Phases page: with no phase yet, the page says what to do and offers Go to Analyses, instead of showing a table of row names with no columns. The Mass balance page says the same before Calculate is pressed.
+- Calculate with no phase in the balance: the status line reads "Nothing to fit yet: no phase is in the balance." instead of "Dry_MB was not solved: No active phase".
+- Images page, light theme: the legend of the markers is written in darker green, yellow and grey, which can be read on white.
+- Monte Carlo histogram: the median is a solid line and the 2.5 % and 97.5 % limits are dashed, all in the text colour. Before, the two limits were grey and looked like grid lines.
+- Three messages said "tab" for a page (Phases tab, Analyses tab); they say "page" like the rest of the program.
+- Phases and Charge pages: the mouse wheel scrolls the page wherever the pointer is. Before, in a wide window it did nothing while the pointer was over the empty part to the right of the tables, and the scroll bar sat beside the tables instead of at the edge of the window. The Mass balance and Run series pages are guarded in the same way.
+- Website: a robots.txt and a sitemap.xml, so search engines find the front page, the manual and the browser version.
+- The installers are smaller again: the pictures of the manual are stored with fewer colours.
+
 ## 0.4.11
 
 - Analyses page: a selected row that a filter hides leaves the selection, so Exclude, Name as... and Set note act only on rows that are shown. Before, a row clicked earlier stayed selected behind the Outliers filter.

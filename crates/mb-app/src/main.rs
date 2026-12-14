@@ -257,7 +257,7 @@ impl Default for App {
             tab: Tab::Spots,
             results: None,
             ran_on: String::new(),
-            status: "Import a JEOL session or enter compositions directly on the Phases tab.".into(),
+            status: "Import a JEOL session or enter compositions directly on the Phases page.".into(),
             img: 0,
             sel: None,
             zoom: 0.75,
@@ -315,13 +315,16 @@ impl Default for App {
     }
 }
 
+/// What to do when the project has no phase yet: shown where the phases are missed.
+const NO_PHASES: &str = "There are no phases yet. Name the phases of the analyses and press Build phase means on the Analyses page, or add a phase by direct entry on the Phases page.";
+
 fn save_text(name: &str, text: String) -> bool {
     save_bytes(name, text.into_bytes())
 }
 
 #[cfg(target_arch = "wasm32")]
 thread_local! {
-    /// Browser downloads finish after the click: the file name and whether it was saved, read by `update`.
+    /// Browser downloads: the file name and whether the browser took it, read by `update` for the status line.
     static DOWNLOADED: std::cell::RefCell<Vec<(String, bool)>> = Default::default();
 }
 
@@ -334,14 +337,21 @@ fn save_bytes(name: &str, text: Vec<u8>) -> bool {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let name = name.to_string();
-        wasm_bindgen_futures::spawn_local(async move {
-            let ok = match rfd::AsyncFileDialog::new().set_file_name(&name).save_file().await {
-                Some(h) => h.write(&text).await.is_ok(),
-                None => false,
-            };
-            DOWNLOADED.with(|d| d.borrow_mut().push((name, ok)));
-        });
+        use eframe::wasm_bindgen::JsCast as _;
+        use eframe::web_sys;
+        // A download link pressed by the program: the browser puts the file in its downloads at once, with no question in between.
+        // ponytail: the object URL is not revoked (a few kB per save until the page closes); revoke on a timer if saves get large.
+        let ok = (|| {
+            let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(&text[..]));
+            let url = web_sys::Url::create_object_url_with_blob(&web_sys::Blob::new_with_u8_array_sequence(&parts).ok()?).ok()?;
+            let a = web_sys::window()?.document()?.create_element("a").ok()?.dyn_into::<web_sys::HtmlElement>().ok()?;
+            a.set_attribute("href", &url).ok()?;
+            a.set_attribute("download", name).ok()?;
+            a.click();
+            Some(())
+        })()
+        .is_some();
+        DOWNLOADED.with(|d| d.borrow_mut().push((name.to_string(), ok)));
         false
     }
 }
@@ -626,10 +636,12 @@ impl App {
         self.ran_on = serde_json::to_string(&self.doc.project).unwrap_or_default();
         self.pair = (0, 1);
         let source = self.doc.project.source;
-        if let Some((_, f)) = self.results.as_ref().and_then(|r| r.fits.iter().find(|(m, _)| *m == source)) {
+        if !self.doc.project.phases.iter().any(|e| e.phase.active) {
+            self.status = "Nothing to fit yet: no phase is in the balance.".into();
+        } else if let Some((_, f)) = self.results.as_ref().and_then(|r| r.fits.iter().find(|(m, _)| *m == source)) {
             self.status = match f {
                 Ok(f) => format!("Calculated ({}): Fe deficit {}, sum of yields {:.3}, RMSE {:.3} wt.%.", source.label(), f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), f.sum_y, f.rmse),
-                Err(e) => format!("{} was not solved: {e}", source.label()),
+                Err(e) => format!("{} was not solved: {e}.", source.label()),
             };
         }
     }
@@ -851,7 +863,7 @@ impl App {
         p.melt = melt_name
             .and_then(|m| p.phases.iter().position(|e| e.phase.name == m))
             .or_else(|| p.phases.iter().position(|e| qc::is_melt(&e.choice)));
-        self.status = format!("Built {n} phase means from the included analyses. Review them on the Phases tab.");
+        self.status = format!("Built {n} phase means from the included analyses. Review them on the Phases page.");
         self.tab = Tab::Phases;
     }
 
@@ -941,6 +953,18 @@ impl App {
                 }
             }
         });
+        if p.phases.is_empty() {
+            let mut go = false;
+            theme::card(ui, "No phases yet", |ui| {
+                ui.label(NO_PHASES);
+                ui.add_space(4.0);
+                go = theme::primary(ui, "Go to Analyses").clicked();
+            });
+            if go {
+                self.tab = Tab::Spots;
+            }
+            return;
+        }
         // A composition from a paper or a spreadsheet goes into a directly entered phase in one paste.
         // Phases built from analyses are left out: their mean belongs to those analyses.
         if p.phases.iter().any(|e| e.spots.is_empty()) {
@@ -966,7 +990,7 @@ impl App {
         ui.label(egui::RichText::new("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 x Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.").size(13.0).color(theme::pal(ui).weak));
         ui.add_space(4.0);
         let mut remove = None;
-        egui::ScrollArea::both().show(ui, |ui| {
+        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             theme::card(ui, "", |ui| { egui::Grid::new("phases").striped(true).show(ui, |ui| {
                 ui.strong("Name");
                 for e in &mut p.phases {
@@ -1098,7 +1122,7 @@ impl App {
         let p = &mut self.doc.project;
         let paste = &mut self.paste;
         let mut said = None;
-        egui::ScrollArea::both().show(ui, |ui| {
+        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             theme::card(ui, "Run", |ui| {
             egui::Grid::new("meta").show(ui, |ui| {
                 for (label, v, hint) in [
@@ -1313,7 +1337,7 @@ impl App {
 
     fn ui_results(&mut self, ui: &mut egui::Ui) {
         let key = serde_json::to_string(&self.doc.project).unwrap_or_default();
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let p = &mut self.doc.project;
             crate::theme::fold("Fit settings").show(ui, |ui| {
                 // Two settings as a form (right-aligned labels), the two-way basis as a segmented control.
@@ -1425,9 +1449,20 @@ impl App {
             }
             let Some(r) = &self.results else {
                 ui.add_space(8.0);
+                let none = self.doc.project.phases.is_empty();
+                let mut go = false;
                 theme::card(ui, "No results yet", |ui| {
-                    ui.label("Press Calculate once the phases and the starting composition are entered.");
+                    if none {
+                        ui.label(NO_PHASES);
+                        ui.add_space(4.0);
+                        go = theme::primary(ui, "Go to Analyses").clicked();
+                    } else {
+                        ui.label("Press Calculate once the phases and the starting composition are entered.");
+                    }
                 });
+                if go {
+                    self.tab = Tab::Spots;
+                }
                 return;
             };
             if self.ran_on != key {
@@ -1933,7 +1968,7 @@ impl eframe::App for App {
         }
         #[cfg(target_arch = "wasm32")]
         for (name, ok) in DOWNLOADED.with(|d| std::mem::take(&mut *d.borrow_mut())) {
-            self.status = if ok { format!("Saved {name} to the browser's downloads.") } else { format!("{name} was not saved: the download was cancelled.") };
+            self.status = if ok { format!("Saved {name} to the browser's downloads.") } else { format!("{name} was not saved: the browser did not take the download.") };
             if ok && name == "project.modalyx" {
                 self.saved = self.snapshot();
                 self.dirty = false;

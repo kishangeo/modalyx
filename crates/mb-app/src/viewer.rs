@@ -279,7 +279,7 @@ fn count(im: &Image, doc: &Doc, st: Status) -> usize {
 impl App {
     pub(crate) fn ui_images(&mut self, ui: &mut egui::Ui) {
         if self.doc.images.is_empty() {
-            ui.label("No images yet. \"Import JEOL session folder\" on the Analyses tab also collects every BSE image that has a JEOL sidecar (.txt) with a stage position, its .ipr calibration and its *_PosInfo.xml point list.");
+            ui.label("No images yet. \"Import JEOL session folder\" on the Analyses page also collects every BSE image that has a JEOL sidecar (.txt) with a stage position, its .ipr calibration and its *_PosInfo.xml point list.");
             ui.label("Imported a table from another instrument? Then this step is optional: the images only help to check where each point sits, and the balance does not need them.");
             return;
         }
@@ -428,9 +428,12 @@ impl App {
             im.signal, im.time, im.pixel_um, im.rotation + 0.0, im.stage[0], im.stage[1], im.links.len()
         ));
         ui.horizontal_wrapped(|ui| {
-            ui.colored_label(LINKED, "green circle: named by this image's position file and inside the field");
-            ui.colored_label(IN_FIELD, "yellow triangle: inside the calibrated field only (no acquisition link)");
-            ui.colored_label(OTHER, "grey square: in the field by coordinates but analysed more than 12 h from the image");
+            // On the white page the marker colours are too pale to read as text: the same hues, darker.
+            let dark = ui.visuals().dark_mode;
+            let key = |c: egui::Color32| if dark { c } else { egui::Color32::from_rgb(c.r() / 2, c.g() / 2, c.b() / 2) };
+            ui.colored_label(key(LINKED), "green circle: named by this image's position file and inside the field");
+            ui.colored_label(key(IN_FIELD), "yellow triangle: inside the calibrated field only (no acquisition link)");
+            ui.colored_label(key(OTHER), "grey square: in the field by coordinates but analysed more than 12 h from the image");
             ui.label("white ring: confirmed by you");
         });
         let warn = ui.visuals().warn_fg_color;

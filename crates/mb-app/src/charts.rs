@@ -177,11 +177,13 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
         *pair = (0, 1);
     }
     ui.columns(2, |col| {
-        col[0].label(RichText::new("Fe deficit over the draws (%). Lines: 2.5 %, median, 97.5 %.").size(13.0).color(c.weak));
+        col[0].label(RichText::new("Fe deficit over the draws (%). Solid line: median. Dashed lines: 2.5 % and 97.5 %.").size(13.0).color(c.weak));
         theme::ink(&mut col[0], |ui| plot("mc fe", 200.0).x_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).x_axis_formatter(nice_tick).show(ui, |pu| {
             pu.bar_chart(BarChart::new(histogram(&m.fe_draws, 30, c.iron.gamma_multiply(0.75))));
-            for (x, col) in [(m.fe_pct.lo95, c.weak), (m.fe_pct.median, c.text), (m.fe_pct.hi95, c.weak)] {
-                pu.vline(VLine::new(x).color(col));
+            // Dashed for the interval, solid for the median: in grey they were lost among the grid lines.
+            for (x, dashed) in [(m.fe_pct.lo95, true), (m.fe_pct.median, false), (m.fe_pct.hi95, true)] {
+                let l = VLine::new(x).color(c.text).width(1.5_f32);
+                pu.vline(if dashed { l.style(egui_plot::LineStyle::dashed_dense()) } else { l });
             }
         }));
         if np > 1 {
