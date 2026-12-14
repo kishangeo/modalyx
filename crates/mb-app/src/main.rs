@@ -23,6 +23,7 @@ mod charts;
 #[cfg(not(target_arch = "wasm32"))]
 mod cli;
 mod copy;
+mod diagrams;
 mod io;
 use io::*;
 mod manual;
@@ -967,6 +968,7 @@ impl App {
                 }
                 ui.end_row();
             }); });
+            diagrams::show(ui, p, &mut self.export);
         });
         if let Some(j) = remove {
             p.phases.remove(j);
@@ -1794,6 +1796,7 @@ fn ui_about(ui: &mut egui::Ui) {
         "Roeder & Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013): Fe\u{2013}Mg exchange between minerals and melt.",
         "Sisson & Grove (1993): Ca\u{2013}Na exchange between plagioclase and hydrous melt.",
         "Whitney & Evans (2010): mineral abbreviations of the P\u{2013}T diagram.",
+        "Le Bas et al. (1986, 1992): the total alkali\u{2013}silica (TAS) diagram. Morimoto (1988): pyroxene names. Deer, Howie & Zussman (1992): feldspar names.",
         "Tiwari & Ghosh (2026), SoftwareX 36, 103264, doi:10.1016/j.softx.2026.103264: the RockMin ID mineral reference behind the phase suggestions.",
     ] {
         theme::bullet(ui, theme::sci(ui, r));

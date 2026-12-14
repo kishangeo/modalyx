@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.16_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.17_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -446,6 +446,16 @@ The Phases page holds one column per phase. These compositions are what the mass
 | Remove | Deletes the phase. |
 
 Copy table (Markdown), Copy table (LaTeX) and Copy table (Excel, Word), above the table, put the phase compositions on the clipboard as mean +/- 1 SD, with the number of analyses in the column heading, ready to paste into a manuscript. The LaTeX table uses the booktabs rules. The Excel, Word version is separated by tabs: it pastes as a table into Excel; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.
+
+### Classification diagrams
+
+Below the table, Classification diagrams shows up to three diagrams, each with the analyses as small points and the phase means as large ones, and names the field each mean falls in:
+
+- Total alkali-silica (TAS), for phases of a silicate melt class: SiO2 against Na2O + K2O, recalculated to 100 wt.% volatile-free, with the fields of Le Bas et al. (1986), labelled with their symbols (Pc picrobasalt, B basalt, O1 to O3 basaltic andesite to dacite, R rhyolite, S1 to S3 trachybasalt to trachyandesite, T trachyte, U1 to U3 tephrite to tephriphonolite, Ph phonolite, F foidite). Tephrite and basanite, and trachyte and trachydacite, share a field. A rock name for an experimental glass is a guide for comparison with natural rocks, not a classification.
+- Pyroxene quadrilateral, for orthopyroxene and clinopyroxene: Wo, En and Fs from Ca, Mg and Fe + Mn in mol%, with the fields of Morimoto (1988). All iron is counted, as Morimoto does.
+- Feldspar ternary, for plagioclase and alkali feldspar: An, Ab and Or from Ca, Na and K, with the names of Deer, Howie and Zussman (1992).
+
+A diagram appears when the project has a phase of its kind. Each can be saved as SVG or PNG like the other charts.
 
 ### Ferric iron from stoichiometry
 
@@ -928,7 +938,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Melt volatile budget | 100 V / (M + V), with V the H2O + CO2 of the charge and M the volatile-free mass of melt, compared with 100 minus the analysed total of the melt. |
 | CIPW norm | Standard norm calculation (steps after Johannsen, 1931, as set out by K. Hollocher), volatile-free. |
 
-Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers. Whitney and Evans (2010), mineral abbreviations of the P-T diagram.
+Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers. Whitney and Evans (2010), mineral abbreviations of the P-T diagram. Le Bas et al. (1986, 1992), the TAS diagram; Morimoto (1988), pyroxene names; Deer, Howie and Zussman (1992), feldspar names.
 
 Phase suggestions use the mineral reference of RockMin ID (rockminid.github.io). When you use the suggestions, cite its paper: Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10.1016/j.softx.2026.103264.
 

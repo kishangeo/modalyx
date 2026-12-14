@@ -39,6 +39,10 @@ pub struct Chart {
     pub bars: Vec<(f64, f64, f64, f64)>,
     /// Text beside a point.
     pub labels: Vec<(f64, f64, String)>,
+    /// Names of fields, small and grey, centred on their point.
+    pub names: Vec<(f64, f64, String)>,
+    /// No axes, grid or frame, and equal scales on x and y: a ternary diagram drawn in its own coordinates.
+    pub plain: bool,
 }
 
 pub fn esc(s: &str) -> String {
@@ -128,14 +132,21 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
     };
     pad(&mut xl, &mut xh);
     pad(&mut yl, &mut yh);
+    if c.plain {
+        // One drawing unit per data unit on both axes: widen the range of the axis with room to spare.
+        let k = ((xh - xl) / (r - l)).max((yh - yl) / (b - t));
+        let (cx, cy) = ((xl + xh) / 2.0, (yl + yh) / 2.0);
+        (xl, xh, yl, yh) = (cx - k * (r - l) / 2.0, cx + k * (r - l) / 2.0, cy - k * (b - t) / 2.0, cy + k * (b - t) / 2.0);
+    }
     let px = |x: f64| l + (x - xl) / (xh - xl) * (r - l);
     let py = |y: f64| b - (y - yl) / (yh - yl) * (b - t);
     let _ = write!(s, "<text x=\"{:.1}\" y=\"20\" {FONT} font-size=\"13\" font-weight=\"bold\">{}</text>", l, rich(&c.title));
     // Grid and axis numbers.
-    for (v, label) in ticks(yl, yh) {
+    for (v, label) in if c.plain { vec![] } else { ticks(yl, yh) } {
         let _ = write!(s, "<line x1=\"{l:.1}\" x2=\"{r:.1}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#e2e2e2\"/><text x=\"{1:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"end\">{3}</text>", py(v), l - 6.0, py(v) + 4.0, label);
     }
-    if c.cats.is_empty() {
+    if c.plain {
+    } else if c.cats.is_empty() {
         for (v, label) in ticks(xl, xh) {
             let _ = write!(s, "<line x1=\"{0:.1}\" x2=\"{0:.1}\" y1=\"{b:.1}\" y2=\"{1:.1}\" stroke=\"#222\"/><text x=\"{0:.1}\" y=\"{2:.1}\" {FONT} font-size=\"11\" text-anchor=\"middle\">{3}</text>", px(v), b + 5.0, b + 18.0, label);
         }
@@ -149,7 +160,7 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
             }
         }
     }
-    if yl < 0.0 && yh > 0.0 {
+    if yl < 0.0 && yh > 0.0 && !c.plain {
         let _ = write!(s, "<line x1=\"{l:.1}\" x2=\"{r:.1}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#888\"/>", py(0.0));
     }
     for q in &c.series {
@@ -179,10 +190,15 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
     for v in &c.vlines {
         let _ = write!(s, "<line x1=\"{0:.2}\" x2=\"{0:.2}\" y1=\"{t:.1}\" y2=\"{b:.1}\" stroke=\"#222\" stroke-dasharray=\"5 3\"/>", px(*v));
     }
+    for (x, y, text) in &c.names {
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"9\" fill=\"#666\" text-anchor=\"middle\">{}</text>", px(*x), py(*y) + 3.0, rich(text));
+    }
     for (x, y, text) in &c.labels {
         let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"11\">{}</text>", px(*x) + 7.0, py(*y) - 6.0, rich(text));
     }
-    let _ = write!(s, "<rect x=\"{l:.1}\" y=\"{t:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"#222\"/>", r - l, b - t);
+    if !c.plain {
+        let _ = write!(s, "<rect x=\"{l:.1}\" y=\"{t:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"#222\"/>", r - l, b - t);
+    }
     let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {FONT} font-size=\"12\" text-anchor=\"middle\">{}</text>", (l + r) / 2.0, H - 8.0, rich(&c.x));
     let _ = write!(s, "<text {FONT} font-size=\"12\" text-anchor=\"middle\" transform=\"translate({:.1} {:.1}) rotate(-90)\">{}</text>", x0 + 16.0, (t + b) / 2.0, rich(&c.y));
     for (k, q) in legend.iter().enumerate() {

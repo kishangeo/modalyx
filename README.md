@@ -45,6 +45,7 @@ Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md).
 | `crates/mb-app` | Desktop and web interface (egui), plus the command line. |
 | `crates/mb-core/data` | Mineral percentile reference from RockMin ID (Tiwari and Ghosh, 2026). |
 | `private_fixtures` | Laboratory reference cases. Not tracked by git. |
+| `crates/mb-app/src/diagrams.rs` | TAS field coordinates of Le Bas et al. (1986) as tabulated in pyrolite (MIT License, Copyright (c) 2018 CSIRO). |
 | `crates/mb-app/assets/fonts` | Liberation Sans for PNG figures, under the SIL Open Font License 1.1 (`OFL-LiberationSans.txt`). |
 
 ## Build and run

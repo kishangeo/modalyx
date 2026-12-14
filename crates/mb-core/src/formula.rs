@@ -90,6 +90,19 @@ pub fn mg_number(c: &Comp) -> Option<f64> {
     (mg + fe > 0.0).then(|| 100.0 * mg / (mg + fe))
 }
 
+/// Ternary proportions in %: pyroxene [Wo, En, Fs] with Fs = Fe + Mn (Morimoto 1988), feldspar [An, Ab, Or];
+/// None for other choices or an analysis without these cations.
+pub fn ternary(choice: &str, c: &Comp) -> Option<[f64; 3]> {
+    let m = |i: usize| c[i].max(0.0) / OX[i].0 * OX[i].1;
+    let v = match choice {
+        "Orthopyroxene" | "Clinopyroxene" => [m(CA), m(MG), m(FE) + m(MN)],
+        "Plagioclase" | "Alkali feldspar" => [m(CA), m(NA), m(K)],
+        _ => return None,
+    };
+    let t: f64 = v.iter().sum();
+    (t > 0.0).then(|| v.map(|x| 100.0 * x / t))
+}
+
 /// One-line formula summary for the review tables.
 pub fn summary(choice: &str, c: &Comp) -> String {
     let fe3 = droop(choice, c).map_or(String::new(), |f| format!("; Fe3+/total Fe {f:.2} from stoichiometry (Droop 1987)"));
@@ -101,8 +114,7 @@ pub fn summary(choice: &str, c: &Comp) -> String {
     let detail = match choice {
         "Olivine" => format!("Fo {:.1}", pct(a[MG], a[MG] + a[FE])),
         "Orthopyroxene" | "Clinopyroxene" => {
-            let t = a[MG] + a[FE] + a[CA];
-            format!("En {:.1} Fs {:.1} Wo {:.1}", pct(a[MG], t), pct(a[FE], t), pct(a[CA], t))
+            ternary(choice, c).map_or(String::new(), |[wo, en, fs]| format!("En {en:.1} Fs {fs:.1} Wo {wo:.1}"))
         }
         "Garnet" => {
             let t = a[MG] + a[FE] + a[CA] + a[MN];
@@ -115,8 +127,7 @@ pub fn summary(choice: &str, c: &Comp) -> String {
             )
         }
         "Plagioclase" | "Alkali feldspar" => {
-            let t = a[CA] + a[NA] + a[K];
-            format!("An {:.1} Ab {:.1} Or {:.1}", pct(a[CA], t), pct(a[NA], t), pct(a[K], t))
+            ternary(choice, c).map_or(String::new(), |[an, ab, or]| format!("An {an:.1} Ab {ab:.1} Or {or:.1}"))
         }
         _ => format!("Si {:.3} Al {:.3}", a[SI], a[AL]),
     };

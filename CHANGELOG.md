@@ -1,3 +1,8 @@
+## 0.4.17
+
+- Phases page: classification diagrams. TAS (Le Bas et al. 1986) for the melt, the pyroxene quadrilateral (Morimoto 1988) and the feldspar ternary (An-Ab-Or), with the analyses, the phase means and the field each mean falls in. Saved as SVG or PNG.
+- Pyroxene Wo, En and Fs on the Formula line now count Mn with Fe, as Morimoto (1988) does.
+
 ## 0.4.16
 
 - Analyses page: keys for a quick pass through the table: Up and Down move, Space includes or excludes, A takes the suggestion, N goes to the next analysis to review (unnamed, ambiguous, or an outlier without a note), I opens its image.
