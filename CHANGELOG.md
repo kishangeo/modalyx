@@ -1,3 +1,13 @@
+## 0.4.14
+
+- Web version: while a project has unsaved changes, a copy is kept in the browser, and the next visit opens it again, so a closed tab or a crashed browser loses nothing. Saving the project removes the copy.
+- Web version: app/?demo=1 opens the demo session at once; the website's Try the demo buttons use it.
+- Web version: a browser that cannot run Modalyx (no WebGL, for example with hardware acceleration turned off) gets a message saying so and how to fix it, instead of a blank page.
+- Web version: about a third less to download at the start (6.3 to about 4.2 MB): the pictures of the manual are fetched from the website when a section shows them.
+- Web version: the sidebar has a link back to the Modalyx website; on a screen narrower than 768 pixels the status line suggests turning the phone sideways or using a larger screen.
+- Comparison of fits: the Status row reads "Solved" instead of "Solved; inspect fit" in each column; the text above the table already says to check the fits.
+- Website: "Six steps" with Run series as the sixth, one label (Open in browser) for the browser version, the downloads in two rows of two with the command line below, SHA-256 checksums of the downloads, a BibTeX entry under Cite Modalyx, and a Copy button on each command and entry.
+
 ## 0.4.13
 
 - Methods page rewritten: the equations of the fit, the Fe deficit, the normalised fits, Fe restoration, the K_D check and the Droop (1987) ferric iron are set as equations with sub- and superscripts, each followed by what its symbols mean, and the sources are listed one per line.

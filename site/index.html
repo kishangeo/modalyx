@@ -28,7 +28,7 @@
   <p class="lead">Modalyx turns EPMA spot analyses of an experimental charge into phase compositions, phase proportions and a signed Fe deficit, for single, layered and sandwich experiments, on wet or dry bases.</p>
   <div class="buttons">
     <a class="btn primary" href="download/modalyx-setup.exe">Download for Windows</a>
-    <a class="btn ghost" href="app/">Open in the browser</a>
+    <a class="btn ghost" href="app/?demo=1">Try the demo in the browser</a>
     <a class="btn ghost" href="manual.html">Read the manual</a>
     <a class="btn ghost" href="modalyx-manual.pdf" download>Manual as PDF</a>
   </div>
@@ -37,7 +37,7 @@
 </div></header>
 
 <section id="workflow"><div class="wrap">
-  <h2>Five steps, in the order of the sidebar</h2>
+  <h2>Six steps, in the order of the sidebar</h2>
   <p class="sub">Every choice you make is saved with the project, so a result can be traced back to the analyses that produced it.</p>
   <div class="steps">
     <div><h3>Analyses</h3><p>Import a JEOL session folder, or a CSV or Excel table from any microprobe (JEOL, Cameca or any table whose header names the oxides). Check totals, flag outliers, name the phases.</p></div>
@@ -45,6 +45,7 @@
     <div><h3>Phases</h3><p>Average the named analyses into one composition per phase, with suggestions from the RockMin ID mineral reference.</p></div>
     <div><h3>Charge</h3><p>Enter the starting material: one bulk, two layers (A | B) or a sandwich (A | B | A, A | B | C), with or without volatiles.</p></div>
     <div><h3>Mass balance</h3><p>Fit the phase yields with Fe left out, read the Fe deficit, restore the iron, run Monte Carlo and the CIPW norm.</p></div>
+    <div><h3>Run series</h3><p>Compare several saved projects in one table and chart, for example the runs of a time series, and export them together.</p></div>
   </div>
 </div></section>
 
@@ -91,21 +92,26 @@
     <div class="card">
       <h3>Linux</h3>
       <p>64-bit x86 (x86-64), Ubuntu 22.04 or newer and comparable systems. The package is for Debian and Ubuntu (<code>sudo apt install ./modalyx-linux.deb</code>); the archive holds the two programs for any other distribution.</p>
-      <a class="btn primary" href="download/modalyx-linux.deb">Download .deb</a>
-      <a class="btn link" href="download/modalyx-linux.tar.gz">.tar.gz</a>
+      <div><a class="btn primary" href="download/modalyx-linux.deb">Download .deb</a>
+      <a class="btn link" href="download/modalyx-linux.tar.gz">.tar.gz</a></div>
     </div>
     <div class="card">
       <h3>In the browser</h3>
       <p>Opens CSV and Excel tables (JEOL, Cameca or any oxide table) and project files, reads JEOL session folders with their BSE images, runs the full calculation and loads the demo session. Nothing is uploaded: the files are read in the browser.</p>
-      <a class="btn primary" href="app/">Open Modalyx</a>
+      <div><a class="btn primary" href="app/">Open in browser</a>
+      <a class="btn link" href="app/?demo=1">Try the demo</a></div>
     </div>
-    <div class="card">
+    <div class="card wide">
       <h3>Command line</h3>
       <p>Installed with the program. Prints the full report as CSV, so runs can be processed in batches.</p>
       <pre>modalyx-cli run project.json --mc</pre>
     </div>
   </div>
-  <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>.</p>
+  <details class="sums"><summary>SHA-256 checksums of the downloads</summary>
+  <p>To check that a download arrived whole: <code>certutil -hashfile modalyx-setup.exe SHA256</code> on Windows, <code>shasum -a 256 modalyx-macos.dmg</code> on macOS, <code>sha256sum modalyx-linux.deb</code> on Linux.</p>
+  <pre><!--sums-->
+<!--/sums--></pre></details>
+  <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>. Or <a href="app/?demo=1">open the demo in the browser</a> straight away.</p>
 </div></section>
 
 <section id="news"><div class="wrap">
@@ -121,6 +127,15 @@
   <h2>Cite Modalyx</h2>
   <p><a href="https://doi.org/10.5281/zenodo.25188371"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25188371.svg" alt="DOI 10.5281/zenodo.25188371" height="20"></a></p>
   <blockquote class="cite">Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges (Version 0.4.13) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25188371">doi:10.5281/zenodo.25188371</a></blockquote>
+  <details><summary>BibTeX</summary><pre>@software{tiwari_modalyx,
+  author    = {Tiwari, Kishan},
+  title     = {Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges},
+  year      = {2026},
+  version   = {<!--version-->0.4.13<!--/version-->},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25188371},
+  url       = {https://doi.org/10.5281/zenodo.25188371}
+}</pre></details>
   <p class="sub">That DOI is this version; <a href="https://doi.org/10.5281/zenodo.24786204">10.5281/zenodo.24786204</a> always points to the newest version.</p>
   <h2>Method, checks and sources</h2>
   <p class="sub">The phase proportions are a non-negative least-squares fit of the oxides (Bryan, Finger and Chayes, 1969; Albar&egrave;de and Provost, 1977) with iron left out, so the Fe lost to the capsule (Ratajeski and Sisson, 1999) is an independent result (Prissel, Olive and Krawczynski, 2023); restored Fe is checked against Fe-Mg K<sub>D</sub> equilibrium (Roeder and Emslie, 1970; Putirka, 2008). The equations reproduce the mass-balance spreadsheet used in the author&rsquo;s laboratory (its sheets Wet_MB, Dry_MB, Selected_raw, Selected_norm and Fe_restore are the fits of the same names), and an automated test checks the engine against that spreadsheet; every equation and reference is in the manual, <a href="manual.html#17-methods-and-sources">Methods and sources</a>. The CIPW norm follows Kurt Hollocher's norm workbook (steps after Johannsen, 1931).</p>
@@ -138,12 +153,15 @@
   if (/Mac/.test(sys)) { b.href = "download/modalyx-macos.dmg"; b.textContent = "Download for macOS"; }
   else if (/Linux/.test(sys) && !/Android/.test(sys)) { b.href = "download/modalyx-linux.deb"; b.textContent = "Download for Linux (.deb)"; }
   // A phone cannot run the installers: the browser version comes first there.
-  if (/Android|iPhone|iPad|Mobile/.test(sys)) {
-    const g = document.querySelector('header .btn.ghost[href="app/"]');
-    b.href = "app/"; b.textContent = "Open in the browser";
-    g.href = "#download"; g.textContent = "Desktop downloads";
-  }
+  if (/Android|iPhone|iPad|Mobile/.test(sys)) { b.href = "app/"; b.textContent = "Open in browser"; }
   else if (b.textContent !== "Download for Windows") document.querySelector('.note a[href="#download"]').textContent = "Windows and other systems";
+  // Commands, checksums and the BibTeX entry: a Copy button on each block.
+  for (const p of document.querySelectorAll("pre")) {
+    const text = p.textContent.trim(), c = document.createElement("button");
+    c.className = "copy"; c.textContent = "Copy";
+    c.onclick = () => navigator.clipboard.writeText(text).then(() => { c.textContent = "Copied"; setTimeout(() => c.textContent = "Copy", 1500); });
+    p.append(c);
+  }
 </script>
 </body>
 </html>

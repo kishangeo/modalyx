@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.13_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.14_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -45,6 +45,8 @@ modalyx.exe is a single file. Copy it anywhere and double-click it. A session fo
 ### Web version
 
 The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, reads JEOL session folders with their BSE images through Import JEOL session folder (the browser asks to confirm the folder; the files are read in the page, not sent anywhere), does the full calculation, and loads the built-in demo session with its image. A session folder cannot be dropped on the page: use the button. The pictures of a folder stay in the page until it is closed, so a saved project shows them again only after the folder is imported once more. The screenshots in this manual were taken in the Windows application; in the web version the sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
+
+While a project has unsaved changes, the web version keeps a copy of it in the browser (local storage, on your computer), and the next visit in the same browser opens it again; saving the project, or returning it to its saved state, removes the copy. A very large project (more than about 5 MB) is not kept. The address app/?demo=1 opens the demo session straight away; the website's Try the demo button uses it. The sidebar's Modalyx website leads back to the downloads and the manual. If the browser cannot run the program (it needs WebGL, which a browser with hardware acceleration turned off may lack), the page says so instead of staying blank.
 
 ### Building from source
 

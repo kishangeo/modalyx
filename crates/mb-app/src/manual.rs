@@ -10,8 +10,14 @@ use eframe::egui::{self, RichText};
 
 const TEXT: &str = include_str!("../../../docs/manual.md");
 
+#[cfg(not(target_arch = "wasm32"))]
 macro_rules! shots {
     ($($n:literal),* $(,)?) => { &[$(($n, include_bytes!(concat!("../../../docs/img/", $n)) as &[u8])),*] };
+}
+// The web version fetches the pictures from the website (site/img) when a section shows them: 2 MB less to load at the start.
+#[cfg(target_arch = "wasm32")]
+macro_rules! shots {
+    ($($n:literal),* $(,)?) => { &[$(($n, &[] as &[u8])),*] };
 }
 const SHOTS: &[(&str, &[u8])] = shots![
     "01-start.png",
@@ -92,12 +98,45 @@ fn table(ui: &mut egui::Ui, id: usize, rows: &[&str], q: &str) {
     });
 }
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// Pictures asked from the website: None while on the way, empty when the fetch failed.
+    static FETCHED: std::cell::RefCell<std::collections::HashMap<&'static str, Option<Vec<u8>>>> = Default::default();
+}
+
+/// The picture `name` from ../img/ of the website, or None while it is being fetched.
+#[cfg(target_arch = "wasm32")]
+fn fetched(ctx: &egui::Context, name: &'static str) -> Option<Vec<u8>> {
+    if let Some(got) = FETCHED.with(|f| f.borrow().get(name).cloned()) {
+        return got;
+    }
+    FETCHED.with(|f| f.borrow_mut().insert(name, None));
+    let ctx = ctx.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        use eframe::wasm_bindgen::JsCast as _;
+        let get = async {
+            let w = eframe::web_sys::window()?;
+            let r: eframe::web_sys::Response = wasm_bindgen_futures::JsFuture::from(w.fetch_with_str(&format!("../img/{name}"))).await.ok()?.dyn_into().ok()?;
+            let buf = wasm_bindgen_futures::JsFuture::from(r.array_buffer().ok()?).await.ok()?;
+            r.ok().then(|| js_sys::Uint8Array::new(&buf).to_vec())
+        };
+        let bytes = get.await.unwrap_or_default();
+        FETCHED.with(|f| f.borrow_mut().insert(name, Some(bytes)));
+        ctx.request_repaint();
+    });
+    None
+}
+
 impl App {
     fn shot(&mut self, ctx: &egui::Context, name: &'static str) -> Option<egui::TextureHandle> {
         if let Some(t) = self.shots.get(name) {
             return Some(t.clone());
         }
         let bytes = SHOTS.iter().find(|s| s.0 == name)?.1;
+        #[cfg(target_arch = "wasm32")]
+        let got = (bytes.is_empty()).then(|| fetched(ctx, name)).flatten()?;
+        #[cfg(target_arch = "wasm32")]
+        let bytes = &got[..];
         let im = image::load_from_memory(bytes).ok()?.to_rgba8();
         let size = [im.width() as usize, im.height() as usize];
         let t = ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, &im), egui::TextureOptions::LINEAR);

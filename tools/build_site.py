@@ -8,7 +8,7 @@ then publish the folder:  vercel deploy site --prod
 
 Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 """
-import glob, html, os, re, shutil, subprocess, tempfile
+import glob, hashlib, html, os, re, shutil, subprocess, tempfile
 
 
 # The elements of theme.rs (crates/mb-app): oxide formulas, ions and FeOT are set as in the app.
@@ -169,13 +169,17 @@ def main():
     index = os.path.join(SITE, "index.html")
     page = open(index, encoding="utf-8").read()
     page = fill(fill(page, "version", version), "news", "\n" + news_html(changelog) + "\n")
-    open(index, "w", encoding="utf-8", newline="\n").write(page)
     # macOS and Linux: built by .github/workflows/installers.yml, fetched with
     # `gh run download <run id> -D target/installer` (one folder for each system).
     for name in ["modalyx-macos.dmg", "modalyx-linux.deb", "modalyx-linux.tar.gz"]:
         found = glob.glob(os.path.join(ROOT, "target", "installer", "**", name), recursive=True)
         assert found, f"{name} is missing: run the installers workflow and fetch its results"
         shutil.copy(max(found, key=os.path.getmtime), os.path.join(SITE, "download", name))
+    # The SHA-256 of each download, listed under Get Modalyx.
+    sums = "".join(f"{hashlib.sha256(open(os.path.join(SITE, 'download', n), 'rb').read()).hexdigest()}  {n}\n"
+                   for n in ["modalyx-setup.exe", "modalyx-macos.dmg", "modalyx-linux.deb", "modalyx-linux.tar.gz"])
+    page = fill(page, "sums", "\n" + sums)
+    open(index, "w", encoding="utf-8", newline="\n").write(page)
     print("site ready:", SITE, "| installer", os.path.basename(setup))
 
 

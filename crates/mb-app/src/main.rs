@@ -518,7 +518,12 @@ impl App {
         let snap = self.snapshot();
         self.dirty = snap != self.saved;
         #[cfg(target_arch = "wasm32")]
-        UNSAVED.store(self.dirty, std::sync::atomic::Ordering::Relaxed);
+        {
+            UNSAVED.store(self.dirty, std::sync::atomic::Ordering::Relaxed);
+            if snap != self.last || !self.dirty {
+                keep(self.dirty.then_some(snap.as_str()));
+            }
+        }
         if snap != self.last {
             if !self.last.is_empty() {
                 self.undo.push(std::mem::take(&mut self.last));
@@ -1620,7 +1625,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             Err(e) => theme::num_cell(ui, egui::RichText::new("-").weak()).on_hover_text(e),
         };
     };
-    egui::ScrollArea::horizontal().id_salt("summary scroll").show(ui, |ui| egui::Grid::new("summary").striped(true).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt("summary scroll").show(ui, |ui| egui::Grid::new("summary").striped(true).min_col_width(110.0).show(ui, |ui| {
         crate::theme::head(ui, "Quantity");
         for (m, _) in &r.fits {
             if *m == p.source {
@@ -1632,7 +1637,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
         }
         ui.end_row();
         let rows: Vec<(&str, Box<dyn Fn(&mb_core::balance::Fit) -> String>)> = vec![
-            ("Status", Box::new(|f| f.status.clone())),
+            ("Status", Box::new(|f| f.status.strip_suffix("; inspect fit").unwrap_or(&f.status).to_string())),
             ("Basis", Box::new(|f| if f.dry_basis { "dry".into() } else { "wet".into() })),
             ("Fe deficit (% of initial Fe)", Box::new(|f| f.fe_pct.map_or("undefined".into(), |v| format!("{v:.3}")))),
             ("Fe deficit (g FeO eq. / 100 g)", Box::new(|f| format!("{:.4}", f.fe_d))),
@@ -2204,6 +2209,10 @@ impl eframe::App for App {
                     update::check(ctx);
                     self.tab = Tab::About;
                 }
+                #[cfg(target_arch = "wasm32")]
+                if wide(ui, "Modalyx website").on_hover_text("Downloads for Windows, macOS and Linux, the manual and how to cite Modalyx.").clicked() {
+                    ctx.open_url(egui::OpenUrl::same_tab("../"));
+                }
                 if wide(ui, if self.dark { "Light theme" } else { "Dark theme" }).clicked() {
                     self.dark = !self.dark;
                 }
@@ -2457,14 +2466,56 @@ fn main() {
             .expect("canvas element")
             .dyn_into::<eframe::web_sys::HtmlCanvasElement>()
             .expect("canvas element");
-        eframe::WebRunner::new()
+        let w = eframe::web_sys::window().expect("window");
+        let mut app = App::default();
+        if w.inner_width().ok().and_then(|v| v.as_f64()).is_some_and(|v| v < 768.0) {
+            app.status = "Modalyx is made for a screen at least 768 pixels wide: turn the phone sideways, or use a tablet or computer.".into();
+        }
+        // Unsaved work of the last visit, kept in this browser by `keep`.
+        if let Some(mut doc) = w.local_storage().ok().flatten().and_then(|s| s.get_item(KEPT).ok().flatten()).and_then(|t| serde_json::from_str::<Doc>(&t).ok()) {
+            rehint(&mut doc);
+            app.doc = doc;
+            app.status = "Restored the unsaved project of your last visit, kept in this browser. Save project keeps it as a file.".into();
+        }
+        // app/?demo=1 (the website's Try the demo) opens the demo session, asking first if a restored project would be replaced.
+        if w.location().search().unwrap_or_default().contains("demo=1") {
+            if app.snapshot() != app.saved {
+                app.confirm = Some(Pending::Demo);
+            } else {
+                app.demo();
+            }
+        }
+        let started = eframe::WebRunner::new()
             .start(canvas, eframe::WebOptions::default(), Box::new(|cc| {
                 theme::fonts(&cc.egui_ctx);
-                Ok(Box::new(App::default()))
+                Ok(Box::new(app))
             }))
-            .await
-            .expect("failed to start");
+            .await;
+        // The loading note stays until the program runs; without WebGL it says why nothing else appears.
+        if let Some(note) = w.document().and_then(|d| d.get_element_by_id("loading")) {
+            match started {
+                Ok(()) => note.remove(),
+                Err(e) => {
+                    let why = e.as_string().unwrap_or_else(|| format!("{e:?}")).replace('&', "&amp;").replace('<', "&lt;");
+                    note.set_inner_html(&format!("<p>Modalyx could not start in this browser: it needs WebGL, which is turned off or not available here ({why}). Turn on hardware acceleration in the browser settings or try another browser, or <a href=\"../#download\">download Modalyx</a> for Windows, macOS or Linux.</p>"));
+                }
+            }
+        }
     });
+}
+
+/// Browser storage key of the unsaved project (`keep`).
+#[cfg(target_arch = "wasm32")]
+const KEPT: &str = "modalyx-unsaved-project";
+
+/// Keeps the project in the browser while it has unsaved changes (None removes it), so a closed tab loses nothing.
+#[cfg(target_arch = "wasm32")]
+fn keep(snap: Option<&str>) {
+    let Some(s) = eframe::web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else { return };
+    // Too large for the browser's storage (about 5 MB): better nothing than an older project.
+    if snap.is_none_or(|t| s.set_item(KEPT, t).is_err()) {
+        let _ = s.remove_item(KEPT);
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
