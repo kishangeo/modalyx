@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.15_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.16_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -100,6 +100,7 @@ Once the project has a file, the title bar of the window shows its name, with an
 | Ctrl+Z | Undo the last change to the project. |
 | Ctrl+Y or Ctrl+Shift+Z | Redo. |
 | Delete | On the Images page: remove the selected point, or every point of a lasso selection, from the image shown. |
+| Up, Down, Space, A, N, I | On the Analyses page, when no box is being typed in: move through the rows, include or exclude, take the suggestion, go to the next analysis to review, open its image (section 5). |
 | Ctrl+Enter | Calculate and open the Mass balance page. |
 | Ctrl+1 to Ctrl+6 | Go to Analyses, Images, Phases, Charge, Mass balance, Run series. |
 | F1 | Open this manual. |
@@ -219,6 +220,16 @@ Iron may be given as FeO, FeOT or Fe2O3; it is carried once as total FeO (Fe2O3 
 Drag the line between two column titles to change a column's width. The titles stay in place while the rows scroll.
 
 ### Sorting, filtering and selecting
+
+For a quick pass through many analyses, the keyboard works on the rows shown, as long as no box is being typed in:
+
+| Key | Action |
+|---|---|
+| Up, Down | Select the row above or below; the table scrolls to it. |
+| Space | Include or exclude the selected rows (all of them included: all excluded; otherwise all included). |
+| A | Name the selected rows as their suggestion (RockMin ID). |
+| N | Go to the next analysis to review: unnamed, ambiguous between mineral and glass, or an included outlier without a Reason / note. |
+| I | Open the image of the selected analysis on the Images page. |
 
 Click a column title to sort the table by that column. Click again to reverse the order, and a third time to return to the order of import. A small arrow beside the title shows the direction.
 
@@ -358,6 +369,7 @@ A warning appears above the image when points are named by the position file but
 | mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
 | rotation: as recorded, reversed, not applied | Shown for rotated scans. As recorded is right for nearly every image. Choose not applied when the points sit turned about the centre of the image, for example in the resin beside the charge. Some sessions record a scan rotation that the microscope did not apply. The choice is made for every image of the same day with the same recorded rotation. |
 | linked points only | Hides the yellow and grey points. |
+| colour by phase | Colours the points by the phase they are named as, with the names and colours listed under the picture. A point named olivine that sits on glass then stands out. The shape still shows how the point was placed: circle linked, triangle in the field only, square another day. |
 | remove stray points, restore removed | Takes the yellow and grey points you have not confirmed off this image, or puts them back. The analyses stay in the project and on the other images, and Undo brings the points back as well. |
 | tool: pick, ruler, lasso | What the mouse does on the picture. pick selects a point and drags an enlarged picture; ruler and lasso are described under Measuring and selecting below. |
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
@@ -395,7 +407,7 @@ Save annotated image writes the whole image, whatever the zoom, with the analysi
 
 ### Working with a point
 
-Click a marker. The panel on the right shows the analysis and lets you act on it without leaving the image. The same analysis becomes the selected row on the Analyses page.
+Hold the pointer over a marker to read the analysis: its name, phase, total, Mg number and SiO2, MgO and FeOT. Click a marker. The panel on the right shows the analysis and lets you act on it without leaving the image. The same analysis becomes the selected row on the Analyses page.
 
 - The phase list and the use button name the analysis, exactly as on the Analyses page.
 - Include in the phase mean is the same tick as Use.
@@ -433,7 +445,7 @@ The Phases page holds one column per phase. These compositions are what the mass
 | Formula | The mineral formula on the usual oxygen basis. Hover for the full line, which for pyroxenes, garnets and spinels ends with the Fe3+/total Fe estimated from stoichiometry. |
 | Remove | Deletes the phase. |
 
-Copy table (Markdown) and Copy table (LaTeX), above the table, put the phase compositions on the clipboard as mean +/- 1 SD, with the number of analyses in the column heading, ready to paste into a manuscript. The LaTeX table uses the booktabs rules.
+Copy table (Markdown), Copy table (LaTeX) and Copy table (Excel, Word), above the table, put the phase compositions on the clipboard as mean +/- 1 SD, with the number of analyses in the column heading, ready to paste into a manuscript. The LaTeX table uses the booktabs rules. The Excel, Word version is separated by tabs: it pastes as a table into Excel; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.
 
 ### Ferric iron from stoichiometry
 
@@ -536,6 +548,8 @@ Press Calculate. The page shows the headline numbers, the phase proportions, a c
 | Fit | The fit used for the headline and whether it solved. |
 
 The bars below are the retained phase modes: the yields scaled to sum to 100 wt.%.
+
+Pin as baseline keeps the results shown. After a change and Calculate (an analysis left out, a phase added, another fit), a line under the tiles gives the change from the baseline: Fe deficit in % points, sum of yields, RMSE and the mode of every phase in wt.%, with phases that are new or gone. unpin removes it. The baseline is kept for the session only, not in the project file.
 
 ### How the balance works
 
@@ -641,6 +655,8 @@ The published values count only ferrous iron in the melt, while k uses total iro
 The garnet range covers two sets of peridotite melting experiments: 0.45 +/- 0.06 at 3 to 7 GPa (Walter, 1998) and 0.51 +/- 0.02 at 2.2 to 2.8 GPa (Grove et al., 2013). Both are for basaltic to komatiitic melts above 1380 C; garnet in cooler or silica-rich melts can lie outside it and still be in equilibrium.
 
 For every plagioclase, a line under the table gives the Ca-Na exchange coefficient with the melt, K_D = (Ca/Na of plagioclase) / (Ca/Na of melt), in moles. It rises with the water dissolved in the melt: mostly below 2 in dry melts (rising with pressure, all below 2.5 up to 20 kbar), about 1.7 at 2 wt.%, 3.4 at 4 wt.% and 5.5 at 6 wt.% H2O (Sisson and Grove, 1993). Read it against the water content you expect; it is not marked as pass or fail.
+
+With a melt and an olivine among the phases, the section Olivine-melt equilibrium (Rhodes diagram) plots the Mg number of each olivine against that of the melt, with the equilibrium curves of the olivine K_D range above. The melt's Mg number uses Fe2+ only, from the melt Fe3+/total Fe of Fit settings. Phase means are large points and their analyses small ones, all at the Mg number of the melt mean. An olivine above the curves is too magnesian for the melt, as when the melt lost iron. The diagram can be saved as SVG or PNG.
 
 A mismatch has three common causes: the mineral and the melt did not equilibrate, the mineral rim grew during the quench, or the melt lost iron after the crystals formed. The last one matters here: iron lost late from the melt lowers the Fe/Mg of the melt and raises k. Treat the check as one more piece of evidence about when the iron was lost, not as a verdict.
 
@@ -748,7 +764,7 @@ The two should roughly agree in a closed capsule. A by-difference value well bel
 | Save PNG (300 dpi) | A .png file | The same drawing as a picture at 300 dots per inch. The text is set in Liberation Sans, a free font that comes with Modalyx, so the picture is the same on Windows, macOS, Linux and in the web version. |
 | Save chart data | A .csv file | The numbers behind the chart. |
 | Save annotated image on Images | A .svg or .png file | The BSE image with points, scale bar, distances and legend (section 6). |
-| Copy table, Copy summary | The clipboard | Phase compositions (Phases page) or the mass-balance summary (Mass balance page) as a Markdown or LaTeX table. |
+| Copy table, Copy summary | The clipboard | Phase compositions (Phases page) or the mass-balance summary (Mass balance page) as a Markdown, LaTeX or tab-separated (Excel, Word) table. |
 | Save table (CSV) on Run series | run_series.csv | The run series table. |
 | Save series on Run series | runs.modalyx-series | The whole series: a copy of every project in the table. |
 
@@ -810,6 +826,8 @@ Under the table, the chart plots any column against the order in the table, or a
 | Duration | hours | min, s, d |
 
 So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. A number without a unit is taken as already in the unit of the axis. Runs without a number there are left out, and a line says how many. The CSV table carries the converted values beside the text.
+
+Runs with both a temperature and a pressure are also placed on a P-T diagram, Phase assemblages in P-T: each run at its temperature and pressure, labelled with the phases of its fit (modes above 0.5 wt.%, minerals abbreviated as Ol, Opx, Cpx, Grt, Pl and so on after Whitney and Evans, 2010), with a marker that grows with the mode of the melt. It can be saved as SVG or PNG like the other charts.
 
 Every project is calculated as it was saved, with its own Monte Carlo settings. Where a run has something to propagate (analyses behind its phase means, or entered uncertainties), the chart draws error bars on the Fe deficit, the sum of yields and the modes: thick for the 68 % interval, thin for the 95 % interval. Hover over a value in the table to read the intervals.
 
@@ -910,7 +928,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Melt volatile budget | 100 V / (M + V), with V the H2O + CO2 of the charge and M the volatile-free mass of melt, compared with 100 minus the analysed total of the melt. |
 | CIPW norm | Standard norm calculation (steps after Johannsen, 1931, as set out by K. Hollocher), volatile-free. |
 
-Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers.
+Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers. Whitney and Evans (2010), mineral abbreviations of the P-T diagram.
 
 Phase suggestions use the mineral reference of RockMin ID (rockminid.github.io). When you use the suggestions, cite its paper: Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10.1016/j.softx.2026.103264.
 

@@ -45,6 +45,22 @@ pub fn summary(p: &Project, r: &Results) -> Rows {
     rows
 }
 
+/// Tab-separated: pastes as a table into Excel, and into Word (Insert, Table, Convert Text to Table).
+pub fn tsv(rows: &Rows) -> String {
+    rows.iter().map(|r| r.join("\t") + "\n").collect()
+}
+
+/// The three formats of the Copy buttons: 0 Markdown, 1 LaTeX, 2 tab-separated.
+pub fn text(rows: &Rows, kind: usize) -> String {
+    match kind {
+        0 => markdown(rows),
+        1 => latex(rows),
+        _ => tsv(rows),
+    }
+}
+
+pub const FORMATS: [&str; 3] = ["Markdown", "LaTeX", "Excel, Word"];
+
 pub fn markdown(rows: &Rows) -> String {
     let line = |r: &Vec<String>| format!("| {} |\n", r.iter().map(|c| c.replace('|', "/")).collect::<Vec<_>>().join(" | "));
     let mut s = String::new();
@@ -113,6 +129,7 @@ mod tests {
         assert!(super::latex(&ph).contains("SiO$_{\\mathrm{2}}$ & 60.00 & 40.00 $\\pm$ 0.25 \\\\"));
         let tex = latex(&ph);
         assert!(tex.contains("wt.\\% & Melt & Olivine \\\\\n\\midrule") && tex.contains("40.00 $\\pm$ 0.25"));
+        assert!(tsv(&ph).starts_with("wt.%\tMelt\tOlivine\nSiO2\t60.00\t40.00 \u{b1} 0.25\n"));
         let s = summary(p, &mb_core::project::run(p, false));
         assert_eq!((s[1][1].as_str(), s[2][1].as_str(), s[3][1].as_str(), s[5][1].as_str()), ("0.600", "0.360", "0.960", "23.3"));
     }

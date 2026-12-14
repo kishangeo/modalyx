@@ -24,7 +24,8 @@
       const n = document.getElementById("loading");
       if (n && !n.querySelector("p")) n.innerHTML = '<p>Modalyx could not be loaded: the download was interrupted or the browser stopped it. <a href="">Reload the page</a> to try again, or <a href="../#download">download Modalyx</a> for Windows, macOS or Linux.</p>';
     };
-    addEventListener("error", failed);
+    // Capture: a script or preload that fails to load sends an error that does not bubble.
+    addEventListener("error", failed, true);
     addEventListener("unhandledrejection", failed);
   </script>
 </body>

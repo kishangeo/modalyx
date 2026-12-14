@@ -185,6 +185,9 @@ struct App {
     /// Image viewer: fit the picture to the page on the next frame.
     fit: bool,
     linked_only: bool,
+    /// Image points coloured by assigned phase instead of by how they were placed.
+    by_phase: bool,
+    baseline: Option<Baseline>,
     dark: bool,
     /// Theme the egui style was last built for.
     styled: Option<bool>,
@@ -272,6 +275,8 @@ impl Default for App {
             zoom: 0.75,
             fit: true,
             linked_only: false,
+            by_phase: false,
+            baseline: None,
             dark: true,
             styled: None,
             tex: None,
@@ -800,10 +805,10 @@ impl App {
                     minor: vec![],
                 });
             }
-            for (label, tex) in [("Copy table (Markdown)", false), ("Copy table (LaTeX)", true)] {
-                if !p.phases.is_empty() && ui.button(label).on_hover_text("Phase compositions as mean \u{b1} 1 SD with the number of analyses, ready to paste into a manuscript.").clicked() {
+            for (kind, f) in copy::FORMATS.iter().enumerate() {
+                if !p.phases.is_empty() && ui.button(format!("Copy table ({f})")).on_hover_text("Phase compositions as mean \u{b1} 1 SD with the number of analyses, ready to paste into a manuscript. Excel, Word: tab-separated; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.").clicked() {
                     let rows = copy::phases(p);
-                    ui.ctx().copy_text(if tex { copy::latex(&rows) } else { copy::markdown(&rows) });
+                    ui.ctx().copy_text(copy::text(&rows, kind));
                     self.status = "Phase table copied to the clipboard.".into();
                 }
             }
@@ -1269,6 +1274,12 @@ impl App {
                 if let Some(mc) = run {
                     self.calculate(mc);
                 }
+                if let Some(b) = self.results.as_ref().and_then(|r| Baseline::of(&self.doc.project, r)) {
+                    if ui.button("Pin as baseline").on_hover_text("Keeps these results for comparison: after a change (an analysis left out, a phase added, another fit) and Calculate, the change in Fe deficit, sum of yields, RMSE and every mode is shown under the tiles. For this session only.").clicked() {
+                        self.status = format!("Pinned the {} fit as the baseline.", b.fit);
+                        self.baseline = Some(b);
+                    }
+                }
                 // Exports only when a fit came out: a report of errors helps nobody.
                 if let Some(r) = self.results.as_ref().filter(|r| r.fits.iter().any(|f| f.1.is_ok())) {
                     if ui.button("Save report (CSV)").clicked()
@@ -1285,10 +1296,10 @@ impl App {
                             Err(e) => self.status = format!("Excel export failed: {e}"),
                         }
                     }
-                    for (label, tex) in [("Copy summary (Markdown)", false), ("Copy summary (LaTeX)", true)] {
-                        if ui.button(label).on_hover_text("Yields, modes, sum of yields, RMSE and Fe deficit of the fit that feeds restoration, ready to paste into a manuscript.").clicked() {
+                    for (kind, f) in copy::FORMATS.iter().enumerate() {
+                        if ui.button(format!("Copy summary ({f})")).on_hover_text("Yields, modes, sum of yields, RMSE and Fe deficit of the fit that feeds restoration, ready to paste into a manuscript. Excel, Word: tab-separated; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.").clicked() {
                             let rows = copy::summary(&self.doc.project, r);
-                            ui.ctx().copy_text(if tex { copy::latex(&rows) } else { copy::markdown(&rows) });
+                            ui.ctx().copy_text(copy::text(&rows, kind));
                             self.status = "Summary table copied to the clipboard.".into();
                         }
                     }
@@ -1347,6 +1358,15 @@ impl App {
                 return;
             }
             kpis(ui, &self.doc.project, r);
+            if let Some(change) = self.baseline.as_ref().zip(Baseline::of(&self.doc.project, r)).map(|(b, now)| b.against(&now)) {
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(change).color(theme::pal(ui).accent));
+                    if crate::theme::link(ui, "unpin").clicked() {
+                        self.baseline = None;
+                    }
+                });
+            }
             let mut jump = None;
             theme::card(ui, "", |ui| jump = show_results(ui, &self.doc.project, r, &mut self.pair, &mut self.drill, &mut self.export));
             ui.add_space(8.0);
@@ -1377,6 +1397,46 @@ impl App {
 }
 
 /// Headline numbers of the fit that feeds restoration, and its retained modes as bars.
+/// A fit kept for comparison while trying changes ("Pin as baseline" on the Mass balance page).
+/// Only for this session: it is not saved with the project.
+#[derive(Clone)]
+struct Baseline {
+    fit: String,
+    fe: Option<f64>,
+    sum_y: f64,
+    rmse: f64,
+    /// Phase name and mode (fraction).
+    modes: Vec<(String, f64)>,
+}
+
+impl Baseline {
+    fn of(p: &Project, r: &Results) -> Option<Baseline> {
+        let f = r.fits.iter().find(|(m, _)| *m == p.source)?.1.as_ref().ok()?;
+        Some(Baseline { fit: p.source.label().to_string(), fe: f.fe_pct, sum_y: f.sum_y, rmse: f.rmse, modes: f.names.iter().cloned().zip(f.modes.iter().copied()).collect() })
+    }
+
+    /// The change from this baseline to `now`, in one sentence.
+    fn against(&self, now: &Baseline) -> String {
+        // Rounded first, so a change too small to show reads 0.0, not -0.0.
+        let d = |v: f64, places: i32| {
+            let k = 10f64.powi(places);
+            format!("{:+.*}", places as usize, (v * k).round() / k + 0.0)
+        };
+        let fe = match (now.fe, self.fe) {
+            (Some(a), Some(b)) => format!("Fe deficit {} % points", d(a - b, 2)),
+            _ => "Fe deficit not comparable".into(),
+        };
+        let mut modes: Vec<String> = now
+            .modes
+            .iter()
+            .map(|(n, m)| self.modes.iter().find(|o| o.0 == *n).map_or(format!("{n} new"), |o| format!("{n} {}", d(100.0 * (m - o.1), 1))))
+            .collect();
+        modes.extend(self.modes.iter().filter(|o| !now.modes.iter().any(|m| m.0 == o.0)).map(|o| format!("{} gone", o.0)));
+        let fit = if now.fit == self.fit { String::new() } else { format!(", fit {} then", self.fit) };
+        format!("Change from the pinned baseline{fit}: {fe}, sum of yields {}, RMSE {} wt.%; modes (wt.%) {}.", d(now.sum_y - self.sum_y, 3), d(now.rmse - self.rmse, 3), modes.join(", "))
+    }
+}
+
 fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return };
     let c = theme::pal(ui);
@@ -1626,6 +1686,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             }
         }
     }
+    charts::rhodes(ui, p, export);
     if let Some((implied, by_diff)) = project::melt_volatiles(p, r) {
         ui.add_space(14.0);
         theme::section(ui, "Melt volatile budget");
@@ -1732,6 +1793,7 @@ fn ui_about(ui: &mut egui::Ui) {
         "Ratajeski & Sisson (1999): iron loss to capsules.",
         "Roeder & Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013): Fe\u{2013}Mg exchange between minerals and melt.",
         "Sisson & Grove (1993): Ca\u{2013}Na exchange between plagioclase and hydrous melt.",
+        "Whitney & Evans (2010): mineral abbreviations of the P\u{2013}T diagram.",
         "Tiwari & Ghosh (2026), SoftwareX 36, 103264, doi:10.1016/j.softx.2026.103264: the RockMin ID mineral reference behind the phase suggestions.",
     ] {
         theme::bullet(ui, theme::sci(ui, r));
@@ -2247,6 +2309,22 @@ fn main() {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn baseline_change_in_one_sentence() {
+        let mut app = App::default();
+        app.example();
+        let r = project::run(&app.doc.project, false);
+        let b = Baseline::of(&app.doc.project, &r).expect("solved");
+        let mut now = b.clone();
+        now.fe = now.fe.map(|v| v + 1.5);
+        now.modes[0].1 += 0.02;
+        now.modes.pop();
+        now.modes.push(("Spinel".into(), 0.01));
+        now.sum_y -= 0.0001;
+        let t = b.against(&now);
+        assert!(t.contains("Fe deficit +1.50 % points") && t.contains("Melt +2.0") && t.contains("Spinel new") && t.contains("Olivine gone") && t.contains("sum of yields +0.000"), "{t}");
+    }
 
     /// A session saved by 0.2.0 (the synthetic demo, 25 analyses) opens, saves unchanged and gives its result.
     #[test]

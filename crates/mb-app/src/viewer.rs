@@ -6,7 +6,7 @@
 use crate::{assign, charts, svg, App, Doc, Ruler};
 use eframe::egui;
 use mb_core::bse::{Image, Status};
-use mb_core::qc;
+use mb_core::{comp, qc};
 
 const LINKED: egui::Color32 = egui::Color32::from_rgb(90, 230, 110);
 const IN_FIELD: egui::Color32 = egui::Color32::from_rgb(255, 215, 60);
@@ -321,6 +321,7 @@ impl App {
                 }
             }
             crate::theme::check(ui, &mut self.linked_only, "linked points only");
+            crate::theme::check(ui, &mut self.by_phase, "colour by phase").on_hover_text("Colours the points by the phase they are named as, so a point named olivine that sits on glass stands out. The shape still tells how the point was placed: circle linked, triangle in the field, square another day.");
             // Stray points: yellow and grey ones you have not judged. Removing hides them on this image only.
             let here = self.doc.images[self.img].name.clone();
             let im = &self.doc.images[self.img];
@@ -431,10 +432,17 @@ impl App {
             // On the white page the marker colours are too pale to read as text: the same hues, darker.
             let dark = ui.visuals().dark_mode;
             let key = |c: egui::Color32| if dark { c } else { egui::Color32::from_rgb(c.r() / 2, c.g() / 2, c.b() / 2) };
-            ui.colored_label(key(LINKED), "green circle: named by this image's position file and inside the field");
-            ui.colored_label(key(IN_FIELD), "yellow triangle: inside the calibrated field only (no acquisition link)");
-            ui.colored_label(key(OTHER), "grey square: in the field by coordinates but analysed more than 12 h from the image");
-            ui.label("white ring: confirmed by you");
+            if self.by_phase {
+                for (name, c) in crate::spots::phase_colors(&self.doc.spots, true) {
+                    ui.colored_label(key(c), format!("\u{25cf} {name}"));
+                }
+                ui.label("circle: linked by the position file; triangle: in the field only; square: another day; white ring: confirmed by you");
+            } else {
+                ui.colored_label(key(LINKED), "green circle: named by this image's position file and inside the field");
+                ui.colored_label(key(IN_FIELD), "yellow triangle: inside the calibrated field only (no acquisition link)");
+                ui.colored_label(key(OTHER), "grey square: in the field by coordinates but analysed more than 12 h from the image");
+                ui.label("white ring: confirmed by you");
+            }
         });
         let warn = ui.visuals().warn_fg_color;
         let conflicts = count(&im, &self.doc, Status::LinkedOutside);
@@ -583,8 +591,10 @@ impl App {
             // A photo with its label bar attached is taller than the calibrated frame: the frame is the top part.
             let frame_h = (rect.width() * (im.full[1] / im.full[0]) as f32).min(rect.height());
             let mut hit = None;
+            let phases = self.by_phase.then(|| crate::spots::phase_colors(&self.doc.spots, true));
             for (i, [u, v], st, verdict) in visible(&self.doc, &im, self.linked_only, sel) {
-                let (r, col) = (&self.doc.spots[i], colour(st));
+                let r = &self.doc.spots[i];
+                let col = phases.as_ref().and_then(|p| p.iter().find(|q| q.0 == r.phase)).map_or(colour(st), |q| q.1);
                 let pos = rect.min + egui::vec2(u as f32 * rect.width(), v as f32 * frame_h);
                 let chosen = sel == Some(i) || self.picked.contains(&i);
                 drawn.push((i, pos));
@@ -672,7 +682,11 @@ impl App {
                     // The same analysis becomes the selected row of the Analyses table.
                     (self.sel, self.anchor, self.picked) = (Some(i), Some(i), [i].into());
                 }
-                resp.on_hover_text(format!("{}\n{}\ntotal {:.2} wt.%\n{}", r.spot.id(), r.phase, r.spot.total, st.label()));
+                let c = r.spot.comp();
+                let mg = mb_core::formula::mg_number(&c).map_or(String::new(), |m| format!(", Mg# {m:.1}"));
+                let ox = [0, comp::MG, comp::FE].map(|k| format!("{} {:.2}", comp::NAMES[k], c[k])).join(", ");
+                let text = format!("{}\n{}\ntotal {:.2} wt.%{mg}\n{ox}\n{}", r.spot.id(), r.phase, r.spot.total, st.label());
+                resp.on_hover_text(crate::theme::sci(ui, &text));
             }
         });
     }

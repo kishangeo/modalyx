@@ -61,9 +61,11 @@ fn sum_for(listing: &str, name: &str) -> Option<String> {
 #[cfg(windows)]
 fn sha256(path: &std::path::Path) -> Option<String> {
     let out = run("certutil", &["-hashfile", &path.display().to_string(), "SHA256"])?;
-    // Line 2 holds the hash; older Windows versions print it with spaces between the bytes.
-    let hash: String = String::from_utf8_lossy(&out.stdout).lines().nth(1)?.split_whitespace().collect();
-    (out.status.success() && hash.len() == 64).then(|| hash.to_ascii_lowercase())
+    // The one line of 64 hex digits (older Windows versions put spaces between the bytes); the
+    // lines around it are in the language of Windows.
+    let text = String::from_utf8_lossy(&out.stdout);
+    let hash = text.lines().map(|l| l.split_whitespace().collect::<String>()).find(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    out.status.success().then(|| hash.to_ascii_lowercase())
 }
 
 fn fetch() -> Option<String> {
@@ -106,6 +108,7 @@ fn install(ctx: &egui::Context, v: String) {
         // The installer runs only if its SHA-256 is the one the website lists: a cut-off or altered download is not run.
         let checked = got && listed_sha256("modalyx-setup.exe").is_some_and(|want| sha256(&exe) == Some(want));
         let result = if !got {
+            let _ = std::fs::remove_dir_all(&dir);
             "The installer could not be downloaded from modalyx-geo.vercel.app.".to_string()
         } else if !checked {
             let _ = std::fs::remove_dir_all(&dir);

@@ -320,11 +320,72 @@ impl App {
                 }])
             };
             charts::export_buttons(ui, "run_series", &drawing, None, &mut self.export);
+            let pt = assemblages(runs);
+            if !pt.is_empty() {
+                use egui_plot::{Plot, PlotPoint, Points, Text};
+                ui.add_space(14.0);
+                theme::section(ui, "Phase assemblages in P\u{2013}T");
+                ui.label(RichText::new("Each run with a temperature and a pressure among its run details, labelled with the phases of its fit (modes above 0.5 wt.%; Ol olivine, Cpx clinopyroxene and the other abbreviations of Whitney & Evans 2010). The larger the marker, the more melt.").size(13.0).color(c.weak));
+                let plot = Plot::new("pt chart").height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]);
+                crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
+                    for (t, p, label, melt) in &pt {
+                        pu.points(Points::new(vec![[*t, *p]]).radius(4.0 + 10.0 * *melt as f32).color(c.iron));
+                        pu.text(Text::new(PlotPoint::new(*t, *p), format!("   {label}")).anchor(egui::Align2::LEFT_CENTER).color(c.text));
+                    }
+                }));
+                let drawing = || {
+                    let series = pt.iter().map(|q| crate::svg::Series { name: String::new(), color: [c.iron.r(), c.iron.g(), c.iron.b()], kind: crate::svg::Kind::Points(3.5 + 9.0 * q.3), pts: vec![[q.0, q.1]] }).collect();
+                    crate::svg::chart(&[crate::svg::Chart { x: X_AXES[1].into(), y: X_AXES[2].into(), series, labels: pt.iter().map(|q| (q.0, q.1, q.2.clone())).collect(), ..Default::default() }])
+                };
+                charts::export_buttons(ui, "phase_diagram", &drawing, None, &mut self.export);
+            }
         });
         if let Some(k) = remove {
             self.series.remove(k);
         }
     }
+}
+
+/// Mineral abbreviations of Whitney & Evans (2010) for the P-T labels; None keeps the phase's own name.
+fn abbreviation(choice: &str) -> Option<&'static str> {
+    Some(match choice {
+        "Olivine" => "Ol",
+        "Orthopyroxene" => "Opx",
+        "Clinopyroxene" => "Cpx",
+        "Garnet" => "Grt",
+        "Plagioclase" => "Pl",
+        "Alkali feldspar" => "Afs",
+        "Mg-Al spinel" => "Spl",
+        "Chromite/Cr-spinel" => "Chr",
+        "Magnetite series" => "Mag",
+        "Hematite" => "Hem",
+        "Ilmenite" => "Ilm",
+        "Rutile" => "Rt",
+        "Quartz" => "Qz",
+        "Nepheline" => "Nph",
+        "Amphibole" => "Amp",
+        "Biotite group" => "Bt",
+        "Apatite" => "Ap",
+        "Calcite" => "Cal",
+        "Silicate glass/melt" | "Volatile-rich silicate melt" => "melt",
+        "Carbonate melt" => "carbonate melt",
+        _ => return None,
+    })
+}
+
+/// Runs with both a temperature and a pressure: (T in \u{b0}C, P in GPa, "run: phase + phase", melt mode as a fraction).
+fn assemblages(runs: &[Run]) -> Vec<(f64, f64, String, f64)> {
+    (0..runs.len())
+        .filter_map(|k| {
+            let (t, p) = (x_value(runs, 1, k)?, x_value(runs, 2, k)?);
+            let r = &runs[k];
+            let f = r.fit();
+            let short = |name: &str| r.project.phases.iter().find(|e| e.phase.name == name).and_then(|e| abbreviation(&e.choice)).unwrap_or(name).to_string();
+            let phases = f.map_or("not solved".into(), |f| (0..f.names.len()).filter(|&j| f.modes[j] > 0.005).map(|j| short(&f.names[j])).collect::<Vec<_>>().join(" + "));
+            let melt = f.zip(r.project.melt.and_then(|m| r.project.phases.get(m))).and_then(|(f, e)| f.names.iter().position(|n| *n == e.phase.name).map(|j| f.modes[j]));
+            Some((t, p, format!("{}: {phases}", r.label), melt.unwrap_or(0.0)))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -351,6 +412,13 @@ mod tests {
         assert!(cols[6].1[1].is_none() && cols[7].1[0].is_none());
         assert_eq!((x_value(&runs, 1, 1), x_value(&runs, 1, 0), x_value(&runs, 0, 1)), (Some(1300.0), None, Some(1.0)));
         assert_eq!(csv(&runs).lines().count(), 3);
+        // Only a run with both T and P goes on the P-T diagram.
+        assert!(assemblages(&runs).is_empty());
+        let mut pt = app.doc.project.clone();
+        (pt.meta.temperature, pt.meta.pressure) = ("1250 C".into(), "10 kbar".into());
+        let a = assemblages(&[Run::new("pt.json", pt)]);
+        assert_eq!((a.len(), a[0].0, a[0].1), (1, 1250.0, 1.0));
+        assert!(a[0].2.starts_with("Synthetic example: melt + Ol") || a[0].2.starts_with("Synthetic example: Melt + Ol"), "{}", a[0].2);
         // Units: everything is brought to deg C, GPa and hours.
         let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
         assert!(close(in_unit("1523 K", 0), 1249.85) && close(in_unit("1250 C", 0), 1250.0) && close(in_unit("T = 1250", 0), 1250.0));

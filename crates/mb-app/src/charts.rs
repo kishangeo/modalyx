@@ -37,6 +37,62 @@ pub fn export_buttons(ui: &mut egui::Ui, stem: &str, drawing: &dyn Fn() -> Strin
     });
 }
 
+/// Mg# with only the Fe2+ of total Fe: `fe3` is Fe3+/total Fe.
+fn mg2(c: &mb_core::comp::Comp, fe3: f64) -> Option<f64> {
+    let mut c = *c;
+    c[mb_core::comp::FE] *= 1.0 - fe3;
+    mb_core::formula::mg_number(&c)
+}
+
+/// Mg# of olivine in Fe-Mg equilibrium with a melt of Mg# `melt` (both in %): K_D = (Fe/Mg)ol / (Fe/Mg)melt.
+fn mg_ol(melt: f64, kd: f64) -> f64 {
+    100.0 / (1.0 + kd * (100.0 / melt - 1.0))
+}
+
+/// Rhodes diagram: Mg# of olivine against Mg# of the melt (Fe2+ of the melt from Fe3+/total Fe of Fit
+/// settings), with the equilibrium curves of the olivine K_D and its range. Phase means are large points,
+/// their analyses small ones at the melt mean. Nothing without a melt and an olivine.
+pub fn rhodes(ui: &mut egui::Ui, p: &mb_core::project::Project, out: &mut Option<Export>) {
+    let Some(melt) = p.melt.and_then(|m| p.phases.get(m)) else { return };
+    let ol: Vec<_> = p.phases.iter().filter(|e| e.choice == "Olivine").collect();
+    let (Some(x), Some((_, mid, half, source))) = (mg2(&melt.phase.comp, p.cipw_fe3), mb_core::qc::kd_check("Olivine", 0.3)) else { return };
+    if ol.is_empty() {
+        return;
+    }
+    let c = theme::pal(ui);
+    ui.add_space(14.0);
+    theme::section(ui, "Olivine\u{2013}melt equilibrium (Rhodes diagram)");
+    ui.label(theme::sci(ui, &format!(
+        "Mg# of olivine against Mg# of the melt {} (Fe2+ only, melt Fe3+/total Fe = {} from Fit settings). The curves are K_D(Fe2+\u{2013}Mg) = {mid:.2} \u{b1} {half:.2} ({source}); points above them have olivine too magnesian for the melt, as when Fe was lost from the melt.",
+        melt.phase.name, p.cipw_fe3
+    )));
+    let (lo, hi) = ((x - 15.0).max(1.0), (x + 15.0).min(99.0));
+    let curve = |kd: f64| -> Vec<[f64; 2]> { (0..=40).map(|k| lo + (hi - lo) * k as f64 / 40.0).map(|m| [m, mg_ol(m, kd)]).collect() };
+    let means: Vec<(String, [f64; 2])> = ol.iter().filter_map(|e| Some((e.phase.name.clone(), [x, mb_core::formula::mg_number(&e.phase.comp)?]))).collect();
+    let spots: Vec<[f64; 2]> = ol.iter().flat_map(|e| e.spots.iter()).filter_map(|s| Some([x, mb_core::formula::mg_number(s)?])).collect();
+    plot("rhodes", 260.0).show_x(true).x_axis_label("Mg# melt").y_axis_label("Mg# olivine").show(ui, |pu| {
+        pu.line(egui_plot::Line::new(curve(mid)).color(c.good).width(1.5_f32).name(format!("K_D {mid:.2}")));
+        for kd in [mid - half, mid + half] {
+            pu.line(egui_plot::Line::new(curve(kd)).color(c.good).width(1.0_f32).style(egui_plot::LineStyle::dashed_loose()));
+        }
+        pu.points(Points::new(spots.clone()).radius(2.5_f32).color(c.teal.gamma_multiply(0.6)));
+        for (name, pt) in &means {
+            pu.points(Points::new(vec![*pt]).radius(6.0_f32).color(c.iron).name(name));
+        }
+    });
+    let drawing = || {
+        let green = rgb(c.good);
+        let mut series = vec![Series { name: format!("K_D {mid:.2} \u{b1} {half:.2}"), color: green, kind: Kind::Line(1.5, false), pts: curve(mid) }];
+        for kd in [mid - half, mid + half] {
+            series.push(Series { name: String::new(), color: green, kind: Kind::Line(1.0, true), pts: curve(kd) });
+        }
+        series.push(Series { name: "analyses".into(), color: rgb(c.teal), kind: Kind::Points(2.5), pts: spots.clone() });
+        series.push(Series { name: "phase means".into(), color: rgb(c.iron), kind: Kind::Points(5.0), pts: means.iter().map(|m| m.1).collect() });
+        svg::chart(&[svg::Chart { x: "Mg# melt".into(), y: "Mg# olivine".into(), series, labels: means.iter().map(|m| (m.1[0], m.1[1], m.0.clone())).collect(), ..Default::default() }])
+    };
+    export_buttons(ui, "rhodes_diagram", &drawing, None, out);
+}
+
 fn rgb(c: egui::Color32) -> svg::Rgb {
     [c.r(), c.g(), c.b()]
 }
@@ -235,4 +291,14 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
         svg::chart(&panels)
     };
     export_buttons(ui, "monte_carlo", &drawing, Some(&|| draws_csv(m)), out);
+}
+
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn olivine_in_equilibrium_with_a_melt_of_mg_number_60() {
+        // K_D 0.30: (Fe/Mg)ol = 0.3 x 40/60 = 0.2, so Mg# ol = 1 / 1.2.
+        assert!((super::mg_ol(60.0, 0.30) - 100.0 / 1.2).abs() < 1e-9);
+    }
 }

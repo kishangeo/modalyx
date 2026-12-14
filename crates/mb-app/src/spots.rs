@@ -67,7 +67,7 @@ fn axis(r: &SpotRow, name: &str) -> Option<f64> {
     }
 }
 
-fn phase_colors(spots: &[SpotRow], dark: bool) -> Vec<(String, egui::Color32)> {
+pub(crate) fn phase_colors(spots: &[SpotRow], dark: bool) -> Vec<(String, egui::Color32)> {
     let p = theme::palette(dark);
     let cycle = [p.teal, p.blue, p.iron, p.good, p.warn, p.bad, egui::Color32::from_rgb(0xB0, 0x7C, 0xF5), egui::Color32::from_rgb(0xE8, 0x79, 0xC4)];
     let mut names: Vec<String> = vec![];
@@ -401,6 +401,56 @@ impl App {
             });
         }
 
+        // Keys for a quick pass through the rows shown, when no field has the keyboard: Up and Down move,
+        // Space includes or excludes, A takes the suggestion, N goes to the next analysis to review and
+        // I opens its image.
+        let mut scroll_to = None;
+        if ui.ctx().memory(|m| m.focused().is_none()) && !view.is_empty() {
+            let key = |k: egui::Key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+            let at = self.sel.and_then(|s| view.iter().position(|&v| v == s));
+            let mut go = None;
+            if key(egui::Key::ArrowDown) {
+                go = Some(at.map_or(0, |p| (p + 1).min(view.len() - 1)));
+            }
+            if key(egui::Key::ArrowUp) {
+                go = Some(at.map_or(0, |p| p.saturating_sub(1)));
+            }
+            if key(egui::Key::N) {
+                let spots = &self.doc.spots;
+                let review = |i: usize| ambiguous(&spots[i]) || spots[i].phase == "Unidentified" || (spots[i].include && spots[i].reason.trim().is_empty() && flags[i].is_some());
+                let from = at.map_or(0, |p| p + 1);
+                go = (from..view.len()).chain(0..from).find(|&p| review(view[p]));
+                if go.is_none() {
+                    self.status = "No analysis to review among the rows shown: none unnamed, ambiguous, or an outlier without Reason / note.".into();
+                }
+            }
+            if let Some(p) = go {
+                let i = view[p];
+                (self.sel, self.anchor, self.picked) = (Some(i), Some(i), [i].into());
+                scroll_to = Some(p);
+            }
+            let rows: Vec<usize> = if self.picked.is_empty() { self.sel.into_iter().collect() } else { self.picked.iter().copied().collect() };
+            if key(egui::Key::Space) && !rows.is_empty() {
+                let on = !rows.iter().all(|&i| self.doc.spots[i].include);
+                for &i in &rows {
+                    self.doc.spots[i].include = on;
+                }
+            }
+            if key(egui::Key::A) {
+                for &i in &rows {
+                    if let Some(h) = self.doc.spots[i].hint.first().map(|h| h.0.clone()) {
+                        assign(&mut self.doc.spots[i], &h);
+                    }
+                }
+            }
+            if key(egui::Key::I) {
+                match self.sel.and_then(|i| bse::best(&self.doc.images, &self.doc.spots[i].spot)) {
+                    Some(k) => (self.img, self.tab) = (k, Tab::Images),
+                    None => self.status = "The selected analysis is on no image.".into(),
+                }
+            }
+        }
+
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.filter).margin(egui::Margin::symmetric(6, 5)).hint_text("Filter: sample, phase, comment, note").desired_width(260.0));
             crate::theme::combo("quick filter").selected_text(QUICK[self.quick]).width(210.0).show_ui(ui, |ui| {
@@ -410,7 +460,7 @@ impl App {
             });
             ui.label(RichText::new(format!("showing {} of {n}", view.len())).color(c.weak));
         });
-        self.bulk_bar(ui, "Click a row to select it; Ctrl-click adds, Shift-click selects a range.");
+        self.bulk_bar(ui, "Click a row to select it; Ctrl-click adds, Shift-click selects a range. Keys: Up/Down move, Space includes or excludes, A takes the suggestion, N goes to the next to review, I opens the image.");
 
         let mut oxides: Vec<String> = vec![];
         for r in &self.doc.spots {
@@ -457,6 +507,9 @@ impl App {
             // Room below the rows for the sideways scroll bar, which would otherwise lie on the last row.
             let room = (ui.available_height() - 14.0).max(120.0);
             let mut table = TableBuilder::new(ui).striped(true).sense(egui::Sense::click()).cell_layout(egui::Layout::left_to_right(egui::Align::Center)).min_scrolled_height(120.0).max_scroll_height(room).drag_to_scroll(false);
+            if let Some(p) = scroll_to {
+                table = table.scroll_to_row(p, Some(egui::Align::Center));
+            }
             for (_, _, w) in &fixed {
                 table = table.column(Column::initial(*w).resizable(true).clip(true));
             }

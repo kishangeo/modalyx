@@ -13,6 +13,8 @@ pub enum Kind {
     Points(f64),
     /// Vertical bars of this width (x units), from zero.
     Bars(f64),
+    /// A line through the points, this wide (drawing units); dashed when the flag is set.
+    Line(f64, bool),
 }
 
 pub struct Series {
@@ -152,11 +154,18 @@ fn panel(s: &mut String, c: &Chart, x0: f64) {
     }
     for q in &c.series {
         let col = hex(q.color);
+        if let Kind::Line(w, dashed) = q.kind {
+            let pts: Vec<String> = q.pts.iter().map(|p| format!("{:.2},{:.2}", px(p[0]), py(p[1]))).collect();
+            let dash = if dashed { " stroke-dasharray=\"5 3\"" } else { "" };
+            let _ = write!(s, "<polyline points=\"{}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{w}\"{dash}/>", pts.join(" "));
+            continue;
+        }
         for p in &q.pts {
             match q.kind {
                 Kind::Points(rad) => {
                     let _ = write!(s, "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{rad}\" fill=\"{col}\" fill-opacity=\"0.85\"/>", px(p[0]), py(p[1]));
                 }
+                Kind::Line(..) => {}
                 Kind::Bars(w) => {
                     let (y0, y1) = (py(0.0f64.max(yl).min(yh)), py(p[1]));
                     let _ = write!(s, "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{col}\"/>", px(p[0] - w / 2.0), y0.min(y1), px(p[0] + w / 2.0) - px(p[0] - w / 2.0), (y0 - y1).abs());
@@ -250,5 +259,14 @@ mod tests {
         assert!(regular > 100 && bold as f64 > 1.15 * regular as f64, "{regular} {bold}");
         // The same drawing gives the same picture, whatever fonts the system has.
         assert_eq!(png, super::png(&s, 3.125).unwrap());
+    }
+
+    #[test]
+    fn line_series_are_polylines() {
+        let line = |dashed| Series { name: String::new(), color: [40, 160, 60], kind: Kind::Line(2.0, dashed), pts: vec![[50.0, 80.0], [60.0, 85.0], [70.0, 89.0]] };
+        let s = chart(&[Chart { series: vec![line(false), line(true)], ..Default::default() }]);
+        assert_eq!((s.matches("<polyline").count(), s.matches("stroke-dasharray=\"5 3\"").count()), (2, 1));
+        let im = image::load_from_memory(&png(&s, 1.0).unwrap()).unwrap().to_rgba8();
+        assert!(im.pixels().any(|p| p.0 == [40, 160, 60, 255]), "line not drawn");
     }
 }

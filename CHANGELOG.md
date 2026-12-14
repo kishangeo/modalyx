@@ -1,3 +1,13 @@
+## 0.4.16
+
+- Analyses page: keys for a quick pass through the table: Up and Down move, Space includes or excludes, A takes the suggestion, N goes to the next analysis to review (unnamed, ambiguous, or an outlier without a note), I opens its image.
+- Images page: colour by phase, so a point named as one phase that sits on another stands out; the marker shape still shows how the point was placed. Hovering a point now also shows its Mg number and SiO2, MgO and FeOT.
+- Mass balance page: Pin as baseline. After a change and Calculate, a line gives the change in Fe deficit, sum of yields, RMSE and every mode.
+- Mass balance page: a Rhodes diagram (Mg# of olivine against Mg# of the melt, with the equilibrium curves of the olivine K_D), saved as SVG or PNG.
+- Run series: a P-T diagram with the phase assemblage of every run and a marker that grows with the melt fraction.
+- Copy table and Copy summary also as tab-separated text, which pastes as a table into Excel and Word.
+- Update check (Windows): a failed download is deleted too, and the checksum is read from any line of certutil's output, whatever the language of Windows. Web version: a program file that fails to load now shows the reload message as well.
+
 ## 0.4.15
 
 - Update check (Windows): the downloaded installer is started only if its SHA-256 matches the one listed on the website (download/SHA256SUMS); it is downloaded into a new folder each time.
