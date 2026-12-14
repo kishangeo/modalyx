@@ -1,3 +1,12 @@
+## 0.4.15
+
+- Update check (Windows): the downloaded installer is started only if its SHA-256 matches the one listed on the website (download/SHA256SUMS); it is downloaded into a new folder each time.
+- Web version: the copy of unsaved work is written to the browser only when the project changes, not on every frame. When the program download is cut off, the page says so and offers to reload, instead of showing "Loading Modalyx..." for ever.
+- modalyx-cli: a missing or unreadable file, a folder without analyses or --xlsx without a file name prints one line and exits with code 1, instead of a crash report. New --help and --version.
+- A charge with more than 16 starting materials and phases together gets a message instead of stopping the program.
+- Code: the command line, the web start and file reading are in their own files (cli.rs, web.rs, io.rs); clippy runs in CI.
+- Website: a preview card (picture, title, description) when the link is shared.
+
 ## 0.4.14
 
 - Web version: while a project has unsaved changes, a copy is kept in the browser, and the next visit opens it again, so a closed tab or a crashed browser loses nothing. Saving the project removes the copy.

@@ -18,5 +18,14 @@
   <canvas id="the_canvas_id"></canvas>
   <!-- The program is about 6 MB to download; this shows until it runs, or says why it cannot (main.rs). -->
   <div id="loading">Loading Modalyx…</div>
+  <script>
+    // An error before the program runs (a download cut off on the way): say so instead of loading for ever.
+    const failed = () => {
+      const n = document.getElementById("loading");
+      if (n && !n.querySelector("p")) n.innerHTML = '<p>Modalyx could not be loaded: the download was interrupted or the browser stopped it. <a href="">Reload the page</a> to try again, or <a href="../#download">download Modalyx</a> for Windows, macOS or Linux.</p>';
+    };
+    addEventListener("error", failed);
+    addEventListener("unhandledrejection", failed);
+  </script>
 </body>
 </html>

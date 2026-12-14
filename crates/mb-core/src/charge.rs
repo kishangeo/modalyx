@@ -216,6 +216,9 @@ pub fn joint(
         })
         .collect();
     let eq: Vec<usize> = (0..nk).collect();
+    if nk + np > 16 {
+        return Err(format!("{nk} starting materials and {np} phases are more than the 16 unknowns the fit handles"));
+    }
     let sol = bounded_ls(&a, &vec![0.0; rows.len()], nk + np, Some(&eq))
         .ok_or("No feasible load fractions")?;
     let s: Vec<f64> = sol.x[..nk].to_vec();

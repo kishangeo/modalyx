@@ -51,13 +51,13 @@ fn load(path: &str) -> Result<([usize; 2], Vec<u8>), String> {
 /// Display levels: out = (in - 128) x contrast + 128 + brightness. The file is not changed.
 fn levels(rgba: &[u8], bright: f32, contrast: f32) -> Vec<u8> {
     let lut: Vec<u8> = (0..256).map(|v| ((v as f32 - 128.0) * contrast + 128.0 + bright).clamp(0.0, 255.0) as u8).collect();
-    rgba.chunks_exact(4).flat_map(|p| [lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize], p[3]]).collect()
+    rgba.as_chunks::<4>().0.iter().flat_map(|p| [lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize], p[3]]).collect()
 }
 
 /// Brightness and contrast that stretch the 1st to 99th percentile of the grey values over the full range.
 fn auto_levels(rgba: &[u8]) -> (f32, f32) {
     let mut hist = [0usize; 256];
-    for p in rgba.chunks_exact(4) {
+    for p in rgba.as_chunks::<4>().0 {
         hist[p[0] as usize] += 1;
     }
     let n = rgba.len() / 4;

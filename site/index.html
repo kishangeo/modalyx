@@ -6,6 +6,15 @@
   <meta name="author" content="Kishan Tiwari">
   <meta name="description" content="Modalyx turns EPMA spot analyses of an experimental charge into phase compositions, phase modes and a signed Fe deficit.">
   <title>Modalyx: EPMA mass balance and Fe deficit</title>
+  <!-- The preview card when the link is shared. -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://modalyx-geo.vercel.app/">
+  <meta property="og:title" content="Modalyx: EPMA mass balance and Fe deficit">
+  <meta property="og:description" content="Phase modes and a signed Fe deficit from microprobe analyses of experimental charges. Free, for Windows, macOS, Linux and the browser.">
+  <meta property="og:image" content="https://modalyx-geo.vercel.app/img/07-results.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="791">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <meta name="google-site-verification" content="pFlZ3lzQnXnBceiYOiWowMmlglwUpQe_3I8Bx0JrqyE" />
@@ -32,7 +41,7 @@
     <a class="btn ghost" href="manual.html">Read the manual</a>
     <a class="btn ghost" href="modalyx-manual.pdf" download>Manual as PDF</a>
   </div>
-  <p class="note">Version <!--version-->0.4.8<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.14<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer; no data are uploaded.</p>
   <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
 </div></header>
 
@@ -110,16 +119,20 @@
   <details class="sums"><summary>SHA-256 checksums of the downloads</summary>
   <p>To check that a download arrived whole: <code>certutil -hashfile modalyx-setup.exe SHA256</code> on Windows, <code>shasum -a 256 modalyx-macos.dmg</code> on macOS, <code>sha256sum modalyx-linux.deb</code> on Linux.</p>
   <pre><!--sums-->
+9e341ae4cae8c32153e8478d122674e268310830c0bc74cfad84bea63f9c4f85  modalyx-setup.exe
+6d69821d37d46d235ffc58192577765e5fd1067e6433a22cd28809399f597160  modalyx-macos.dmg
+32b6edbfb333d85827302ea7bee9831f92640989988e505195a8460d69b6e4de  modalyx-linux.deb
+b5bdd5833456987173651565491322ec8e30e0a7ae5c1af1bffd40c029858efa  modalyx-linux.tar.gz
 <!--/sums--></pre></details>
   <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>. Or <a href="app/?demo=1">open the demo in the browser</a> straight away.</p>
 </div></section>
 
 <section id="news"><div class="wrap">
   <h2>What's new</h2>
-  <p class="sub">The current version is <!--version-->0.4.8<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
+  <p class="sub">The current version is <!--version-->0.4.14<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
   <div class="news"><!--news-->
-<h3>Version 0.4.8</h3><ul><li>The web version reads JEOL session folders with their BSE images: Import JEOL session folder asks the browser for the folder, and the files are read in the page without leaving the computer.</li><li>Sharper text: every text size is a whole number of pixels, so letters sit on the pixel grid, most visibly in the web version on screens at 100 % scaling. Body text is 14 px and headings 24 px.</li><li>Rounder buttons and boxes.</li></ul>
-<h3>Version 0.4.7</h3><ul><li>Dialogs with a row of buttons, such as Unsaved changes, are as tall as their content again: in 0.4.6 the buttons stretched them to the height of the window.</li><li>The pictures of the manual show the new look.</li><li>The manual, the website and the changelog describe the look and the installers without the names of other companies.</li></ul>
+<h3>Version 0.4.14</h3><ul><li>Web version: while a project has unsaved changes, a copy is kept in the browser, and the next visit opens it again, so a closed tab or a crashed browser loses nothing. Saving the project removes the copy.</li><li>Web version: app/?demo=1 opens the demo session at once; the website&#x27;s Try the demo buttons use it.</li><li>Web version: a browser that cannot run Modalyx (no WebGL, for example with hardware acceleration turned off) gets a message saying so and how to fix it, instead of a blank page.</li><li>Web version: about a third less to download at the start (6.3 to about 4.2 MB): the pictures of the manual are fetched from the website when a section shows them.</li><li>Web version: the sidebar has a link back to the Modalyx website; on a screen narrower than 768 pixels the status line suggests turning the phone sideways or using a larger screen.</li><li>Comparison of fits: the Status row reads &quot;Solved&quot; instead of &quot;Solved; inspect fit&quot; in each column; the text above the table already says to check the fits.</li><li>Website: &quot;Six steps&quot; with Run series as the sixth, one label (Open in browser) for the browser version, the downloads in two rows of two with the command line below, SHA-256 checksums of the downloads, a BibTeX entry under Cite Modalyx, and a Copy button on each command and entry.</li></ul>
+<h3>Version 0.4.13</h3><ul><li>Methods page rewritten: the equations of the fit, the Fe deficit, the normalised fits, Fe restoration, the K<sub>D</sub> check and the Droop (1987) ferric iron are set as equations with sub- and superscripts, each followed by what its symbols mean, and the sources are listed one per line.</li><li>Formulas are set as in print throughout the app: SiO<sub>2</sub>, Al<sub>2</sub>O<sub>3</sub>, H<sub>2</sub>O and CO<sub>2</sub> with subscripts, FeO<sup>T</sup> with a superscript T, Fe<sup>2+</sup> and Fe<sup>3+</sup> as ions, and K<sub>D</sub> with a subscript D, in labels, tables, hover texts, the status line, the chart axes, SVG and PNG chart exports, the LaTeX summary and the manual (in the app, on the website and in its PDF). CSV, Excel and Markdown keep plain text so they can be read by other programs.</li><li>Check for updates, Windows: a newer version is downloaded and its installer started from inside Modalyx (Download and install), instead of sending you to the website. Modalyx then closes, asking first about unsaved changes, so the installer can replace it. On macOS and Linux the button still opens the download page.</li><li>Status line: a long message wraps onto a second line instead of being cut off with &quot;...&quot;, so the end of it (for example what the demo session asks you to do next) can be read.</li><li>Calculate with Monte Carlo: the status line also gives the 95 % interval of the Fe deficit, or why the Monte Carlo did not run.</li><li>Images page: the image line reads &quot;µm/pixel&quot; and &quot;scan rotation 0°&quot; instead of &quot;um/pixel&quot; and &quot;0 deg&quot;; the import message says &quot;1 BSE image&quot; instead of &quot;1 BSE images&quot;.</li></ul>
 <!--/news--></div>
 </div></section>
 
@@ -131,7 +144,7 @@
   author    = {Tiwari, Kishan},
   title     = {Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges},
   year      = {2026},
-  version   = {<!--version-->0.4.13<!--/version-->},
+  version   = {<!--version-->0.4.14<!--/version-->},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.25190323},
   url       = {https://doi.org/10.5281/zenodo.25190323}

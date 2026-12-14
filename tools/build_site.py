@@ -179,6 +179,8 @@ def main():
     sums = "".join(f"{hashlib.sha256(open(os.path.join(SITE, 'download', n), 'rb').read()).hexdigest()}  {n}\n"
                    for n in ["modalyx-setup.exe", "modalyx-macos.dmg", "modalyx-linux.deb", "modalyx-linux.tar.gz"])
     page = fill(page, "sums", "\n" + sums)
+    # The same list as a file: the Windows program checks a downloaded update against it before running it.
+    open(os.path.join(SITE, "download", "SHA256SUMS"), "w", newline="\n").write(sums)
     open(index, "w", encoding="utf-8", newline="\n").write(page)
     print("site ready:", SITE, "| installer", os.path.basename(setup))
 

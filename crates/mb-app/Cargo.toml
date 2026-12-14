@@ -7,6 +7,9 @@ authors.workspace = true
 license.workspace = true
 default-run = "modalyx"
 
+[lints]
+workspace = true
+
 [dependencies]
 mb-core = { path = "../mb-core" }
 serde = { version = "1", features = ["derive"] }

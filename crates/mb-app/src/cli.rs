@@ -1,0 +1,138 @@
+//! The commands that print instead of opening the window: `run`, `import`, `--help`, `--version`.
+//! A mistake (a missing file, a project that does not read) prints one line and exits with code 1.
+//! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
+use crate::*;
+
+const HELP: &str = "\
+Modalyx: phase modes and the apparent Fe deficit from microprobe analyses of experimental charges.
+
+Usage:
+  modalyx                                   opens the window
+  modalyx <project.json | folder>           opens the window with the project or session folder
+  modalyx <folder> --images                 the same, starting on the Images page
+  modalyx-cli run <project.json> [--mc] [--xlsx out.xlsx]
+                                            prints the full report as CSV (--mc adds the Monte Carlo
+                                            calculation; --xlsx also writes the Excel workbook)
+  modalyx-cli import <folder> [--xlsx out.xlsx]
+                                            lists every analysis with its suggested phase, total rule
+                                            and Mg number (--xlsx accepts every first suggestion, builds
+                                            the means and writes the workbook)
+  modalyx-cli --version                     prints the version
+  modalyx-cli --help                        prints this text
+
+Manual: https://modalyx-geo.vercel.app/manual.html";
+
+/// Exit code of a command-line call, or None when the arguments ask for the window.
+pub fn run(args: &[String]) -> Option<i32> {
+    let result = match args.get(1).map(String::as_str) {
+        Some("-h" | "--help" | "help") => {
+            println!("{HELP}");
+            Ok(())
+        }
+        Some("-V" | "--version") => {
+            println!("modalyx {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Some("run") => report(args),
+        Some("import") => import(args),
+        _ => return None,
+    };
+    Some(match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("modalyx: {e}");
+            1
+        }
+    })
+}
+
+/// The file named after `--xlsx`, if given; an error if the flag has no file after it.
+fn xlsx_out(args: &[String]) -> Result<Option<&String>, String> {
+    match args.iter().position(|a| a == "--xlsx") {
+        None => Ok(None),
+        Some(i) => args.get(i + 1).filter(|f| !f.starts_with("--")).map(Some).ok_or_else(|| "--xlsx needs a file name, for example --xlsx out.xlsx".into()),
+    }
+}
+
+fn write_xlsx(out: &str, doc: &Doc, r: &Results) -> Result<(), String> {
+    let bytes = xlsx::workbook(doc, r).map_err(|e| format!("Excel export failed: {e}"))?;
+    std::fs::write(out, bytes).map_err(|e| format!("cannot write {out}: {e}"))
+}
+
+fn report(args: &[String]) -> Result<(), String> {
+    let path = args.get(2).ok_or("run needs a project file: modalyx-cli run project.json")?;
+    let out = xlsx_out(args)?;
+    let body = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let doc: Doc = serde_json::from_str(&body).map_err(|e| format!("{path} is not a Modalyx project file: {e}"))?;
+    let r = project::run(&doc.project, args.iter().any(|a| a == "--mc"));
+    if let Some(out) = out {
+        write_xlsx(out, &doc, &r)?;
+    }
+    print!("{}", project::report_csv(&doc.project, &r));
+    Ok(())
+}
+
+/// Batch listing of a session folder with the RockMin ID suggestion and total rule per analysis.
+fn import(args: &[String]) -> Result<(), String> {
+    let dir = args.get(2).map(std::path::Path::new).ok_or("import needs a session folder: modalyx-cli import folder")?;
+    if !dir.is_dir() {
+        return Err(format!("{} is not a folder", dir.display()));
+    }
+    let out = xlsx_out(args)?;
+    let (mut spots, mut images) = (vec![], vec![]);
+    read_folder(dir, &mut spots, &mut images);
+    if spots.is_empty() {
+        return Err(format!("no analyses found in {} (JEOL .qnt or summary .txt files)", dir.display()));
+    }
+    eprintln!("{} BSE images with calibration", images.len());
+    // `--xlsx out.xlsx`: accept the first suggestion of every analysis, build phase means, write the workbook.
+    if let Some(out) = out {
+        let mut app = App::default();
+        app.add_spots(spots.clone());
+        app.add_images(images);
+        for r in &mut app.doc.spots {
+            if let Some(h) = r.hint.first().map(|h| h.0.clone()) {
+                assign(r, &h);
+            }
+        }
+        app.build_means();
+        write_xlsx(out, &app.doc, &project::run(&app.doc.project, false))?;
+    }
+    println!("sample,no,total,suggested,total_rule,mg_number,evidence");
+    for s in &spots {
+        let h = hints(s);
+        let (choice, why) = h.first().cloned().unwrap_or_default();
+        println!(
+            "{},{},{:.3},{},{},{},\"{}\"",
+            s.sample,
+            s.no,
+            s.total,
+            choice,
+            qc::total_flag(&choice, s.total).label(),
+            formula::mg_number(&s.comp()).map_or(String::new(), |m| format!("{m:.1}")),
+            why
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn mistakes_exit_with_code_1_and_the_window_is_left_alone() {
+        assert_eq!(super::run(&args(&["modalyx"])), None);
+        assert_eq!(super::run(&args(&["modalyx", "project.json"])), None);
+        assert_eq!(super::run(&args(&["modalyx", "--version"])), Some(0));
+        assert_eq!(super::run(&args(&["modalyx", "run"])), Some(1));
+        assert_eq!(super::run(&args(&["modalyx", "run", "no-such-file.json"])), Some(1));
+        assert_eq!(super::run(&args(&["modalyx", "run", "Cargo.toml"])), Some(1));
+        assert_eq!(super::run(&args(&["modalyx", "import", "no-such-folder"])), Some(1));
+        assert_eq!(super::run(&args(&["modalyx", "import", "src"])), Some(1));
+        assert!(super::xlsx_out(&args(&["modalyx", "run", "p.json", "--xlsx"])).is_err());
+        assert!(super::xlsx_out(&args(&["modalyx", "run", "p.json", "--xlsx", "--mc"])).is_err());
+    }
+}

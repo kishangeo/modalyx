@@ -177,7 +177,7 @@ pub fn suggest(c: &Comp) -> Vec<Suggestion> {
             s.total_ok = false;
             s.reason += &format!("; but the total {total:.1} wt.% is outside the {lo:.0}-{hi:.0} usual for this mineral");
         }
-        if best.get(choice).map_or(true, |b| s.distance < b.distance) {
+        if best.get(choice).is_none_or(|b| s.distance < b.distance) {
             best.insert(choice, s);
         }
     }
@@ -188,10 +188,10 @@ pub fn suggest(c: &Comp) -> Vec<Suggestion> {
     };
     out.sort_by(|a, b| rank(a).total_cmp(&rank(b)));
     out.truncate(3);
-    let good = out.first().map_or(false, |s| rank(s) < 2.5);
+    let good = out.first().is_some_and(|s| rank(s) < 2.5);
     // Amphibole and mica have no fixed anhydrous cation sum to test, and their chemistry
     // overlaps mafic glass: glass is then offered as the alternative, not ruled out.
-    let untested = out.first().map_or(false, |s| s.stoich.is_none());
+    let untested = out.first().is_some_and(|s| s.stoich.is_none());
     if (!good || untested) && c[0] > 30.0 {
         let mut reason = if good {
             format!(

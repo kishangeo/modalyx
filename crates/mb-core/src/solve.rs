@@ -67,14 +67,16 @@ pub struct Sol {
 }
 
 /// Minimise |A x - b|^2 subject to x >= 0 and, optionally, sum of x over `sum_one` = 1.
-/// `a` is row-major (m rows of n). Returns None only when the equality cannot be met.
+/// `a` is row-major (m rows of n). Returns None when the equality cannot be met or n > 16.
 ///
 /// The problem is convex, so its optimum is the best of the equality-constrained
 /// least-squares solutions over all supports whose solution is non-negative.
 // ponytail: enumerates all 2^n supports; exact and instant for n <= 16 unknowns
 // (phases + load fractions). Swap in Lawson-Hanson active-set NNLS if n grows.
 pub fn bounded_ls(a: &[Vec<f64>], b: &[f64], n: usize, sum_one: Option<&[usize]>) -> Option<Sol> {
-    assert!(n <= 16, "at most 16 unknowns");
+    if n > 16 {
+        return None; // callers name the limit in their message
+    }
     let m = a.len();
     let mut g = vec![vec![0.0; n]; n];
     let mut c = vec![0.0; n];
@@ -133,7 +135,7 @@ pub fn bounded_ls(a: &[Vec<f64>], b: &[f64], n: usize, sum_one: Option<&[usize]>
             x[i] = sol[p];
         }
         let ss = ss_of(&x);
-        if best.as_ref().map_or(true, |b| ss < b.ss) {
+        if best.as_ref().is_none_or(|b| ss < b.ss) {
             best = Some(Sol { x, ss });
         }
     }
@@ -153,5 +155,6 @@ mod tests {
         assert!(s.x[1] == 0.0 && (s.x[0] - 0.5).abs() < 1e-12);
         let s = bounded_ls(&a, &b, 2, Some(&[0, 1])).unwrap();
         assert!((s.x[0] + s.x[1] - 1.0).abs() < 1e-12 && s.x[1] == 0.0);
+        assert!(bounded_ls(&[vec![1.0; 17]], &[1.0], 17, None).is_none());
     }
 }

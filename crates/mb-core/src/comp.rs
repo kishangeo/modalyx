@@ -113,41 +113,6 @@ pub fn minor_stats(analyses: &[&[(String, f64)]]) -> Vec<(String, f64, Option<f6
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pasted_compositions() {
-        let c = from_text("SiO2\t50.1\nFeO 9,5\nMgO; 8\nTotal 67.6\nNa2O,3.2\n").unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!((c[0], c[FE], c[MG], c[8]), (50.1, 9.5, 8.0, 3.2));
-        let c = from_text("SiO2\t50.1\nFeO\t9.5\n").unwrap();
-        assert_eq!((c[0], c[FE]), (50.1, 9.5));
-        let c = from_text("50\n1,2\n15\n").unwrap();
-        assert_eq!((c[0], c[1], c[2], c[3]), (50.0, 1.2, 15.0, 0.0));
-        let c = from_text("SiO2 48,0 TiO2 1,1 MgO 9,0 Total 58,1").unwrap();
-        assert_eq!((c[0], c[1], c[MG]), (48.0, 1.1, 9.0));
-        let c = from_text("SiO2\tAl2O3\tTotal\n50\t15\t65\n").unwrap();
-        assert_eq!((c[0], c[2]), (50.0, 15.0));
-        let c = from_text("50\t1.2\t15").unwrap();
-        assert_eq!(c[2], 15.0);
-        assert!(from_text("").is_err() && from_text("SiO2\n").is_err() && from_text(&"1\n".repeat(15)).is_err());
-    }
-
-    #[test]
-    fn minor_analytes_are_reported_apart() {
-        let a = vec![("SiO2".to_string(), 40.0), ("NiO".to_string(), 0.30), ("FeO".to_string(), 10.0)];
-        let b = vec![("SiO2".to_string(), 41.0), ("NiO".to_string(), 0.50), ("BaO".to_string(), 0.02)];
-        let s = minor_stats(&[&a, &b]);
-        assert_eq!(s.len(), 2);
-        assert_eq!((s[0].0.as_str(), s[0].3), ("NiO", 2));
-        assert!((s[0].1 - 0.40).abs() < 1e-12 && (s[0].2.unwrap() - 0.02f64.sqrt()).abs() < 1e-12);
-        assert_eq!((s[1].0.as_str(), s[1].2, s[1].3), ("BaO", None, 1));
-        // They still reach the balance, inside Other.
-        assert!((from_pairs(b.iter().map(|(k, v)| (k.as_str(), *v)))[OTHER] - 0.52).abs() < 1e-12);
-    }
-}
-
 pub fn total(c: &Comp) -> f64 {
     c.iter().sum()
 }
@@ -192,4 +157,39 @@ pub fn sd(cs: &[Comp]) -> Option<Comp> {
         }
     }
     Some(s.map(f64::sqrt))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pasted_compositions() {
+        let c = from_text("SiO2\t50.1\nFeO 9,5\nMgO; 8\nTotal 67.6\nNa2O,3.2\n").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!((c[0], c[FE], c[MG], c[8]), (50.1, 9.5, 8.0, 3.2));
+        let c = from_text("SiO2\t50.1\nFeO\t9.5\n").unwrap();
+        assert_eq!((c[0], c[FE]), (50.1, 9.5));
+        let c = from_text("50\n1,2\n15\n").unwrap();
+        assert_eq!((c[0], c[1], c[2], c[3]), (50.0, 1.2, 15.0, 0.0));
+        let c = from_text("SiO2 48,0 TiO2 1,1 MgO 9,0 Total 58,1").unwrap();
+        assert_eq!((c[0], c[1], c[MG]), (48.0, 1.1, 9.0));
+        let c = from_text("SiO2\tAl2O3\tTotal\n50\t15\t65\n").unwrap();
+        assert_eq!((c[0], c[2]), (50.0, 15.0));
+        let c = from_text("50\t1.2\t15").unwrap();
+        assert_eq!(c[2], 15.0);
+        assert!(from_text("").is_err() && from_text("SiO2\n").is_err() && from_text(&"1\n".repeat(15)).is_err());
+    }
+
+    #[test]
+    fn minor_analytes_are_reported_apart() {
+        let a = vec![("SiO2".to_string(), 40.0), ("NiO".to_string(), 0.30), ("FeO".to_string(), 10.0)];
+        let b = vec![("SiO2".to_string(), 41.0), ("NiO".to_string(), 0.50), ("BaO".to_string(), 0.02)];
+        let s = minor_stats(&[&a, &b]);
+        assert_eq!(s.len(), 2);
+        assert_eq!((s[0].0.as_str(), s[0].3), ("NiO", 2));
+        assert!((s[0].1 - 0.40).abs() < 1e-12 && (s[0].2.unwrap() - 0.02f64.sqrt()).abs() < 1e-12);
+        assert_eq!((s[1].0.as_str(), s[1].2, s[1].3), ("BaO", None, 1));
+        // They still reach the balance, inside Other.
+        assert!((from_pairs(b.iter().map(|(k, v)| (k.as_str(), *v)))[OTHER] - 0.52).abs() < 1e-12);
+    }
 }

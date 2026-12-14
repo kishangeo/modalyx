@@ -20,7 +20,11 @@ use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 mod charts;
+#[cfg(not(target_arch = "wasm32"))]
+mod cli;
 mod copy;
+mod io;
+use io::*;
 mod manual;
 mod series;
 mod spots;
@@ -30,6 +34,8 @@ mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 mod update;
 mod viewer;
+#[cfg(target_arch = "wasm32")]
+mod web;
 mod xlsx;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -247,6 +253,9 @@ struct App {
     /// Files of a session folder still arriving from the browser.
     #[cfg(target_arch = "wasm32")]
     folder: Vec<(String, Vec<u8>)>,
+    /// The browser holds a copy of the unsaved project (`keep`).
+    #[cfg(target_arch = "wasm32")]
+    kept: bool,
 }
 
 impl Default for App {
@@ -298,6 +307,8 @@ impl Default for App {
             paste: String::new(),
             #[cfg(target_arch = "wasm32")]
             folder: vec![],
+            #[cfg(target_arch = "wasm32")]
+            kept: false,
             quit: false,
             path: None,
             recent: vec![],
@@ -317,178 +328,6 @@ impl Default for App {
 
 /// What to do when the project has no phase yet: shown where the phases are missed.
 const NO_PHASES: &str = "There are no phases yet. Name the phases of the analyses and press Build phase means on the Analyses page, or add a phase by direct entry on the Phases page.";
-
-fn save_text(name: &str, text: String) -> bool {
-    save_bytes(name, text.into_bytes())
-}
-
-#[cfg(target_arch = "wasm32")]
-thread_local! {
-    /// Browser downloads: the file name and whether the browser took it, read by `update` for the status line.
-    static DOWNLOADED: std::cell::RefCell<Vec<(String, bool)>> = Default::default();
-}
-
-/// True when the file was written. In the browser the answer comes later (`DOWNLOADED`), so this is false.
-fn save_bytes(name: &str, text: Vec<u8>) -> bool {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let ext = name.rsplit('.').next().unwrap_or("");
-        rfd::FileDialog::new().add_filter(ext.to_uppercase(), &[ext]).set_file_name(name).save_file().is_some_and(|p| std::fs::write(p, text).is_ok())
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        use eframe::wasm_bindgen::JsCast as _;
-        use eframe::web_sys;
-        // A download link pressed by the program: the browser puts the file in its downloads at once, with no question in between.
-        // ponytail: the object URL is not revoked (a few kB per save until the page closes); revoke on a timer if saves get large.
-        let ok = (|| {
-            let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(&text[..]));
-            let url = web_sys::Url::create_object_url_with_blob(&web_sys::Blob::new_with_u8_array_sequence(&parts).ok()?).ok()?;
-            let a = web_sys::window()?.document()?.create_element("a").ok()?.dyn_into::<web_sys::HtmlElement>().ok()?;
-            a.set_attribute("href", &url).ok()?;
-            a.set_attribute("download", name).ok()?;
-            a.click();
-            Some(())
-        })()
-        .is_some();
-        DOWNLOADED.with(|d| d.borrow_mut().push((name.to_string(), ok)));
-        false
-    }
-}
-
-/// The analyses and calibrated BSE images of one session folder, from its file names and a reader.
-fn read_entries(
-    dir: &str,
-    names: &[String],
-    read: &dyn Fn(&str) -> Option<Vec<u8>>,
-    path: &dyn Fn(&str) -> String,
-    out: &mut Vec<Spot>,
-    images: &mut Vec<bse::Image>,
-) {
-    let find = |n: &str| names.iter().find(|m| m.eq_ignore_ascii_case(n));
-    let text = |n: &str| find(n).and_then(|m| read(m)).map(|b| String::from_utf8_lossy(&b).into_owned());
-    let folder = dir.rsplit(['/', '\\']).next().unwrap_or(dir);
-    // A picture with a JEOL sidecar (.txt) is a calibrated BSE image; .ipr and *_PosInfo.xml refine it.
-    for txt in names.iter().filter(|n| n.to_ascii_lowercase().ends_with(".txt")) {
-        let stem = &txt[..txt.len() - 4];
-        let Some(pic) = ["bmp", "tif", "tiff", "jpg", "png"].iter().find_map(|x| find(&format!("{stem}.{x}"))) else { continue };
-        let Some(mut im) = text(txt).and_then(|t| bse::parse_sidecar(&t, text(&format!("{stem}.ipr")).as_deref())) else { continue };
-        im.name = format!("{folder}/{pic}");
-        im.path = path(pic);
-        if let Some(x) = text(&format!("{stem}_PosInfo.xml")) {
-            im.links = bse::parse_posinfo(&x);
-        }
-        images.push(im);
-    }
-    if let (Some(e), Some(w)) = (text("elem.qnt"), text("wt.qnt")) {
-        let mut spots = jeol::parse_qnt(&e, &w, text("stg.qnt").as_deref(), text("summary.qnt").as_deref(), dir);
-        for s in spots.iter_mut().filter(|s| s.sample.is_empty()) {
-            s.sample = folder.to_string();
-        }
-        out.append(&mut spots);
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn read_folder(dir: &std::path::Path, out: &mut Vec<Spot>, images: &mut Vec<bse::Image>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let entries: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    let names: Vec<String> =
-        entries.iter().filter(|p| p.is_file()).filter_map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).collect();
-    let (read, path) = (|n: &str| std::fs::read(dir.join(n)).ok(), |n: &str| dir.join(n).display().to_string());
-    read_entries(&dir.display().to_string(), &names, &read, &path, out, images);
-    for p in entries.iter().filter(|p| p.is_dir()) {
-        read_folder(p, out, images);
-    }
-}
-
-/// The files a session folder needs, by extension: the browser reads only these.
-#[cfg(target_arch = "wasm32")]
-fn session_file(name: &str) -> bool {
-    let x = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    ["qnt", "txt", "ipr", "xml", "bmp", "tif", "tiff", "jpg", "png"].contains(&x.as_str())
-}
-
-/// A session folder chosen in the browser: (path below the chosen folder, content) of every file.
-/// Its pictures are kept in memory for the image viewer.
-#[cfg(target_arch = "wasm32")]
-fn read_files(files: Vec<(String, Vec<u8>)>, out: &mut Vec<Spot>, images: &mut Vec<bse::Image>) {
-    let mut dirs: std::collections::BTreeMap<&str, Vec<(String, &Vec<u8>)>> = Default::default();
-    for (p, b) in &files {
-        let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
-        dirs.entry(dir).or_default().push((name.to_string(), b));
-    }
-    for (dir, list) in &dirs {
-        let names: Vec<String> = list.iter().map(|f| f.0.clone()).collect();
-        let read = |n: &str| list.iter().find(|f| f.0 == n).map(|f| f.1.clone());
-        let path = |n: &str| format!("{}{dir}/{n}", viewer::KEPT);
-        let first = images.len();
-        read_entries(dir, &names, &read, &path, out, images);
-        for im in &images[first..] {
-            if let Some(b) = read(&im.path[viewer::KEPT.len() + dir.len() + 1..]) {
-                viewer::keep(&im.path, b);
-            }
-        }
-    }
-}
-
-/// Where the list of recent project files is kept.
-#[cfg(not(target_arch = "wasm32"))]
-fn recent_file() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("APPDATA")
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
-    Some(base.join("Modalyx").join("recent.txt"))
-}
-
-/// Last part of a path, for display.
-fn file_name(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
-}
-
-/// The analyses of a table file (CSV or tab-separated text, or every sheet of an Excel workbook)
-/// together with the reading of its columns.
-fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
-    let file = file_name(name);
-    let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
-    let mut out = vec![];
-    let mut cols: Vec<(String, String)> = vec![];
-    if matches!(ext.to_ascii_lowercase().as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods") {
-        use calamine::Reader;
-        let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes)).map_err(|e| format!("Cannot read {file}: {e}"))?;
-        for sheet in wb.sheet_names() {
-            let Ok(range) = wb.worksheet_range(&sheet) else { continue };
-            let text: String = range
-                .rows()
-                .map(|r| r.iter().map(|c| c.to_string().replace(['\t', '\n', '\r'], " ")).collect::<Vec<_>>().join("\t") + "\n")
-                .collect();
-            let mut spots = jeol::parse_table(&text, &format!("{name} [{sheet}]"));
-            // Only sheets that give analyses count: a notes sheet with an SiO2 heading would only confuse.
-            if !spots.is_empty() {
-                for c in jeol::table_columns(&text) {
-                    if !cols.contains(&c) {
-                        cols.push(c);
-                    }
-                }
-            }
-            for s in spots.iter_mut().filter(|s| s.sample.is_empty()) {
-                s.sample = sheet.clone();
-            }
-            out.append(&mut spots);
-        }
-    } else {
-        out = jeol::parse_table(&String::from_utf8_lossy(bytes), name);
-        cols = jeol::table_columns(&String::from_utf8_lossy(bytes));
-        for s in out.iter_mut().filter(|s| s.sample.is_empty()) {
-            s.sample = stem.to_string();
-        }
-    }
-    if out.is_empty() {
-        return Err(format!("No analyses found in {file}: a table needs a header row that names the oxides, SiO2 among them."));
-    }
-    Ok(Preview { name: name.to_string(), spots: out, cols })
-}
 
 /// Extension of a project file. The content is JSON, and a .json project opens just the same;
 /// the installer makes Windows open .modalyx files with this program.
@@ -519,9 +358,12 @@ impl App {
         self.dirty = snap != self.saved;
         #[cfg(target_arch = "wasm32")]
         {
-            UNSAVED.store(self.dirty, std::sync::atomic::Ordering::Relaxed);
-            if snap != self.last || !self.dirty {
-                keep(self.dirty.then_some(snap.as_str()));
+            web::UNSAVED.store(self.dirty, std::sync::atomic::Ordering::Relaxed);
+            // Browser storage is written when the project changes and cleared once, when it is saved.
+            if self.dirty && snap != self.last {
+                self.kept = web::keep(Some(&snap));
+            } else if !self.dirty && self.kept {
+                self.kept = web::keep(None);
             }
         }
         if snap != self.last {
@@ -861,8 +703,8 @@ impl App {
                 phase: Phase {
                     name,
                     comp: comp::mean(&spots),
-                    active: prev.map_or(true, |e| e.phase.active),
-                    restore: prev.map_or(true, |e| e.phase.restore),
+                    active: prev.is_none_or(|e| e.phase.active),
+                    restore: prev.is_none_or(|e| e.phase.restore),
                     k_override: prev.and_then(|e| e.phase.k_override),
                 },
                 choice,
@@ -1429,11 +1271,10 @@ impl App {
                 }
                 // Exports only when a fit came out: a report of errors helps nobody.
                 if let Some(r) = self.results.as_ref().filter(|r| r.fits.iter().any(|f| f.1.is_ok())) {
-                    if ui.button("Save report (CSV)").clicked() {
-                        if save_text("mass_balance_report.csv", project::report_csv(&self.doc.project, r)) {
+                    if ui.button("Save report (CSV)").clicked()
+                        && save_text("mass_balance_report.csv", project::report_csv(&self.doc.project, r)) {
                             self.status = "Report saved.".into();
                         }
-                    }
                     if ui.button("Save workbook (Excel)").clicked() {
                         match xlsx::workbook(&self.doc, r) {
                             Ok(b) => {
@@ -2349,53 +2190,8 @@ fn main() -> eframe::Result {
         }
     }
     let args: Vec<String> = std::env::args().collect();
-    if args.len() >= 3 && args[1] == "run" {
-        let body = std::fs::read_to_string(&args[2]).unwrap_or_else(|e| panic!("cannot read {}: {e}", args[2]));
-        let doc: Doc = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{} is not a project file: {e}", args[2]));
-        let r = project::run(&doc.project, args.iter().any(|a| a == "--mc"));
-        // `--xlsx out.xlsx` writes the Excel workbook as well.
-        if let Some(out) = args.iter().position(|a| a == "--xlsx").and_then(|i| args.get(i + 1)) {
-            let bytes = xlsx::workbook(&doc, &r).unwrap_or_else(|e| panic!("Excel export failed: {e}"));
-            std::fs::write(out, bytes).unwrap_or_else(|e| panic!("cannot write {out}: {e}"));
-        }
-        print!("{}", project::report_csv(&doc.project, &r));
-        return Ok(());
-    }
-    if args.len() >= 3 && args[1] == "import" {
-        // Batch listing of a session folder with the RockMin ID suggestion and total rule per analysis.
-        let (mut spots, mut images) = (vec![], vec![]);
-        read_folder(std::path::Path::new(&args[2]), &mut spots, &mut images);
-        eprintln!("{} BSE images with calibration", images.len());
-        // `--xlsx out.xlsx`: accept the first suggestion of every analysis, build phase means, write the workbook.
-        if let Some(out) = args.iter().position(|a| a == "--xlsx").and_then(|i| args.get(i + 1)) {
-            let mut app = App::default();
-            app.add_spots(spots.clone());
-            app.add_images(images);
-            for r in &mut app.doc.spots {
-                if let Some(h) = r.hint.first().map(|h| h.0.clone()) {
-                    assign(r, &h);
-                }
-            }
-            app.build_means();
-            let bytes = xlsx::workbook(&app.doc, &project::run(&app.doc.project, false)).unwrap_or_else(|e| panic!("Excel export failed: {e}"));
-            std::fs::write(out, bytes).unwrap_or_else(|e| panic!("cannot write {out}: {e}"));
-        }
-        println!("sample,no,total,suggested,total_rule,mg_number,evidence");
-        for s in &spots {
-            let h = hints(s);
-            let (choice, why) = h.first().cloned().unwrap_or_default();
-            println!(
-                "{},{},{:.3},{},{},{},\"{}\"",
-                s.sample,
-                s.no,
-                s.total,
-                choice,
-                qc::total_flag(&choice, s.total).label(),
-                formula::mg_number(&s.comp()).map_or(String::new(), |m| format!("{m:.1}")),
-                why
-            );
-        }
-        return Ok(());
+    if let Some(code) = cli::run(&args) {
+        std::process::exit(code);
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -2443,79 +2239,9 @@ fn main() -> eframe::Result {
     }))
 }
 
-/// Unsaved changes in the web version: closing or reloading the tab asks first.
-#[cfg(target_arch = "wasm32")]
-static UNSAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 #[cfg(target_arch = "wasm32")]
 fn main() {
-    use eframe::wasm_bindgen::JsCast as _;
-    if let Some(w) = eframe::web_sys::window() {
-        let ask = eframe::wasm_bindgen::closure::Closure::<dyn FnMut(eframe::web_sys::Event)>::new(|e: eframe::web_sys::Event| {
-            if UNSAVED.load(std::sync::atomic::Ordering::Relaxed) {
-                e.prevent_default();
-            }
-        });
-        w.set_onbeforeunload(Some(ask.as_ref().unchecked_ref()));
-        ask.forget();
-    }
-    wasm_bindgen_futures::spawn_local(async {
-        let canvas = eframe::web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id("the_canvas_id"))
-            .expect("canvas element")
-            .dyn_into::<eframe::web_sys::HtmlCanvasElement>()
-            .expect("canvas element");
-        let w = eframe::web_sys::window().expect("window");
-        let mut app = App::default();
-        if w.inner_width().ok().and_then(|v| v.as_f64()).is_some_and(|v| v < 768.0) {
-            app.status = "Modalyx is made for a screen at least 768 pixels wide: turn the phone sideways, or use a tablet or computer.".into();
-        }
-        // Unsaved work of the last visit, kept in this browser by `keep`.
-        if let Some(mut doc) = w.local_storage().ok().flatten().and_then(|s| s.get_item(KEPT).ok().flatten()).and_then(|t| serde_json::from_str::<Doc>(&t).ok()) {
-            rehint(&mut doc);
-            app.doc = doc;
-            app.status = "Restored the unsaved project of your last visit, kept in this browser. Save project keeps it as a file.".into();
-        }
-        // app/?demo=1 (the website's Try the demo) opens the demo session, asking first if a restored project would be replaced.
-        if w.location().search().unwrap_or_default().contains("demo=1") {
-            if app.snapshot() != app.saved {
-                app.confirm = Some(Pending::Demo);
-            } else {
-                app.demo();
-            }
-        }
-        let started = eframe::WebRunner::new()
-            .start(canvas, eframe::WebOptions::default(), Box::new(|cc| {
-                theme::fonts(&cc.egui_ctx);
-                Ok(Box::new(app))
-            }))
-            .await;
-        // The loading note stays until the program runs; without WebGL it says why nothing else appears.
-        if let Some(note) = w.document().and_then(|d| d.get_element_by_id("loading")) {
-            match started {
-                Ok(()) => note.remove(),
-                Err(e) => {
-                    let why = e.as_string().unwrap_or_else(|| format!("{e:?}")).replace('&', "&amp;").replace('<', "&lt;");
-                    note.set_inner_html(&format!("<p>Modalyx could not start in this browser: it needs WebGL, which is turned off or not available here ({why}). Turn on hardware acceleration in the browser settings or try another browser, or <a href=\"../#download\">download Modalyx</a> for Windows, macOS or Linux.</p>"));
-                }
-            }
-        }
-    });
-}
-
-/// Browser storage key of the unsaved project (`keep`).
-#[cfg(target_arch = "wasm32")]
-const KEPT: &str = "modalyx-unsaved-project";
-
-/// Keeps the project in the browser while it has unsaved changes (None removes it), so a closed tab loses nothing.
-#[cfg(target_arch = "wasm32")]
-fn keep(snap: Option<&str>) {
-    let Some(s) = eframe::web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else { return };
-    // Too large for the browser's storage (about 5 MB): better nothing than an older project.
-    if snap.is_none_or(|t| s.set_item(KEPT, t).is_err()) {
-        let _ = s.remove_item(KEPT);
-    }
+    web::start();
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

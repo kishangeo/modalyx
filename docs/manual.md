@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.14_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.15_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -84,7 +84,7 @@ Below the steps, Manual opens this text (Save the manual as PDF, above its conte
 | Load demo session | Loads a synthetic microprobe session that is built into the program: 25 analyses, one BSE image and the starting composition. Use it to try every step (section 4). |
 | Load synthetic example | Loads a two-phase case with a known answer, calculates it and opens the Mass balance page. |
 | Light theme / Dark theme | Switches the colours. |
-| Check for updates | Desktop application only. Asks the website for the newest version number and shows the answer on the Methods page. When a newer version exists, Windows offers Download and install: the installer is downloaded and started from inside Modalyx, which then closes (asking first about unsaved changes) so that the installer can replace it. On macOS and Linux a link opens the download page. Nothing is sent, and nothing is asked unless the button is pressed. |
+| Check for updates | Desktop application only. Asks the website for the newest version number and shows the answer on the Methods page. When a newer version exists, Windows offers Download and install: the installer is downloaded, checked against the SHA-256 the website lists (a download that does not match is not started), and started from inside Modalyx, which then closes (asking first about unsaved changes) so that the installer can replace it. On macOS and Linux a link opens the download page. Nothing is sent, and nothing is asked unless the button is pressed. |
 
 You can also drop a session folder, a project file, a saved run series or a table (CSV or Excel) onto the window.
 
@@ -830,8 +830,10 @@ The desktop program also works without its window.
 | modalyx-cli run project.json --xlsx out.xlsx | Also writes the Excel workbook. |
 | modalyx-cli import folder | Lists every analysis with its suggested phase, total rule and Mg number. |
 | modalyx-cli import folder --xlsx out.xlsx | Accepts every first suggestion, builds the means and writes the workbook. |
+| modalyx-cli --help | Lists these commands. |
+| modalyx-cli --version | Prints the version. |
 
-`modalyx-cli` is installed beside `modalyx` and takes the same commands. Use it for the commands that print: a shell waits for it, and its output can be redirected to a file (`modalyx-cli run project.modalyx > report.csv`) or piped. `modalyx` itself is a windowed program, and PowerShell neither waits for it nor captures its output.
+A mistake, such as a file that does not exist or is not a project, prints one line starting with modalyx: and ends with exit code 1, so a script can stop there. `modalyx-cli` is installed beside `modalyx` and takes the same commands. Use it for the commands that print: a shell waits for it, and its output can be redirected to a file (`modalyx-cli run project.modalyx > report.csv`) or piped. `modalyx` itself is a windowed program, and PowerShell neither waits for it nor captures its output.
 
 Where the two programs are, when a shell answers that it does not know modalyx-cli:
 

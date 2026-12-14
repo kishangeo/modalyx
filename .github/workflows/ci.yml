@@ -18,6 +18,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Window system headers (Linux)
         if: runner.os == 'Linux'
@@ -25,6 +27,10 @@ jobs:
       # Includes the stored report of the demo project (Monte Carlo too), the project files of
       # 0.1.0 to 0.3.0 and the PNG export with the bundled font.
       - run: cargo test --workspace --locked
+      # Lints (the allowed ones, with reasons, are in Cargo.toml); once is enough.
+      - name: Clippy
+        if: runner.os == 'Linux'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   web:
     runs-on: ubuntu-latest

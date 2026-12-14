@@ -176,7 +176,7 @@ pub fn outliers(comps: &[crate::comp::Comp]) -> Vec<Option<(usize, f64)>> {
         let mad = median(comps.iter().map(|c| (c[i] - med).abs()).collect()).max(0.01 * med * 0.6745);
         for (k, c) in comps.iter().enumerate() {
             let z = 0.6745 * (c[i] - med) / mad;
-            if z.abs() > 3.5 && out[k].map_or(true, |(_, old): (usize, f64)| z.abs() > old.abs()) {
+            if z.abs() > 3.5 && out[k].is_none_or(|(_, old): (usize, f64)| z.abs() > old.abs()) {
                 out[k] = Some((i, z));
             }
         }

@@ -147,7 +147,7 @@ pub fn run(
         }
         sum_y.push(f.sum_y);
         fe.push(pct);
-        boundary += f.y.iter().any(|v| *v == 0.0) as usize;
+        boundary += f.y.contains(&0.0) as usize;
     }
     let feasible = fe.len();
     let (fe_draws, mode_draws) = (fe.clone(), modes.clone());

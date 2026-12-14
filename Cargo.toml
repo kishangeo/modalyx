@@ -3,10 +3,17 @@ resolver = "2"
 members = ["crates/mb-core", "crates/mb-app"]
 
 [workspace.package]
-version = "0.4.14"
+version = "0.4.15"
 edition = "2021"
 authors = ["Kishan Tiwari <kishantiwari@iitkgp.ac.in>"]
 license = "MIT"
+
+# Checked by clippy in CI. Allowed on purpose:
+[workspace.lints.clippy]
+needless_range_loop = "allow"          # index loops follow the equations of the methods
+neg_cmp_op_on_partial_ord = "allow"    # !(x > 0.0) is also true for NaN, which is wanted there
+type_complexity = "allow"
+field_reassign_with_default = "allow"  # tests set the one field they are about
 
 [profile.release]
 opt-level = 2
