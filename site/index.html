@@ -41,7 +41,7 @@
     <a class="btn ghost" href="manual.html">Read the manual</a>
     <a class="btn ghost" href="modalyx-manual.pdf" download>Manual as PDF</a>
   </div>
-  <p class="note">Version <!--version-->0.4.15<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.16<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer; no data are uploaded.</p>
   <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
 </div></header>
 
@@ -119,35 +119,35 @@
   <details class="sums"><summary>SHA-256 checksums of the downloads</summary>
   <p>To check that a download arrived whole: <code>certutil -hashfile modalyx-setup.exe SHA256</code> on Windows, <code>shasum -a 256 modalyx-macos.dmg</code> on macOS, <code>sha256sum modalyx-linux.deb</code> on Linux.</p>
   <pre><!--sums-->
-533cc4391283902f9151ddd462a9cf0a6c52e764a1163834c3416da5b5a1dc19  modalyx-setup.exe
-64140d640e2b060785c4384f2944f580405d0b15553fef155d162170078ea56c  modalyx-macos.dmg
-85d3c1569b83a7f1007085cf8c70f9c667b527bf284d57acdf0edce30868bec8  modalyx-linux.deb
-397dd878f80e561064c54355d791803c26cbede27fc0fab86c313515b4fec501  modalyx-linux.tar.gz
+a16e5ccb421aea87fd7e3a05e3fc4135a82acb47a6df2b8b0fc265b9fa47ed95  modalyx-setup.exe
+4098bf4baedac42d1cf8a7b92a13ca6cf45ecf4274a55cd68a8606741b86d502  modalyx-macos.dmg
+898d14c52533b88f80e0e097e889971150c314453002ae26ff4dda23b7341f01  modalyx-linux.deb
+0a9d38d6de67bdbfe93b7f1d0a3876b1cb4fc3a5dd24960856caa50fc3258bd2  modalyx-linux.tar.gz
 <!--/sums--></pre></details>
   <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>. Or <a href="app/?demo=1">open the demo in the browser</a> straight away.</p>
 </div></section>
 
 <section id="news"><div class="wrap">
   <h2>What's new</h2>
-  <p class="sub">The current version is <!--version-->0.4.15<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
+  <p class="sub">The current version is <!--version-->0.4.16<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
   <div class="news"><!--news-->
+<h3>Version 0.4.16</h3><ul><li>Analyses page: keys for a quick pass through the table: Up and Down move, Space includes or excludes, A takes the suggestion, N goes to the next analysis to review (unnamed, ambiguous, or an outlier without a note), I opens its image.</li><li>Images page: colour by phase, so a point named as one phase that sits on another stands out; the marker shape still shows how the point was placed. Hovering a point now also shows its Mg number and SiO<sub>2</sub>, MgO and FeO<sup>T</sup>.</li><li>Mass balance page: Pin as baseline. After a change and Calculate, a line gives the change in Fe deficit, sum of yields, RMSE and every mode.</li><li>Mass balance page: a Rhodes diagram (Mg# of olivine against Mg# of the melt, with the equilibrium curves of the olivine K<sub>D</sub>), saved as SVG or PNG.</li><li>Run series: a P-T diagram with the phase assemblage of every run and a marker that grows with the melt fraction.</li><li>Copy table and Copy summary also as tab-separated text, which pastes as a table into Excel and Word.</li><li>Update check (Windows): a failed download is deleted too, and the checksum is read from any line of certutil&#x27;s output, whatever the language of Windows. Web version: a program file that fails to load now shows the reload message as well.</li></ul>
 <h3>Version 0.4.15</h3><ul><li>Update check (Windows): the downloaded installer is started only if its SHA-256 matches the one listed on the website (download/SHA256SUMS); it is downloaded into a new folder each time.</li><li>Web version: the copy of unsaved work is written to the browser only when the project changes, not on every frame. When the program download is cut off, the page says so and offers to reload, instead of showing &quot;Loading Modalyx...&quot; for ever.</li><li>modalyx-cli: a missing or unreadable file, a folder without analyses or --xlsx without a file name prints one line and exits with code 1, instead of a crash report. New --help and --version.</li><li>A charge with more than 16 starting materials and phases together gets a message instead of stopping the program.</li><li>Code: the command line, the web start and file reading are in their own files (cli.rs, web.rs, io.rs); clippy runs in CI.</li><li>Website: a preview card (picture, title, description) when the link is shared.</li></ul>
-<h3>Version 0.4.14</h3><ul><li>Web version: while a project has unsaved changes, a copy is kept in the browser, and the next visit opens it again, so a closed tab or a crashed browser loses nothing. Saving the project removes the copy.</li><li>Web version: app/?demo=1 opens the demo session at once; the website&#x27;s Try the demo buttons use it.</li><li>Web version: a browser that cannot run Modalyx (no WebGL, for example with hardware acceleration turned off) gets a message saying so and how to fix it, instead of a blank page.</li><li>Web version: about a third less to download at the start (6.3 to about 4.2 MB): the pictures of the manual are fetched from the website when a section shows them.</li><li>Web version: the sidebar has a link back to the Modalyx website; on a screen narrower than 768 pixels the status line suggests turning the phone sideways or using a larger screen.</li><li>Comparison of fits: the Status row reads &quot;Solved&quot; instead of &quot;Solved; inspect fit&quot; in each column; the text above the table already says to check the fits.</li><li>Website: &quot;Six steps&quot; with Run series as the sixth, one label (Open in browser) for the browser version, the downloads in two rows of two with the command line below, SHA-256 checksums of the downloads, a BibTeX entry under Cite Modalyx, and a Copy button on each command and entry.</li></ul>
 <!--/news--></div>
 </div></section>
 
 <section id="cite"><div class="wrap">
   <h2>Cite Modalyx</h2>
-  <p><a href="https://doi.org/10.5281/zenodo.25192151"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25192151.svg" alt="DOI 10.5281/zenodo.25192151" height="20"></a></p>
-  <blockquote class="cite">Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges (Version 0.4.15) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25192151">doi:10.5281/zenodo.25192151</a></blockquote>
+  <p><a href="https://doi.org/10.5281/zenodo.25195364"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25195364.svg" alt="DOI 10.5281/zenodo.25195364" height="20"></a></p>
+  <blockquote class="cite">Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges (Version 0.4.16) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25195364">doi:10.5281/zenodo.25195364</a></blockquote>
   <details><summary>BibTeX</summary><pre>@software{tiwari_modalyx,
   author    = {Tiwari, Kishan},
   title     = {Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges},
   year      = {2026},
-  version   = {<!--version-->0.4.15<!--/version-->},
+  version   = {<!--version-->0.4.16<!--/version-->},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.25192151},
-  url       = {https://doi.org/10.5281/zenodo.25192151}
+  doi       = {10.5281/zenodo.25195364},
+  url       = {https://doi.org/10.5281/zenodo.25195364}
 }</pre></details>
   <p class="sub">That DOI is this version; <a href="https://doi.org/10.5281/zenodo.24786204">10.5281/zenodo.24786204</a> always points to the newest version.</p>
   <h2>Method, checks and sources</h2>
