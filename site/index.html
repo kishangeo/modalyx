@@ -42,6 +42,12 @@
     <a class="btn ghost" href="modalyx-manual.pdf" download>Manual as PDF</a>
   </div>
   <p class="note">Version <!--version-->0.4.18<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer; no data are uploaded.</p>
+  <div class="tabs" role="tablist" aria-label="Pages of Modalyx">
+    <button role="tab" aria-selected="true" data-src="img/07-results.png" data-alt="The mass balance page of Modalyx with five fits side by side">Mass balance</button>
+    <button role="tab" aria-selected="false" data-src="img/04-images.png" data-alt="BSE image with the analysis points and their phases">BSE images</button>
+    <button role="tab" aria-selected="false" data-src="img/26-classification-diagrams.png" data-alt="TAS diagram with a glass mean and the starting bulk in the basalt field">Diagrams</button>
+    <button role="tab" aria-selected="false" data-src="img/21-run-series.png" data-alt="Run series of several projects">Run series</button>
+  </div>
   <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
 </div></header>
 
@@ -79,7 +85,11 @@
     <img src="img/19-monte-carlo-charts.png" alt="Monte Carlo charts" loading="lazy">
   </div>
   <div class="feature">
-    <div class="text"><h3>Many runs at once</h3><p>Compare several saved projects in one table and chart, and export everything to CSV and Excel. Charts are saved as SVG or as 300-dpi PNG.</p></div>
+    <div class="text"><h3>Where the phases plot</h3><p>Melt and glass on the TAS diagram beside the starting material, pyroxenes in the quadrilateral and feldspars in the An-Ab-Or ternary, with the field each phase mean falls in. Olivine and pyroxenes are checked against the melt on Fe-Mg equilibrium (Rhodes) diagrams.</p></div>
+    <img src="img/26-classification-diagrams.png" alt="TAS diagram with a glass mean and the starting bulk in the basalt field" loading="lazy">
+  </div>
+  <div class="feature">
+    <div class="text"><h3>Many runs at once</h3><p>Compare several saved projects in one table and chart, follow the phase modes across temperature or pressure, and export everything to CSV and Excel. Charts are saved as SVG or as 300-dpi PNG.</p></div>
     <img src="img/21-run-series.png" alt="Run series of several projects" loading="lazy">
   </div>
 </div></section>
@@ -168,6 +178,12 @@ c5a2d8b53a9134c17fcf2088ac865fee5228d44b8a26eead463f6f46e9ff11fb  modalyx-linux.
   // A phone cannot run the installers: the browser version comes first there.
   if (/Android|iPhone|iPad|Mobile/.test(sys)) { b.href = "app/"; b.textContent = "Open in browser"; }
   else if (b.textContent !== "Download for Windows") document.querySelector('.note a[href="#download"]').textContent = "Windows and other systems";
+  // The picture tabs above the hero picture.
+  const shot = document.querySelector("header .shot"), tabs = document.querySelectorAll(".tabs button");
+  for (const t of tabs) t.onclick = () => {
+    shot.src = t.dataset.src; shot.alt = t.dataset.alt;
+    for (const u of tabs) u.setAttribute("aria-selected", u === t);
+  };
   // Commands, checksums and the BibTeX entry: a Copy button on each block.
   for (const p of document.querySelectorAll("pre")) {
     const text = p.textContent.trim(), c = document.createElement("button");

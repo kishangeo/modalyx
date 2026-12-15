@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.18_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.19_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -399,7 +399,7 @@ Switch back to pick to click single points.
 
 ### Saving the annotated image
 
-Save annotated image writes the whole image, whatever the zoom, with the analysis points and their numbers, the scale bar, the measured distances and a legend strip under the picture. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected. With colour by phase ticked, the points take their phase colours and the legend names the phases.
+Save annotated image writes the whole image, whatever the zoom, with the analysis points and their numbers, the scale bar, the measured distances and a legend strip under the picture. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected. With colour by phase ticked, the points take their phase colours and the legend names the phases. A legend too long for one line continues on a second, and the strip grows to hold it.
 
 | Format | Use |
 |---|---|
@@ -446,11 +446,13 @@ The Phases page holds one column per phase. These compositions are what the mass
 | Formula | The mineral formula on the usual oxygen basis. Hover for the full line, which for pyroxenes, garnets and spinels ends with the Fe3+/total Fe estimated from stoichiometry. |
 | Remove | Deletes the phase. |
 
-Copy table (Markdown), Copy table (LaTeX) and Copy table (Excel, Word), above the table, put the phase compositions on the clipboard as mean +/- 1 SD, with the number of analyses in the column heading, ready to paste into a manuscript. The LaTeX table uses the booktabs rules. The Excel, Word version is separated by tabs: it pastes as a table into Excel; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.
+Copy table, above the table, puts the phase compositions on the clipboard in the format chosen beside it (Markdown, LaTeX, or Excel, Word), as mean +/- 1 SD, with the number of analyses in the column heading, ready to paste into a manuscript. The format stays for every Copy button until the window is closed. The LaTeX table uses the booktabs rules. The Excel, Word version is separated by tabs: it pastes as a table into Excel; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.
 
 ### Classification diagrams
 
 Below the table, Classification diagrams shows up to three diagrams, each with the analyses as small points and the phase means as large ones, and names the field each mean falls in:
+
+![TAS diagram of the demo session: the glass mean and the starting bulk both fall in the basalt field](img/26-classification-diagrams.png)
 
 - Total alkali-silica (TAS), for phases of a silicate melt class: SiO2 against Na2O + K2O, recalculated to 100 wt.% volatile-free, with the fields of Le Bas et al. (1986), labelled with their symbols (Pc picrobasalt, B basalt, O1 to O3 basaltic andesite to dacite, R rhyolite, S1 to S3 trachybasalt to trachyandesite, T trachyte, U1 to U3 tephrite to tephriphonolite, Ph phonolite, F foidite). Tephrite and basanite, and trachyte and trachydacite, share a field. A rock name for an experimental glass is a guide for comparison with natural rocks, not a classification.
 - Pyroxene quadrilateral, for orthopyroxene and clinopyroxene: Wo, En and Fs from Ca, Mg and Fe + Mn in mol%, with the fields of Morimoto (1988). All iron is counted, as Morimoto does.
@@ -781,13 +783,15 @@ The two should roughly agree in a closed capsule. A by-difference value well bel
 | Save annotated image on Images | A .svg or .png file | The BSE image with points, scale bar, distances and legend (section 6). |
 | Copy table, Copy summary | The clipboard | Phase compositions (Phases page) or the mass-balance summary (Mass balance page) as a Markdown, LaTeX or tab-separated (Excel, Word) table. |
 | Save table (CSV) on Run series | run_series.csv | The run series table. |
+| Save workbook (Excel) on Run series | run_series.xlsx | Three sheets: the run series table, every phase of every run with its mode and composition, and the Thermobar columns. |
+| Save for Thermobar (CSV) on Phases or Run series | thermobar.csv, run_series_thermobar.csv | Melt and mineral compositions with Thermobar's column names, one row per run. |
 | Save series on Run series | runs.modalyx-series | The whole series: a copy of every project in the table. |
 
 Chart figures are drawn from the plotted numbers, not copied from the screen. They look the same whatever the window size, the theme or the scroll position, with dark text on a white background. The SVG can be edited in a drawing program and placed in a manuscript at any size.
 
 Copy summary gives the yields and modes of the fit that feeds restoration, the sum of yields, the RMSE and the Fe deficit; after a Monte Carlo calculation the modes and the deficit carry their 68 % intervals.
 
-Copy methods paragraph, beside it, writes a paragraph for the Methods section from what the project used: the version of Modalyx with its DOI, the phases with the number of analyses behind each mean, the fit, the oxides it fitted and their basis, any row scales, the sum of yields, RMSE and Fe deficit, the Monte Carlo draws and seed when they ran, and the melt Fe3+/total Fe. It is a starting point: check it and edit it to the journal's style.
+Copy methods paragraph, beside it, writes a paragraph for the Methods section from what the project used: the version of Modalyx with its DOI, the phases with the number of analyses behind each mean, the fit, the oxides it fitted and their basis, any row scales, the sum of yields, RMSE and Fe deficit, the Monte Carlo draws and seed when they ran, and the melt Fe3+/total Fe. Minor oxides fitted on rows of their own (NiO, for example) are named with the fitted oxides, and a layered or sandwich charge is described with its starting materials, with the fitted mass fractions when the loads were not known. It is a starting point: check it and edit it to the journal's style.
 
 The two save buttons on the Mass balance page appear after a calculation.
 
@@ -832,7 +836,9 @@ Each row is one run. The run details (pressure, temperature, duration) come from
 | Restored melt FeOT/MgO | From the Fe restoration, when it could be calculated. |
 | One column per phase (wt.%) | The retained mode. Phases are matched by name, so give the same phase the same name in every project. |
 
-Sort by run name orders the rows, remove takes one out, and Save table (CSV) writes the table.
+Sort by run name orders the rows, remove takes one out, and open loads that run's project in the workspace in place of the open one (you are asked first if it has unsaved changes; a run from a saved series comes without its analyses and images, and Save then asks for a file name). Save table (CSV) writes the table, and Save workbook (Excel) writes it with two more sheets: every phase of every run with its mode and composition, and the Thermobar columns. The columns end with the melt of each run, its oxides and Mg#, so the chart below can follow the liquid line of descent against temperature or pressure.
+
+Save for Thermobar (CSV) writes one row per run for the Python package Thermobar (Wieser et al., 2022): the run, P in kbar and T in K from the run details, the melt as _Liq columns with Fe3Fet_Liq, and the first phase of each mineral Thermobar knows as _Ol, _Opx, _Cpx, _Gt, _Plag, _Kspar, _Amp and _Sp columns, with FeOt for total Fe. Read it with Thermobar's import_excel to pair the phases for thermometry and barometry. The Phases page has the same button for the open project.
 
 Under the table, the chart plots any column against the order in the table, or against temperature, pressure or duration. For these, Modalyx takes the first number in the text of the run detail and brings it to one unit.
 
@@ -846,7 +852,7 @@ So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. A number with
 
 Runs with both a temperature and a pressure are also placed on a P-T diagram, Phase assemblages in P-T: each run at its temperature and pressure, labelled with the phases of its fit (modes above 0.5 wt.%, minerals abbreviated as Ol, Opx, Cpx, Grt, Pl and so on after Whitney and Evans, 2010), with a marker that grows with the mode of the melt. Runs at the same temperature and pressure, such as a time series or a reversal, share one marker, and their labels are joined. Hovering a marker gives its runs, temperature, pressure and melt mode. It can be saved as SVG or PNG like the other charts.
 
-Phase modes, stacked shows the modes of each run as bands that add up to 100 wt.%, against the quantity chosen for the chart above (temperature, pressure, duration or the order of the table). Read across it to see where a phase comes in or goes out and which phases a rising melt fraction consumes. Runs without that value or without a solved fit are left out. It can be saved as SVG or PNG.
+Phase modes, stacked shows the modes of each run as bands that add up to 100 wt.%, against the quantity chosen for the chart above (temperature, pressure, duration or the order of the table). The melt is the bottom band, so the melt fraction reads straight off the axis. Read across it to see where a phase comes in or goes out and which phases a rising melt fraction consumes. Hovering a band gives that phase's own mode. Runs without that value or without a solved fit are left out; when two runs share the same value, a note says so, as the bands then step at that value. It can be saved as SVG or PNG.
 
 Every project is calculated as it was saved, with its own Monte Carlo settings. Where a run has something to propagate (analyses behind its phase means, or entered uncertainties), the chart draws error bars on the Fe deficit, the sum of yields and the modes: thick for the 68 % interval, thin for the 95 % interval. Hover over a value in the table to read the intervals.
 
@@ -867,7 +873,7 @@ The desktop program also works without its window.
 | modalyx-cli run project.json --xlsx out.xlsx | Also writes the Excel workbook. |
 | modalyx-cli import folder | Lists every analysis with its suggested phase, total rule and Mg number. |
 | modalyx-cli import folder --xlsx out.xlsx | Accepts every first suggestion, builds the means and writes the workbook. |
-| modalyx-cli series run1.json run2.json ... | Prints the Run series table as CSV, as Save table (CSV) on the Run series page writes it. Saved series (.modalyx-series) can be given too. |
+| modalyx-cli series run1.json run2.json ... [--xlsx out.xlsx] | Prints the Run series table as CSV, as Save table (CSV) on the Run series page writes it. Saved series (.modalyx-series) can be given too. --xlsx also writes the workbook of Save workbook (Excel). |
 | modalyx-cli --help | Lists these commands. |
 | modalyx-cli --version | Prints the version. |
 
@@ -948,7 +954,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Melt volatile budget | 100 V / (M + V), with V the H2O + CO2 of the charge and M the volatile-free mass of melt, compared with 100 minus the analysed total of the melt. |
 | CIPW norm | Standard norm calculation (steps after Johannsen, 1931, as set out by K. Hollocher), volatile-free. |
 
-Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers. Whitney and Evans (2010), mineral abbreviations of the P-T diagram. Le Bas et al. (1986, 1992), the TAS diagram; Morimoto (1988), pyroxene names; Deer, Howie and Zussman (1992), feldspar names.
+Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers. Whitney and Evans (2010), mineral abbreviations of the P-T diagram. Le Bas et al. (1986, 1992), the TAS diagram; Morimoto (1988), pyroxene names; Deer, Howie and Zussman (1992), feldspar names. Wieser et al. (2022), the column names of Save for Thermobar.
 
 Phase suggestions use the mineral reference of RockMin ID (rockminid.github.io). When you use the suggestions, cite its paper: Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10.1016/j.softx.2026.103264.
 

@@ -1,3 +1,20 @@
+## 0.4.19
+
+- Classification diagrams: the phase means and the starting bulk are named on the diagram, as in the saved figure; TAS has ticks every 2 wt.% and room for its last axis label.
+- Phase modes, stacked: finer temperature, pressure and duration ticks; the axis name in its caption keeps its unit as written (°C).
+- The keyboard shortcut list opens in the middle of the window.
+- Save for Thermobar (CSV), on the Phases and Run series pages: melt and mineral compositions in one row per run with the column names of the Python package Thermobar (_Liq, _Ol, _Opx, _Cpx, _Plag ...), P in kbar and T in K, for thermometry and barometry.
+- Run series: the melt of each run (its oxides and Mg#) can be charted against temperature, pressure or duration, to follow the liquid line of descent; it is also in the CSV table.
+- Phase modes, stacked: the melt is the bottom band, hovering a band gives that phase's own mode, and a note says when two runs share the same temperature (or other value).
+- Copy table and Copy summary: one button each, with the format (Markdown, LaTeX, or Excel, Word) chosen beside it and kept for every Copy button.
+- Copy methods paragraph names minor oxides fitted on rows of their own and describes a layered or sandwich charge, with the fitted mass fractions when the loads were unknown.
+- Saved annotated image: a long legend (many phases with colour by phase) continues on a second line instead of running off the right edge.
+- Pressing I on an analysis shows its whole image, also when that image was zoomed in before.
+- Run series: open, beside each run, loads that run's project in the workspace (asking first when the open one has unsaved changes).
+- Run series: Save workbook (Excel) writes the table, every phase of every run with its mode and composition, and the Thermobar columns as three sheets; `modalyx-cli series ... --xlsx out.xlsx` writes the same workbook.
+- Website: tabs above the main picture show the mass balance, BSE images, classification diagrams and run series pages.
+- Manual and website: a picture of the classification diagrams.
+
 ## 0.4.18
 
 - Classification diagrams: hovering a point names the analysis with its values; Save chart data writes them as CSV with the field of each point. Corner names of the ternaries are bold in saved figures.

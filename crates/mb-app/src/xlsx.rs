@@ -185,6 +185,16 @@ fn audit(wb: &mut Workbook, f: &mb_core::balance::Fit) -> Result<(), XlsxError> 
 }
 
 /// The whole workbook as bytes (works in the browser too).
+/// A workbook of ready tables, one sheet each (the run series).
+pub fn tables(list: &[(&str, Rows)]) -> Result<Vec<u8>, XlsxError> {
+    let mut wb = Workbook::new();
+    wb.set_properties(&DocProperties::new().set_author("Modalyx user"));
+    for (name, rows) in list {
+        sheet(&mut wb, name, rows)?;
+    }
+    wb.save_to_buffer()
+}
+
 pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
     let mut wb = Workbook::new();
     wb.set_properties(&DocProperties::new().set_author("Modalyx user"));

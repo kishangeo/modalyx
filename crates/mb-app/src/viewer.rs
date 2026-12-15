@@ -218,7 +218,20 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
     image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, rgba).ok_or("picture size")?.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
     // All sizes follow the picture: u is one thousandth of its width.
     let u = (w / 1000.0).max(0.5);
-    let strip = 58.0 * u;
+    let shown = visible(doc, im, linked_only, None);
+    let phases = by_phase.then(|| crate::spots::phase_colors(&doc.spots, true));
+    // Legend: only the phases and the kinds of point that are on the picture, in as many rows as the width needs.
+    let grey = egui::Color32::from_rgb(0x55, 0x55, 0x55);
+    let mut items: Vec<(Option<Status>, egui::Color32, String)> = phases.iter().flatten().filter(|q| shown.iter().any(|p| doc.spots[p.0].phase == q.0)).map(|q| (None, q.1, q.0.clone())).collect();
+    for (st, text) in [(Status::LinkedInField, "linked by the position file"), (Status::InField, "inside the field only"), (Status::OtherDate, "in the field, other session")] {
+        if shown.iter().any(|p| p.2 == st) {
+            items.push((Some(st), if by_phase { grey } else { colour(st) }, text.into()));
+        }
+    }
+    let caption = format!("{}  x{}", crate::file_name(&im.name), im.mag);
+    let widths: Vec<f64> = items.iter().map(|i| (if i.0.is_some() { 24.0 } else { 22.0 } + 7.6 * i.2.len() as f64) * u).collect();
+    let rows = legend_rows(&widths, 20.0 * u, w - (30.0 + 7.6 * caption.len() as f64) * u, w - 20.0 * u);
+    let strip = 58.0 * u + 26.0 * u * (rows.len() - 1) as f64;
     let frame_h = (w * im.full[1] / im.full[0]).min(h);
     let font = "font-family=\"Arial, Helvetica, sans-serif\"";
     let mut s = format!(
@@ -227,7 +240,6 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
         svg::b64(&png.into_inner())
     );
     let hexc = |c: egui::Color32| svg::hex([c.r(), c.g(), c.b()]);
-    let phases = by_phase.then(|| crate::spots::phase_colors(&doc.spots, true));
     let colour_of = |i: usize, st: Status| phases.as_ref().and_then(|p| p.iter().find(|q| q.0 == doc.spots[i].phase)).map_or(colour(st), |q| q.1);
     let mark = |s: &mut String, x: f64, y: f64, r: f64, st: Status, col: egui::Color32| {
         let style = format!("fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"", hexc(col), 1.8 * u);
@@ -237,7 +249,6 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
             _ => write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" {style}/>"),
         };
     };
-    let shown = visible(doc, im, linked_only, None);
     for (i, [fu, fv], st, verdict) in &shown {
         let (x, y) = (fu * w, fv * frame_h);
         if *verdict == Some(true) {
@@ -261,23 +272,36 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
             let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"{:.2}\" paint-order=\"stroke\" text-anchor=\"middle\">{}: {}</text>", (r.a[0] + r.b[0]) as f64 / 2.0, (r.a[1] + r.b[1]) as f64 / 2.0 - 9.0 * u, 16.0 * u, 3.0 * u, k + 1, svg::esc(&length_label(len)));
         }
     }
-    // Legend: only the phases and the kinds of point that are on the picture.
-    let mut x = 20.0 * u;
-    let y = h + strip / 2.0;
-    for (name, col) in phases.iter().flatten().filter(|q| shown.iter().any(|p| doc.spots[p.0].phase == q.0)) {
-        let _ = write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"{}\"/><text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{}</text>", 5.0 * u, hexc(*col), x + 10.0 * u, y + 5.0 * u, 15.0 * u, svg::esc(name));
-        x += (22.0 + 7.6 * name.len() as f64) * u;
-    }
-    let grey = egui::Color32::from_rgb(0x55, 0x55, 0x55);
-    for (st, text) in [(Status::LinkedInField, "linked by the position file"), (Status::InField, "inside the field only"), (Status::OtherDate, "in the field, other session")] {
-        if shown.iter().any(|p| p.2 == st) {
-            mark(&mut s, x, y, 6.0 * u, st, if by_phase { grey } else { colour(st) });
-            let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{text}</text>", x + 12.0 * u, y + 5.0 * u, 15.0 * u);
-            x += (24.0 + 7.6 * text.len() as f64) * u;
+    for (r, row) in rows.iter().enumerate() {
+        let y = h + 29.0 * u + 26.0 * u * r as f64;
+        for &(x, k) in row {
+            let (st, col, text) = &items[k];
+            match st {
+                Some(st) => mark(&mut s, x, y, 6.0 * u, *st, *col),
+                None => drop(write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"{}\"/>", 5.0 * u, hexc(*col))),
+            }
+            let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{}</text>", x + if st.is_some() { 12.0 } else { 10.0 } * u, y + 5.0 * u, 15.0 * u, svg::esc(text));
         }
     }
-    let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\" text-anchor=\"end\">{}  x{}</text>", w - 16.0 * u, y + 5.0 * u, 15.0 * u, svg::esc(crate::file_name(&im.name)), im.mag);
+    let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\" text-anchor=\"end\">{}</text>", w - 16.0 * u, h + 34.0 * u, 15.0 * u, svg::esc(&caption));
     Ok(s + "</svg>")
+}
+
+/// Legend entries of these widths in rows: each row starts at `start`; the first ends at `first` (the image
+/// name sits to its right), the others at `rest`. Returns the left edge and index of each entry, row by row.
+fn legend_rows(widths: &[f64], start: f64, first: f64, rest: f64) -> Vec<Vec<(f64, usize)>> {
+    let mut rows = vec![vec![]];
+    let mut x = start;
+    for (k, wd) in widths.iter().enumerate() {
+        let end = if rows.len() == 1 { first } else { rest };
+        if x + wd > end && x > start {
+            rows.push(vec![]);
+            x = start;
+        }
+        rows.last_mut().expect("a row").push((x, k));
+        x += wd;
+    }
+    rows
 }
 
 fn count(im: &Image, doc: &Doc, st: Status) -> usize {
@@ -795,5 +819,9 @@ mod tests {
         let square = [egui::vec2(0.0, 0.0), egui::vec2(10.0, 0.0), egui::vec2(10.0, 10.0), egui::vec2(0.0, 10.0)];
         assert!(inside(&square, egui::vec2(5.0, 5.0)) && !inside(&square, egui::vec2(15.0, 5.0)));
         assert_eq!((length_label(12.34), length_label(1500.0)), ("12.3 \u{b5}m".to_string(), "1.500 mm".to_string()));
+        // The legend wraps: five 300-wide entries in a 1000-wide strip take two rows, the first cut short by the name.
+        let rows = legend_rows(&[300.0; 5], 20.0, 700.0, 980.0);
+        assert_eq!(rows.iter().map(Vec::len).collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(rows[1][0], (20.0, 2));
     }
 }

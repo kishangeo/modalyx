@@ -13,6 +13,10 @@ use mb_core::project::{self, Project, Results};
 pub(crate) struct Run {
     label: String,
     file: String,
+    /// The file as it was named when added (a full path on the desktop), to open the run in the workspace again.
+    path: String,
+    /// The whole project file (analyses and images too) when there was one; empty for a run of a saved series.
+    doc: Vec<u8>,
     project: Project,
     results: Results,
 }
@@ -20,10 +24,11 @@ pub(crate) struct Run {
 impl Run {
     /// Calculates the project as saved, with Monte Carlo for the error bars (where it has something to propagate).
     pub(crate) fn new(file: &str, project: Project) -> Run {
+        let path = file.to_string();
         let file = file_name(file).to_string();
         let id = project.meta.run_id.trim();
         let label = if id.is_empty() { file.rsplit_once('.').map_or(file.as_str(), |x| x.0).to_string() } else { id.to_string() };
-        Run { label, file, results: project::run(&project, true), project }
+        Run { label, file, path, doc: vec![], results: project::run(&project, true), project }
     }
 
     /// The fit this project uses for restoration: each run is read on its own chosen basis.
@@ -90,7 +95,8 @@ fn x_value(runs: &[Run], axis: usize, k: usize) -> Option<f64> {
 type Band = Option<[f64; 4]>;
 
 /// The compared quantities: a name, one value per run and, where Monte Carlo ran, its intervals.
-/// Phase modes come last, one column for every phase name that any run has.
+/// Then the phase modes, one column for every phase name that any run has, and last the melt of each run:
+/// its oxides (those any run's melt holds) and Mg#, for its evolution with temperature or pressure.
 fn columns(runs: &[Run]) -> Vec<(String, Vec<Option<f64>>, Vec<Band>)> {
     let fit = |get: &dyn Fn(&Fit) -> Option<f64>| -> Vec<Option<f64>> { runs.iter().map(|r| r.fit().and_then(get)).collect() };
     let band = |get: &dyn Fn(&McOut) -> Option<(&Quant, f64)>| -> Vec<Band> {
@@ -121,6 +127,13 @@ fn columns(runs: &[Run]) -> Vec<(String, Vec<Option<f64>>, Vec<Band>)> {
         let bands = band(&|m| m.names.iter().position(|x| *x == n).map(|j| (&m.modes[j], 100.0)));
         cols.push((format!("{n} (wt.%)"), modes, bands));
     }
+    let melt: Vec<Option<mb_core::comp::Comp>> = runs.iter().map(|r| r.project.melt.and_then(|m| r.project.phases.get(m)).map(|e| e.phase.comp)).collect();
+    for i in (0..mb_core::comp::N).filter(|&i| i != mb_core::comp::OTHER && melt.iter().flatten().any(|c| c[i] > 0.0)) {
+        cols.push((format!("Melt {} (wt.%)", mb_core::comp::NAMES[i]), melt.iter().map(|c| c.map(|c| c[i])).collect(), vec![None; runs.len()]));
+    }
+    if melt.iter().any(Option::is_some) {
+        cols.push(("Melt Mg#".into(), melt.iter().map(|c| c.and_then(|c| mb_core::formula::mg_number(&c))).collect(), vec![None; runs.len()]));
+    }
     cols
 }
 
@@ -129,38 +142,105 @@ pub(crate) fn runs_of(name: &str, body: &[u8]) -> Result<Vec<Run>, String> {
     if let Ok(file) = serde_json::from_slice::<SeriesFile>(body) {
         return Ok(file.runs.into_iter().map(|(f, p)| Run::new(&f, p)).collect());
     }
-    serde_json::from_slice::<Doc>(body).map(|doc| vec![Run::new(name, doc.project)]).map_err(|e| format!("{} is not a project file: {e}", file_name(name)))
+    serde_json::from_slice::<Doc>(body)
+        .map(|doc| vec![Run { doc: body.to_vec(), ..Run::new(name, doc.project) }]).map_err(|e| format!("{} is not a project file: {e}", file_name(name)))
+}
+
+/// One row per project for Thermobar (Wieser et al. 2022): run, P in kbar and T in K from the run details,
+/// then the melt (_Liq, with Fe3Fet_Liq) and the first phase of each mineral Thermobar knows, oxides in wt.%.
+/// ponytail: one phase per suffix (the first); a second clinopyroxene, say, needs its own row by hand.
+pub(crate) fn thermobar<'a>(runs: impl IntoIterator<Item = (&'a str, &'a Project)>) -> String {
+    project::csv(thermobar_rows(runs))
+}
+
+fn thermobar_rows<'a>(runs: impl IntoIterator<Item = (&'a str, &'a Project)>) -> Vec<Vec<String>> {
+    const SUFFIX: [(&str, &str); 8] = [
+        ("Olivine", "Ol"),
+        ("Orthopyroxene", "Opx"),
+        ("Clinopyroxene", "Cpx"),
+        ("Garnet", "Gt"),
+        ("Plagioclase", "Plag"),
+        ("Alkali feldspar", "Kspar"),
+        ("Amphibole", "Amp"),
+        ("Spinel", "Sp"),
+    ];
+    // Thermobar's names of the oxide rows (FeOt for total Fe); P2O5 and H2O only for the melt.
+    const OX: [(usize, &str); 12] = [(0, "SiO2"), (1, "TiO2"), (2, "Al2O3"), (4, "FeOt"), (5, "MnO"), (6, "MgO"), (7, "CaO"), (8, "Na2O"), (9, "K2O"), (3, "Cr2O3"), (10, "P2O5"), (12, "H2O")];
+    let runs: Vec<(&str, &Project)> = runs.into_iter().collect();
+    let pick = |p: &Project, choice: &str| p.phases.iter().find(|e| e.choice == choice || (choice == "Spinel" && e.choice == "Mg-Al spinel")).map(|e| e.phase.comp);
+    let liq = |p: &Project| p.melt.and_then(|m| p.phases.get(m)).map(|e| e.phase.comp);
+    let mut head = vec!["Sample_ID".to_string(), "P_kbar".into(), "T_K".into()];
+    let mut parts: Vec<(&str, usize)> = vec![];
+    if runs.iter().any(|r| liq(r.1).is_some()) {
+        head.extend(OX.iter().map(|o| format!("{}_Liq", o.1)).chain(["Fe3Fet_Liq".to_string()]));
+        parts.push(("Liq", OX.len()));
+    }
+    for (choice, suf) in SUFFIX.iter().filter(|s| runs.iter().any(|r| pick(r.1, s.0).is_some())) {
+        head.extend(OX[..10].iter().map(|o| format!("{}_{suf}", o.1)));
+        parts.push((choice, 10));
+    }
+    let num = |v: Option<f64>| v.map_or(String::new(), |v| format!("{v:.4}"));
+    let rows = runs.iter().map(|(label, p)| {
+        let mut row = vec![label.to_string(), num(in_unit(&p.meta.pressure, 1).map(|g| g * 10.0)), num(in_unit(&p.meta.temperature, 0).map(|c| c + 273.15))];
+        for &(part, n) in &parts {
+            let c = if part == "Liq" { liq(p) } else { pick(p, part) };
+            row.extend(OX[..n].iter().map(|o| num(c.map(|c| c[o.0]))));
+            if part == "Liq" {
+                row.push(if c.is_some() { format!("{}", p.cipw_fe3) } else { String::new() });
+            }
+        }
+        row
+    });
+    std::iter::once(head).chain(rows).collect()
+}
+
+/// The table of the page as rows: run details, then every compared quantity with its Monte Carlo intervals.
+fn table(runs: &[Run]) -> Vec<Vec<String>> {
+    let cols = columns(runs);
+    let mut head: Vec<String> = ["Run", "File", "Pressure", "Temperature", "Duration", "Pressure (GPa)", "Temperature (C)", "Duration (h)", "Fit", "Status"].map(String::from).to_vec();
+    for (name, _, band) in &cols {
+        head.push(name.clone());
+        if band.iter().any(Option::is_some) {
+            head.extend(["2.5 %", "16 %", "84 %", "97.5 %"].map(|p| format!("{name} {p}")));
+        }
+    }
+    let num = |v: Option<f64>| v.map_or(String::new(), |v| format!("{v:.6}"));
+    let mut rows = vec![head];
+    for (k, r) in runs.iter().enumerate() {
+        let m = &r.project.meta;
+        let mut row = vec![r.label.clone(), r.file.clone(), m.pressure.clone(), m.temperature.clone(), m.duration.clone()];
+        row.extend([in_unit(&m.pressure, 1), in_unit(&m.temperature, 0), in_unit(&m.duration, 2)].map(|v| v.map_or(String::new(), |v| v.to_string())));
+        row.extend([r.project.source.label().to_string(), r.status()]);
+        for (_, v, band) in &cols {
+            row.push(num(v[k]));
+            if band.iter().any(Option::is_some) {
+                row.extend((0..4).map(|i| num(band[k].map(|b| b[i]))));
+            }
+        }
+        rows.push(row);
+    }
+    rows
 }
 
 pub(crate) fn csv(runs: &[Run]) -> String {
-    let q = |s: &str| format!("\"{}\"", s.replace('"', "'"));
-    let cols = columns(runs);
-    let mut s = String::from("Run,File,Pressure,Temperature,Duration,Pressure (GPa),Temperature (C),Duration (h),Fit,Status");
-    for (name, _, band) in &cols {
-        s += &format!(",{}", q(name));
-        if band.iter().any(|b| b.is_some()) {
-            for p in ["2.5 %", "16 %", "84 %", "97.5 %"] {
-                s += &format!(",{}", q(&format!("{name} {p}")));
-            }
+    project::csv(table(runs))
+}
+
+/// The series as an Excel workbook: the table, every phase of every run with its mode and composition, and the Thermobar sheet.
+pub(crate) fn workbook(runs: &[Run]) -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
+    use mb_core::comp::{NAMES, OTHER};
+    let ox: Vec<usize> = (0..NAMES.len()).filter(|&i| i != OTHER && runs.iter().any(|r| r.project.phases.iter().any(|e| e.phase.comp[i] > 0.0))).collect();
+    let mut phases = vec![["Run", "Phase", "Mineral", "Analyses", "Mode (wt.%)"].iter().map(|s| s.to_string()).chain(ox.iter().map(|&i| format!("{} (wt.%)", NAMES[i]))).collect::<Vec<_>>()];
+    for r in runs {
+        for e in &r.project.phases {
+            let mode = r.fit().and_then(|f| f.names.iter().position(|n| *n == e.phase.name).map(|j| format!("{:.4}", 100.0 * f.modes[j])));
+            let mut row = vec![r.label.clone(), e.phase.name.clone(), e.choice.clone(), e.spots.len().to_string(), mode.unwrap_or_default()];
+            row.extend(ox.iter().map(|&i| format!("{:.4}", e.phase.comp[i])));
+            phases.push(row);
         }
     }
-    s.push('\n');
-    for (k, r) in runs.iter().enumerate() {
-        let m = &r.project.meta;
-        s += &[&r.label, &r.file, &m.pressure, &m.temperature, &m.duration].map(|t| q(t)).join(",");
-        for v in [in_unit(&m.pressure, 1), in_unit(&m.temperature, 0), in_unit(&m.duration, 2)] {
-            s += &v.map_or(",".to_string(), |v| format!(",{v}"));
-        }
-        s += &format!(",{},{}", q(r.project.source.label()), q(&r.status()));
-        for (_, v, band) in &cols {
-            s += &v[k].map_or(",".to_string(), |v| format!(",{v:.6}"));
-            if band.iter().any(|b| b.is_some()) {
-                s += &band[k].map_or(",,,,".to_string(), |b| b.iter().map(|v| format!(",{v:.6}")).collect());
-            }
-        }
-        s.push('\n');
-    }
-    s
+    let tb = thermobar_rows(runs.iter().map(|r| (r.label.as_str(), &r.project)));
+    crate::xlsx::tables(&[("Run series", table(runs)), ("Phases", phases), ("Thermobar", tb)])
 }
 
 impl App {
@@ -190,7 +270,8 @@ impl App {
             }
             if ui.button("Add the open project").on_hover_text("Adds the project you are working on, as it is now.").clicked() {
                 let name = self.path.clone().unwrap_or_else(|| "open project".into());
-                self.series.push(Run::new(&name, self.doc.project.clone()));
+                let doc = serde_json::to_vec(&self.doc).unwrap_or_default();
+                self.series.push(Run { doc, ..Run::new(&name, self.doc.project.clone()) });
                 self.status = format!("Added the open project to the run series as run {}.", self.series.len());
             }
             if !self.series.is_empty() {
@@ -199,6 +280,15 @@ impl App {
                 }
                 if ui.button("Save table (CSV)").clicked() {
                     save_text("run_series.csv", csv(&self.series));
+                }
+                if ui.button("Save workbook (Excel)").on_hover_text("Three sheets: this table, every phase of every run with its mode and composition, and the Thermobar columns.").clicked() {
+                    match workbook(&self.series) {
+                        Ok(b) => drop(crate::save_bytes("run_series.xlsx", b)),
+                        Err(e) => self.status = format!("Excel export failed: {e}"),
+                    }
+                }
+                if ui.button("Save for Thermobar (CSV)").on_hover_text("One row per run with the melt (_Liq) and mineral (_Ol, _Opx, _Cpx, _Plag ...) compositions, P in kbar and T in K, as the Python package Thermobar (Wieser et al. 2022) reads them for thermobarometry.").clicked() {
+                    save_text("run_series_thermobar.csv", thermobar(self.series.iter().map(|r| (r.label.as_str(), &r.project))));
                 }
                 if ui.button("Save series").on_hover_text("One file with a copy of every project in the table. Open it again with \"Add project files\" or drop it on the window.").clicked() {
                     let file = SeriesFile { modalyx_series: 1, runs: self.series.iter().map(|r| (r.file.clone(), r.project.clone())).collect() };
@@ -219,7 +309,7 @@ impl App {
             return;
         }
         let cols = columns(&self.series);
-        let mut remove = None;
+        let (mut remove, mut open) = (None, None);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The table scrolls sideways on its own: the chart below keeps the width of the page.
             egui::ScrollArea::horizontal().id_salt("series table").show(ui, |ui| theme::card(ui, "", |ui| {
@@ -232,9 +322,14 @@ impl App {
                     }
                     ui.end_row();
                     for (k, r) in self.series.iter().enumerate() {
-                        if crate::theme::link(ui, "remove").clicked() {
-                            remove = Some(k);
-                        }
+                        ui.horizontal(|ui| {
+                            if crate::theme::link(ui, "open").on_hover_text("Open this run's project in the workspace, in place of the one open now. A run from a saved series comes without its analyses and images.").clicked() {
+                                open = Some(k);
+                            }
+                            if crate::theme::link(ui, "remove").clicked() {
+                                remove = Some(k);
+                            }
+                        });
                         ui.label(&r.label).on_hover_text(&r.file);
                         let m = &r.project.meta;
                         for t in [&m.pressure, &m.temperature, &m.duration] {
@@ -333,10 +428,25 @@ impl App {
                 use egui_plot::{Line, Plot};
                 ui.add_space(14.0);
                 theme::section(ui, "Phase modes, stacked");
-                ui.label(RichText::new(format!("The modes of each run as bands that add up to 100 wt.%, against {}: where a phase comes in or goes out and what melting consumes. Runs without that value or without a solved fit are left out.", X_AXES[ax].to_lowercase())).size(13.0).color(c.weak));
+                if stack.windows(2).any(|w| w[0].0 == w[1].0) {
+                    ui.label(RichText::new(format!("Some runs share the same {}: the bands step at that value. Choose another quantity to separate them.", X_AXES[ax][..1].to_lowercase() + &X_AXES[ax][1..])).size(13.0).color(c.warn));
+                }
+                ui.label(RichText::new(format!("The modes of each run as bands that add up to 100 wt.%, the melt at the bottom, against {}: where a phase comes in or goes out and what melting consumes. Runs without that value or without a solved fit are left out.", X_AXES[ax][..1].to_lowercase() + &X_AXES[ax][1..])).size(13.0).color(c.weak));
                 let cycle = crate::spots::colour_cycle(self.dark);
                 let labels: Vec<String> = runs.iter().map(|r| r.label.clone()).collect();
                 let mut plot = Plot::new("stacked modes").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).include_y(0.0).include_y(100.0).x_axis_label(X_AXES[ax]).y_axis_label("Mode (wt.%)").legend(egui_plot::Legend::default());
+                // Hover anywhere in a band gives that phase's own mode at the nearest run, not the top of its band.
+                let (hn, hs, hl) = (names.clone(), stack.clone(), labels.clone());
+                plot = plot.label_formatter(move |_, v| {
+                    let Some((x, top)) = hs.iter().min_by(|a, b| (a.0 - v.x).abs().total_cmp(&(b.0 - v.x).abs())) else { return String::new() };
+                    let Some(j) = top.iter().position(|t| v.y <= *t).filter(|_| v.y >= 0.0) else { return String::new() };
+                    let name = &hn[j];
+                    let at = if ax == 0 { hl.get(*x as usize).cloned().unwrap_or_default() } else { format!("{}: {x}", X_AXES[ax]) };
+                    format!("{name}: {:.1} wt.%\n{at}", top[j] - if j > 0 { top[j - 1] } else { 0.0 })
+                });
+                if ax != 0 {
+                    plot = plot.x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(charts::nice_tick);
+                }
                 if ax == 0 {
                     plot = plot.show_grid([false, true]).x_axis_formatter(move |mark, _| {
                         let k = mark.value.round();
@@ -365,6 +475,9 @@ impl App {
                 theme::section(ui, "Phase assemblages in P\u{2013}T");
                 ui.label(RichText::new("Each run with a temperature and a pressure among its run details, labelled with the phases of its fit (modes above 0.5 wt.%; Ol olivine, Cpx clinopyroxene and the other abbreviations of Whitney & Evans 2010). The larger the marker, the more melt.").size(13.0).color(c.weak));
                 let plot = Plot::new("pt chart").label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]);
+                // Runs all at one pressure (or temperature) would leave a range of zero, which the plot stretches to hundreds.
+                let (lo, hi) = pt.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q.0), lo[1].min(q.1)], [hi[0].max(q.0), hi[1].max(q.1)]));
+                let plot = plot.include_x(lo[0] - 25.0).include_x(hi[0] + 25.0).include_y(lo[1] - 0.25).include_y(hi[1] + 0.25);
                 crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
                     for (t, p, label, melt) in &pt {
                         pu.points(Points::new(vec![[*t, *p]]).radius(4.0 + 10.0 * *melt as f32).color(c.iron).name(format!("{label}; melt {:.1} wt.%", 100.0 * melt)));
@@ -380,6 +493,10 @@ impl App {
         });
         if let Some(k) = remove {
             self.series.remove(k);
+        }
+        if let Some(r) = open.and_then(|k| self.series.get(k)) {
+            let body = if r.doc.is_empty() { serde_json::to_vec(&Doc { project: r.project.clone(), ..Default::default() }).unwrap_or_default() } else { r.doc.clone() };
+            self.request(crate::Pending::Dropped(r.path.clone(), body), ui.ctx());
         }
     }
 }
@@ -413,9 +530,11 @@ fn abbreviation(choice: &str) -> Option<&'static str> {
 
 /// Runs with both a temperature and a pressure: (T in \u{b0}C, P in GPa, "run: phase + phase", melt mode as a fraction).
 /// Phase names, and for each run with a fit and an x value (sorted by x) the top of each phase's band:
-/// the modes in wt.% added up in the order of the names.
+/// the modes in wt.% added up in the order of the names. The melt comes first, so its band starts at zero
+/// and the melt fraction reads straight off the axis.
 fn stacked(runs: &[Run], ax: usize) -> (Vec<String>, Vec<(f64, Vec<f64>)>) {
-    let mut names: Vec<String> = vec![];
+    let mut names: Vec<String> = runs.iter().filter_map(|r| r.project.melt.and_then(|m| r.project.phases.get(m)).map(|e| e.phase.name.clone())).collect();
+    names.dedup();
     for f in runs.iter().filter_map(Run::fit) {
         for n in &f.names {
             if !names.contains(n) {
@@ -464,6 +583,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn thermobar_columns() {
+        let mut app = App::default();
+        app.example();
+        let mut p = app.doc.project.clone();
+        p.meta.pressure = "1 GPa".into();
+        p.meta.temperature = "1200 C".into();
+        let t = thermobar([("R1", &p)]);
+        let (head, row) = t.split_once('\n').expect("two lines");
+        assert!(head.starts_with("Sample_ID,P_kbar,T_K,SiO2_Liq,") && head.contains(",Fe3Fet_Liq,SiO2_Ol,") && !head.contains("Other"), "{head}");
+        assert!(row.starts_with("R1,10.0000,1473.1500,"), "{row}");
+    }
+
+    #[test]
     fn series_of_the_synthetic_example() {
         assert_eq!((leading("1250 C"), leading("P = 1.5 GPa"), leading("n/a"), leading("48 h.")), (Some(1250.0), Some(1.5), None, Some(48.0)));
         let mut app = App::default();
@@ -479,7 +611,9 @@ mod tests {
         let cols: Vec<(String, Vec<Option<f64>>)> = cols.into_iter().map(|c| (c.0, c.1)).collect();
         // Phase names are matched by name: "Olivine" exists in the first run only, "Ol" in the second.
         let names: Vec<&str> = cols.iter().map(|c| c.0.as_str()).collect();
-        assert_eq!(&names[5..], ["Melt (wt.%)", "Olivine (wt.%)", "Ol (wt.%)"]);
+        assert_eq!(&names[5..8], ["Melt (wt.%)", "Olivine (wt.%)", "Ol (wt.%)"]);
+        // Then the melt: the oxides it holds (SiO2, FeOT, MgO in the example) and its Mg#.
+        assert_eq!(&names[8..], ["Melt SiO2 (wt.%)", "Melt FeOT (wt.%)", "Melt MgO (wt.%)", "Melt Mg#"]);
         assert!(cols[6].1[1].is_none() && cols[7].1[0].is_none());
         assert_eq!((x_value(&runs, 1, 1), x_value(&runs, 1, 0), x_value(&runs, 0, 1)), (Some(1300.0), None, Some(1.0)));
         assert_eq!(csv(&runs).lines().count(), 3);
@@ -490,7 +624,7 @@ mod tests {
         let a = assemblages(&[Run::new("pt.json", pt.clone()), Run::new("pt again.json", pt)]);
         // Stacked modes: the bands of the last phase reach the sum of the modes, 100 %.
         let (names, st) = stacked(&runs, 0);
-        assert_eq!((names.len(), st.len()), (3, 2));
+        assert_eq!((names.len(), st.len(), names[0].as_str()), (3, 2, "Melt"));
         assert!(st.iter().all(|(_, top)| (top[names.len() - 1] - 100.0).abs() < 1e-6 && top.windows(2).all(|w| w[1] >= w[0])), "{st:?}");
         // Two runs at the same P and T: one marker, both labels.
         assert_eq!((a.len(), a[0].0, a[0].1, a[0].2.matches("Synthetic example:").count()), (1, 1250.0, 1.0, 2));
@@ -514,5 +648,9 @@ mod tests {
         app.series.clear();
         app.add_run("set.modalyx-series", serde_json::to_string(&file).unwrap().as_bytes());
         assert_eq!((app.series.len(), app.series[1].file.as_str()), (2, "third.json"));
+        // A run of a saved series has no project file to open; a project file keeps its analyses for "open".
+        assert!(app.series[1].doc.is_empty() && workbook(&app.series).unwrap().starts_with(b"PK"));
+        app.add_run("C:/runs/one.modalyx", &serde_json::to_vec(&app.doc).unwrap());
+        assert_eq!((app.series[2].path.as_str(), app.series[2].doc.is_empty()), ("C:/runs/one.modalyx", false));
     }
 }

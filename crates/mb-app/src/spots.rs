@@ -451,7 +451,7 @@ impl App {
             }
             if key(egui::Key::I) {
                 match self.sel.and_then(|i| bse::best(&self.doc.images, &self.doc.spots[i].spot)) {
-                    Some(k) => (self.img, self.tab) = (k, Tab::Images),
+                    Some(k) => (self.img, self.tab, self.fit) = (k, Tab::Images, true),
                     None => self.status = "The selected analysis is on no image.".into(),
                 }
             }

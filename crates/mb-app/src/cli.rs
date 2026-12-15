@@ -17,9 +17,10 @@ Usage:
                                             lists every analysis with its suggested phase, total rule
                                             and Mg number (--xlsx accepts every first suggestion, builds
                                             the means and writes the workbook)
-  modalyx-cli series <project.json | runs.modalyx-series> ...
+  modalyx-cli series <project.json | runs.modalyx-series> ... [--xlsx out.xlsx]
                                             prints the run series table as CSV: one row per run with
                                             P, T, duration, Fe deficit, sum of yields, RMSE and modes
+                                            (--xlsx also writes the workbook: table, phases, Thermobar)
   modalyx-cli --version                     prints the version
   modalyx-cli --help                        prints this text
 
@@ -122,7 +123,8 @@ fn import(args: &[String]) -> Result<(), String> {
 
 /// The run series table of several projects or saved series, as the Run series page saves it.
 fn series(args: &[String]) -> Result<(), String> {
-    let files = &args[2..];
+    let out = xlsx_out(args)?;
+    let files: Vec<&String> = args[2..].iter().filter(|a| *a != "--xlsx" && Some(*a) != out).collect();
     if files.is_empty() {
         return Err("series needs project files: modalyx-cli series run1.json run2.json".into());
     }
@@ -132,6 +134,10 @@ fn series(args: &[String]) -> Result<(), String> {
         runs.extend(series::runs_of(path, &body)?);
     }
     print!("{}", series::csv(&runs));
+    if let Some(out) = out {
+        let bytes = series::workbook(&runs).map_err(|e| format!("Excel export failed: {e}"))?;
+        std::fs::write(out, bytes).map_err(|e| format!("cannot write {out}: {e}"))?;
+    }
     Ok(())
 }
 

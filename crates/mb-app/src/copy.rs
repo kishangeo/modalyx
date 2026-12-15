@@ -61,7 +61,8 @@ pub fn methods(p: &Project, r: &Results) -> String {
     }).collect());
     // Fitted rows that hold something: an oxide at zero everywhere says nothing in a Methods section.
     let held = |i: usize| f.fitted[i] && (f.bulk[i] > 0.0 || f.comps.iter().any(|c| c[i] > 0.0));
-    let fitted = list((0..N).filter(|&i| held(i)).map(|i| NAMES[i].to_string()).collect());
+    // Minor oxides fitted on rows of their own (NiO ...) count among the fitted oxides.
+    let fitted = list((0..N).filter(|&i| held(i)).map(|i| NAMES[i].to_string()).chain(f.extra.iter().filter(|e| e.fitted).map(|e| e.name.clone())).collect());
     let mut s = format!(
         "Phase proportions were calculated with Modalyx {} (Tiwari, 2026; https://doi.org/10.5281/zenodo.24786204) by least-squares mass balance of {phases} against the bulk composition of the charge as loaded. The fit ({}) used {fitted}, on the {} compositions",
         env!("CARGO_PKG_VERSION"),
@@ -73,6 +74,20 @@ pub fn methods(p: &Project, r: &Results) -> String {
         s += &format!(", with row scales of {}", list(scaled));
     }
     s += &format!(". The sum of yields is {:.3} and the RMSE {:.3} wt.%.", f.sum_y, f.rmse);
+    // A layered charge: its bulk is the weighed loads, or, when the loads are unknown, a fitted mixture.
+    let ch = &p.charge;
+    if ch.geometry != mb_core::charge::Geometry::Single {
+        let names: Vec<String> = ch.materials.iter().take(ch.geometry.n_materials()).map(|m| m.name.clone()).collect();
+        s += &match &r.joint {
+            Some(Ok(j)) => format!(
+                " The charge was layered ({}); as the loads were not known, the mass fractions of {} were fitted together with the phase proportions ({}).",
+                ch.geometry.label(),
+                list(names.clone()),
+                names.iter().zip(&j.s).map(|(n, v)| format!("{n} {v:.3}")).collect::<Vec<_>>().join(", ")
+            ),
+            _ => format!(" The charge was layered ({}); its bulk is the weighed loads of {}.", ch.geometry.label(), list(names)),
+        };
+    }
     if let Some(fe) = f.fe_pct {
         s += &format!(" Iron was not fitted; the apparent Fe deficit, the share of the loaded Fe that the phases do not account for, is {fe:.1} %.");
     }

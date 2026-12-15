@@ -158,7 +158,7 @@ impl Diagram {
         // egui_plot hovers only with show_x or show_y on: the ternary keeps y, with its guide line invisible.
         let ternary = self.ternary;
         plot = plot.label_formatter(move |name, v| if !name.is_empty() || ternary { name.to_string() } else { format!("SiO\u{2082} {:.1}, Na\u{2082}O + K\u{2082}O {:.1} wt.%", v.x, v.y) });
-        plot = if self.ternary { plot.show_axes(false).show_grid(false).data_aspect(1.0).show_x(false).cursor_color(egui::Color32::TRANSPARENT) } else { plot.x_axis_label(theme::sci(ui, self.x)).y_axis_label(theme::sci(ui, self.y)) };
+        plot = if self.ternary { plot.show_axes(false).show_grid(false).data_aspect(1.0).show_x(false).cursor_color(egui::Color32::TRANSPARENT) } else { plot.include_x(34.0).include_x(91.0).x_axis_label(theme::sci(ui, self.x)).y_axis_label(theme::sci(ui, self.y)).x_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps)).y_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps)).x_axis_formatter(crate::charts::nice_tick).y_axis_formatter(crate::charts::nice_tick) };
         plot.show(ui, |pu| {
             for (_, label, f) in &self.fields {
                 pu.line(Line::new(closed(f)).color(c.weak.gamma_multiply(0.6)).width(1.0_f32));
@@ -170,11 +170,15 @@ impl Diagram {
             for p in &self.spots {
                 pu.points(Points::new(vec![p.xy]).radius(2.5_f32).color(c.teal.gamma_multiply(0.7)).name(self.describe(p)));
             }
+            // Means and the starting bulk carry their names, as in the saved figure.
+            let tag = |text: &str| egui::RichText::new(format!("  {text}")).size(11.0);
             for p in &self.means {
                 pu.points(Points::new(vec![p.xy]).radius(6.0_f32).color(c.iron).name(self.describe(p)));
+                pu.text(Text::new(PlotPoint::from(p.xy), tag(&p.phase)).anchor(egui::Align2::LEFT_BOTTOM).color(c.iron));
             }
             if let Some(p) = &self.bulk {
                 pu.points(Points::new(vec![p.xy]).radius(7.0_f32).shape(egui_plot::MarkerShape::Diamond).color(c.text).name(self.describe(p)));
+                pu.text(Text::new(PlotPoint::from(p.xy), tag("starting bulk")).anchor(egui::Align2::LEFT_TOP).color(c.text));
             }
         });
         let drawing = || self.svg(&c);

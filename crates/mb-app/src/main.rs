@@ -172,6 +172,18 @@ enum Pick {
     Folder,
 }
 
+/// A Copy button with the format beside it (Markdown, LaTeX, or tab-separated for Excel and Word);
+/// the format chosen stays for every Copy button. True when the button was clicked.
+fn copy_button(ui: &mut egui::Ui, fmt: &mut usize, label: &str, hover: &str) -> bool {
+    let clicked = ui.button(label).on_hover_text(format!("{hover} Excel, Word: tab-separated; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.")).clicked();
+    theme::combo(label).selected_text(copy::FORMATS[*fmt]).show_ui(ui, |ui| {
+        for (k, f) in copy::FORMATS.iter().enumerate() {
+            theme::pick(ui, fmt, k, *f);
+        }
+    });
+    clicked
+}
+
 /// Every keyboard shortcut, for the ? list; the manual's table says the same.
 const KEYS: [(&str, &str); 12] = [
     ("Ctrl+S", "Save the project"),
@@ -193,6 +205,8 @@ struct App {
     tab: Tab,
     /// The keyboard shortcut list, opened with ? or from the status bar.
     keys_help: bool,
+    /// Format of the Copy buttons (index into `copy::FORMATS`), kept while the window is open.
+    copy_fmt: usize,
     results: Option<Results>,
     /// Serialised project the results were computed from: detects stale results.
     ran_on: String,
@@ -287,6 +301,7 @@ impl Default for App {
             doc: Doc::default(),
             tab: Tab::Spots,
             keys_help: false,
+            copy_fmt: 2,
             results: None,
             ran_on: String::new(),
             status: "Import a JEOL session or enter compositions directly on the Phases page.".into(),
@@ -825,12 +840,13 @@ impl App {
                     minor: vec![],
                 });
             }
-            for (kind, f) in copy::FORMATS.iter().enumerate() {
-                if !p.phases.is_empty() && ui.button(format!("Copy table ({f})")).on_hover_text("Phase compositions as mean \u{b1} 1 SD with the number of analyses, ready to paste into a manuscript. Excel, Word: tab-separated; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.").clicked() {
-                    let rows = copy::phases(p);
-                    ui.ctx().copy_text(copy::text(&rows, kind));
-                    self.status = "Phase table copied to the clipboard.".into();
-                }
+            if !p.phases.is_empty() && ui.button("Save for Thermobar (CSV)").on_hover_text("The melt (_Liq) and mineral (_Ol, _Opx, _Cpx, _Plag ...) compositions in one row, with P in kbar and T in K from the run details, as the Python package Thermobar (Wieser et al. 2022) reads them for thermobarometry.").clicked() {
+                let name = if p.meta.run_id.trim().is_empty() { "this run" } else { p.meta.run_id.trim() };
+                save_text("thermobar.csv", series::thermobar([(name, &*p)]));
+            }
+            if !p.phases.is_empty() && copy_button(ui, &mut self.copy_fmt, "Copy table", "Phase compositions as mean \u{b1} 1 SD with the number of analyses, ready to paste into a manuscript.") {
+                ui.ctx().copy_text(copy::text(&copy::phases(p), self.copy_fmt));
+                self.status = format!("Phase table copied to the clipboard ({}).", copy::FORMATS[self.copy_fmt]);
             }
         });
         if p.phases.is_empty() {
@@ -1317,12 +1333,9 @@ impl App {
                             Err(e) => self.status = format!("Excel export failed: {e}"),
                         }
                     }
-                    for (kind, f) in copy::FORMATS.iter().enumerate() {
-                        if ui.button(format!("Copy summary ({f})")).on_hover_text("Yields, modes, sum of yields, RMSE and Fe deficit of the fit that feeds restoration, ready to paste into a manuscript. Excel, Word: tab-separated; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.").clicked() {
-                            let rows = copy::summary(&self.doc.project, r);
-                            ui.ctx().copy_text(copy::text(&rows, kind));
-                            self.status = "Summary table copied to the clipboard.".into();
-                        }
+                    if copy_button(ui, &mut self.copy_fmt, "Copy summary", "Yields, modes, sum of yields, RMSE and Fe deficit of the fit that feeds restoration, ready to paste into a manuscript.") {
+                        ui.ctx().copy_text(copy::text(&copy::summary(&self.doc.project, r), self.copy_fmt));
+                        self.status = format!("Summary table copied to the clipboard ({}).", copy::FORMATS[self.copy_fmt]);
                     }
                     if ui.button("Copy methods paragraph").on_hover_text("A paragraph for the Methods section, written from what this project used: the version and DOI of Modalyx, the phases and their analyses, the oxides fitted and their basis, the scales, Monte Carlo and the melt Fe3+/total Fe. Check it and edit it to your journal's style.").clicked() {
                         ui.ctx().copy_text(copy::methods(&self.doc.project, r));
@@ -1904,7 +1917,15 @@ impl eframe::App for App {
                         self.fresh_view();
                         self.saved = self.snapshot();
                         self.status = format!("Opened {name}.");
-                        self.opened(&name);
+                        // A run opened from the series may have no file of its own (a saved series): Save then asks for one.
+                        if std::path::Path::new(&name).is_absolute() {
+                            self.opened(&name);
+                        } else {
+                            self.path = None;
+                        }
+                        if self.tab == Tab::Series {
+                            self.tab = Tab::Phases;
+                        }
                     }
                     Err(e) => self.status = format!("{name} is not a project file: {e}"),
                 },
@@ -1973,7 +1994,7 @@ impl eframe::App for App {
             }
         }
         let mut open = self.keys_help;
-        egui::Window::new("Keyboard shortcuts").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new("Keyboard shortcuts").open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             egui::Grid::new("keys").num_columns(2).spacing([18.0, 5.0]).show(ui, |ui| {
                 for (k, what) in KEYS {
                     ui.label(egui::RichText::new(k).strong());
