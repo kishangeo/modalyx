@@ -41,7 +41,7 @@
     <a class="btn ghost" href="manual.html">Read the manual</a>
     <a class="btn ghost" href="modalyx-manual.pdf" download>Manual as PDF</a>
   </div>
-  <p class="note">Version <!--version-->0.4.18<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.19<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer; no data are uploaded.</p>
   <div class="tabs" role="tablist" aria-label="Pages of Modalyx">
     <button role="tab" aria-selected="true" data-src="img/07-results.png" data-alt="The mass balance page of Modalyx with five fits side by side">Mass balance</button>
     <button role="tab" aria-selected="false" data-src="img/04-images.png" data-alt="BSE image with the analysis points and their phases">BSE images</button>
@@ -129,35 +129,35 @@
   <details class="sums"><summary>SHA-256 checksums of the downloads</summary>
   <p>To check that a download arrived whole: <code>certutil -hashfile modalyx-setup.exe SHA256</code> on Windows, <code>shasum -a 256 modalyx-macos.dmg</code> on macOS, <code>sha256sum modalyx-linux.deb</code> on Linux.</p>
   <pre><!--sums-->
-48e49943620529cfbf69468dc0c32eb020c27233b1837c8a739eec09fc752e93  modalyx-setup.exe
-2124ef46841e1331c365a70ce282c669d7fac97869616da13f923796a1373091  modalyx-macos.dmg
-735bc18edb55c63052b62c404d9846ab081498afda3949c97783b35aaab18d5f  modalyx-linux.deb
-c5a2d8b53a9134c17fcf2088ac865fee5228d44b8a26eead463f6f46e9ff11fb  modalyx-linux.tar.gz
+9559301abf6bfebb8c6f3bac896abd44abd2508f61349849c8202d9c42a6c015  modalyx-setup.exe
+7855f87850b62d13516feaba8e97cffbe22013f65b7bd19422ed87985e76a2a2  modalyx-macos.dmg
+2bc1812c070dbbb597f716efe36a12c93f66b70257b19d371e5a5d9135dd9ae6  modalyx-linux.deb
+53e0111e95577457e81c262291e4053761bceeb4942cf0441af5ad19fd953de8  modalyx-linux.tar.gz
 <!--/sums--></pre></details>
   <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>. Or <a href="app/?demo=1">open the demo in the browser</a> straight away.</p>
 </div></section>
 
 <section id="news"><div class="wrap">
   <h2>What's new</h2>
-  <p class="sub">The current version is <!--version-->0.4.18<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
+  <p class="sub">The current version is <!--version-->0.4.19<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
   <div class="news"><!--news-->
+<h3>Version 0.4.19</h3><ul><li>Classification diagrams: the phase means and the starting bulk are named on the diagram, as in the saved figure; TAS has ticks every 2 wt.% and room for its last axis label.</li><li>Phase modes, stacked: finer temperature, pressure and duration ticks; the axis name in its caption keeps its unit as written (°C).</li><li>The keyboard shortcut list opens in the middle of the window.</li><li>Save for Thermobar (CSV), on the Phases and Run series pages: melt and mineral compositions in one row per run with the column names of the Python package Thermobar (_Liq, _Ol, _Opx, _Cpx, _Plag ...), P in kbar and T in K, for thermometry and barometry.</li><li>Run series: the melt of each run (its oxides and Mg#) can be charted against temperature, pressure or duration, to follow the liquid line of descent; it is also in the CSV table.</li><li>Phase modes, stacked: the melt is the bottom band, hovering a band gives that phase&#x27;s own mode, and a note says when two runs share the same temperature (or other value).</li><li>Copy table and Copy summary: one button each, with the format (Markdown, LaTeX, or Excel, Word) chosen beside it and kept for every Copy button.</li><li>Copy methods paragraph names minor oxides fitted on rows of their own and describes a layered or sandwich charge, with the fitted mass fractions when the loads were unknown.</li><li>Saved annotated image: a long legend (many phases with colour by phase) continues on a second line instead of running off the right edge.</li><li>Pressing I on an analysis shows its whole image, also when that image was zoomed in before.</li><li>Run series: open, beside each run, loads that run&#x27;s project in the workspace (asking first when the open one has unsaved changes).</li><li>Run series: Save workbook (Excel) writes the table, every phase of every run with its mode and composition, and the Thermobar columns as three sheets; <code>modalyx-cli series ... --xlsx out.xlsx</code> writes the same workbook.</li><li>Website: tabs above the main picture show the mass balance, BSE images, classification diagrams and run series pages.</li><li>Manual and website: a picture of the classification diagrams.</li></ul>
 <h3>Version 0.4.18</h3><ul><li>Classification diagrams: hovering a point names the analysis with its values; Save chart data writes them as CSV with the field of each point. Corner names of the ternaries are bold in saved figures.</li><li>Pyroxene quadrilateral: a Na-rich pyroxene (Q/(Q + J) below 0.8, Morimoto 1988), such as omphacite, is reported as outside the Wo-En-Fs fields instead of being given a quadrilateral name.</li><li>TAS: the loaded starting material is a diamond beside the melt. A composition on a field boundary or at an end-member (pure diopside, Or 100) is named instead of &quot;outside the fields&quot;; K-feldspar keeps its capital; corner names no longer touch the edge of saved figures.</li><li>Mineral-melt equilibrium: orthopyroxene and clinopyroxene get the diagram olivine has (Rhodes), each with its own K<sub>D</sub> range. Hovering a point names the analysis.</li><li>Phase assemblages in P-T: runs at the same temperature and pressure share one marker and label instead of being drawn on top of each other; hovering a marker gives its runs and melt mode.</li><li>Mass balance: Copy methods paragraph writes a Methods paragraph from what the project used (version and DOI, phases and analyses, fitted oxides and basis, scales, Monte Carlo, melt Fe<sup>3+</sup>/total Fe).</li><li>Run series: Phase modes, stacked, a chart of the modes as bands adding up to 100 wt.% against temperature, pressure, duration or order, saved as SVG or PNG.</li><li>Command line: <code>modalyx-cli series</code> prints the run series table of several projects or saved series as CSV.</li><li>Press ? (or click &quot;? all keys&quot; in the status bar) for a list of every keyboard shortcut.</li><li>Images page: with colour by phase ticked, the saved annotated image uses the phase colours and names the phases in its legend.</li></ul>
-<h3>Version 0.4.17</h3><ul><li>Phases page: classification diagrams. TAS (Le Bas et al. 1986) for the melt, the pyroxene quadrilateral (Morimoto 1988) and the feldspar ternary (An-Ab-Or), with the analyses, the phase means and the field each mean falls in. Saved as SVG or PNG.</li><li>Pyroxene Wo, En and Fs on the Formula line now count Mn with Fe, as Morimoto (1988) does.</li></ul>
 <!--/news--></div>
 </div></section>
 
 <section id="cite"><div class="wrap">
   <h2>Cite Modalyx</h2>
-  <p><a href="https://doi.org/10.5281/zenodo.25205567"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25205567.svg" alt="DOI 10.5281/zenodo.25205567" height="20"></a></p>
-  <blockquote class="cite">Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges (Version 0.4.18) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25205567">doi:10.5281/zenodo.25205567</a></blockquote>
+  <p><a href="https://doi.org/10.5281/zenodo.25220684"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25220684.svg" alt="DOI 10.5281/zenodo.25220684" height="20"></a></p>
+  <blockquote class="cite">Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges (Version 0.4.19) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25220684">doi:10.5281/zenodo.25220684</a></blockquote>
   <details><summary>BibTeX</summary><pre>@software{tiwari_modalyx,
   author    = {Tiwari, Kishan},
   title     = {Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges},
   year      = {2026},
-  version   = {<!--version-->0.4.18<!--/version-->},
+  version   = {<!--version-->0.4.19<!--/version-->},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.25205567},
-  url       = {https://doi.org/10.5281/zenodo.25205567}
+  doi       = {10.5281/zenodo.25220684},
+  url       = {https://doi.org/10.5281/zenodo.25220684}
 }</pre></details>
   <p class="sub">That DOI is this version; <a href="https://doi.org/10.5281/zenodo.24786204">10.5281/zenodo.24786204</a> always points to the newest version.</p>
   <h2>Method, checks and sources</h2>
