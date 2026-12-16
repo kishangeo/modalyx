@@ -25,7 +25,9 @@ def sci(text):
 
 def esc(text):
     """Escaped text, with `code` kept as code and formulas set with sub- and superscripts."""
-    return re.sub(r"`([^`]+)`", r"<code>\1</code>", sci(html.escape(text)))
+    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", sci(html.escape(text)))
+    # Links of the references; the full stop or comma after one stays outside it.
+    return re.sub(r"https://doi\.org/[^\s<,]*[^\s<,.]", lambda m: f'<a href="{m[0]}">{m[0]}</a>', out)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
@@ -59,7 +61,7 @@ def manual_html(md):
                 block.append(lines[i])
                 i += 1
             if kind == "table":
-                rows = [[esc(c.strip()) for c in r.strip().strip("|").split("|")] for r in block if not re.match(r"\|[\s:|-]+\|?$", r)]
+                rows = [[esc(c.strip().replace("\\|", "|")) for c in re.split(r"(?<!\\)\|", r.strip().strip("|"))] for r in block if not re.match(r"\|[\s:|-]+\|?$", r)]
                 head = "".join(f"<th>{c}</th>" for c in rows[0])
                 body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows[1:])
                 out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
@@ -156,6 +158,13 @@ def main():
     env = dict(os.environ, PATH=";".join(p for p in os.environ["PATH"].split(";") if p and "TDM-GCC" not in p))
     subprocess.run(["trunk", "build", "--release", "--public-url", "./", "--dist", os.path.join(SITE, "app")],
                    cwd=os.path.join(ROOT, "crates", "mb-app"), env=env, check=True, shell=os.name == "nt")
+    # The loading percentage counts against the real size of the program.
+    page = os.path.join(SITE, "app", "index.html")
+    text = open(page, encoding="utf-8").read()
+    wasm = os.path.join(SITE, "app", re.search(r"modalyx-[0-9a-f]+_bg\.wasm", text)[0])
+    text, n = re.subn(r"const size = \d+", f"const size = {os.path.getsize(wasm)}", text)
+    assert n == 1, "size of the program not in index.html"
+    open(page, "w", encoding="utf-8", newline="\n").write(text)
 
     setup = max(glob.glob(os.path.join(ROOT, "target", "installer", "modalyx_*_x64-setup.exe")), key=os.path.getmtime)
     os.makedirs(os.path.join(SITE, "download"), exist_ok=True)

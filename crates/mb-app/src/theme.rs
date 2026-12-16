@@ -82,12 +82,57 @@ pub fn pal(ui: &egui::Ui) -> Palette {
 
 /// Draws a chart in secondary grey: egui_plot takes its grid and tick colour from the text colour,
 /// so this turns black grid lines into light hairlines.
-pub fn ink<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.scope(|ui| {
+pub fn ink<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> egui_plot::PlotResponse<R>) -> egui_plot::PlotResponse<R> {
+    let r = ui.scope(|ui| {
         ui.visuals_mut().override_text_color = Some(pal(ui).weak);
         f(ui)
     })
+    .inner;
+    pan_page(ui, &r.response);
+    r
+}
+
+/// A finger has been used: a swipe scrolls, and nothing is dragged.
+pub fn touch(ui: &egui::Ui) -> bool {
+    ui.input(|i| i.has_touch_screen())
+}
+
+/// A phone, or a window as narrow as one.
+pub fn narrow(ui: &egui::Ui) -> bool {
+    ui.ctx().screen_rect().width() < 720.0
+}
+
+/// A chart or a sideways table takes the swipe that starts on it: hand its up and down part to the page.
+pub fn pan_page(ui: &egui::Ui, r: &egui::Response) {
+    if touch(ui) && r.dragged() {
+        pan(ui, egui::vec2(0.0, r.drag_delta().y));
+    }
+}
+
+/// Kept for the end of the page: every scroll area drawn after this would take the movement for itself.
+fn pan(ui: &egui::Ui, by: egui::Vec2) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::new("page pan"), by));
+}
+
+/// The scrolled body of a page, which also follows the swipes that its charts, tables and number boxes hand on.
+pub fn page<R>(ui: &mut egui::Ui, area: egui::ScrollArea, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    area.auto_shrink(false).show(ui, |ui| {
+        let r = add(ui);
+        if let Some(by) = ui.data_mut(|d| d.remove_temp(egui::Id::new("page pan"))) {
+            ui.scroll_with_delta_animation(by, egui::style::ScrollAnimation::none());
+        }
+        r
+    })
     .inner
+}
+
+/// A table that may be wider than the page: it moves sideways on its own.
+pub fn wide<R>(ui: &mut egui::Ui, salt: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let out = egui::ScrollArea::horizontal().id_salt(salt).show(ui, add);
+    if let Some(r) = ui.ctx().read_response(out.id.with("area")) {
+        pan_page(ui, &r);
+    }
+    out.inner
 }
 
 pub fn bold(size: f32) -> FontId {
@@ -245,9 +290,13 @@ pub fn danger(ui: &egui::Ui, text: &str) -> egui::Button<'static> {
 }
 
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
-    egui::Frame::new().fill(color.gamma_multiply(0.16)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
-        ui.label(RichText::new(text).size(13.0).color(color));
-    }).response
+    // Sized before it is placed: a frame in a wrapping row does not move to the next line, its text breaks instead.
+    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(13.0), color);
+    let (rect, resp) = ui.allocate_exact_size(galley.size() + egui::vec2(20.0, 6.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(11), color.gamma_multiply(0.16));
+    ui.painter().galley(rect.min + egui::vec2(10.0, 3.0), galley, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+    resp
 }
 
 /// A headline number with its label and a line of context.
@@ -332,6 +381,14 @@ pub fn side_action(text: &str) -> impl egui::Widget + '_ {
 pub fn link(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
     let c = pal(ui).accent;
     ui.add(egui::Button::new(RichText::new(text.into()).color(c)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Starts a new line of a wrapping row when less than `width` is left: a drop-down does not wrap by itself,
+/// and one that overflows widens the whole page.
+pub fn fit(ui: &mut egui::Ui, width: f32) {
+    if ui.available_size_before_wrap().x < width {
+        ui.end_row();
+    }
 }
 
 /// Drop-down menu marked with a small up and down chevron instead of egui's triangle.
@@ -446,16 +503,23 @@ pub fn slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusiv
     let p = ui.painter();
     p.circle_filled(c + egui::vec2(0.0, 0.5), rad + 1.5, Color32::from_black_alpha(if dark { 90 } else { 45 }));
     p.circle(c, rad + 1.0, if dark { rgb(0xE5E5EA) } else { Color32::WHITE }, Stroke::new(0.5_f32, if dark { Color32::TRANSPARENT } else { rgb(0xC4C4C9) }));
-    let mut d = egui::DragValue::new(value).range(range).speed(if log { 0.01 } else { (hi - lo) / 200.0 });
+    let mut d = drag(value, range).speed(if log { 0.01 } else { (hi - lo) / 200.0 });
     if let Some(n) = decimals {
         d = d.fixed_decimals(n);
     }
     r | num(ui, None, d)
 }
 
+/// A number box that takes a decimal comma. Text that is no number, or lies outside `range`, leaves the old value.
+pub fn drag<T: egui::emath::Numeric>(value: &mut T, range: std::ops::RangeInclusive<T>) -> egui::DragValue<'_> {
+    let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
+    egui::DragValue::new(value).range(range).custom_parser(move |s| mb_core::comp::number(s).filter(|v| (lo..=hi).contains(v)))
+}
+
 /// A number box drawn as a text field (field fill, hairline edge), not as a raised button: egui
 /// paints a DragValue with the button colours, which in dark mode made it a grey key among dark fields.
-pub fn num(ui: &mut egui::Ui, size: Option<egui::Vec2>, w: impl egui::Widget) -> egui::Response {
+pub fn num(ui: &mut egui::Ui, size: Option<egui::Vec2>, w: egui::DragValue<'_>) -> egui::Response {
+
     // Swapped in and back rather than drawn in a child scope: a scope in a Grid cell sat a pixel low.
     let dark = ui.visuals().dark_mode;
     let field = pal(ui).field;
@@ -470,8 +534,52 @@ pub fn num(ui: &mut egui::Ui, size: Option<egui::Vec2>, w: impl egui::Widget) ->
         Some(sz) => ui.add_sized(sz, w),
         None => ui.add(w),
     };
+    // Reached with Tab or a finger, the old value is selected, so typing replaces it. A click does this in egui itself.
+    let select = |ui: &egui::Ui| {
+        let mut st = egui::TextEdit::load_state(ui.ctx(), r.id).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(64))));
+        st.store(ui.ctx(), r.id);
+    };
+    if r.gained_focus() {
+        select(ui);
+    }
     ui.visuals_mut().widgets = saved;
+    // Under a finger the box must scroll the page like everything around it, not change its value: a layer on
+    // top takes the touch, passes a swipe on to the scroll area and a tap on to the box.
+    // ponytail: from the first touch on, a mouse in the same session scrolls too instead of dragging the value.
+    if touch(ui) && !r.has_focus() {
+        let over = ui.interact(r.rect, r.id.with("touch"), egui::Sense::CLICK | egui::Sense::DRAG); // Tab must not stop here
+        if over.dragged() {
+            pan(ui, over.drag_delta());
+        } else if over.clicked() {
+            r.request_focus();
+            select(ui);
+        }
+    }
     r
+}
+
+/// The name of a table row, in bold. `row_names` after the table keeps it in sight when the table is scrolled sideways.
+pub fn row_name(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let text = text.into();
+    let r = ui.label(text.clone());
+    if r.rect.left() < ui.clip_rect().left() {
+        let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
+        ui.data_mut(|d| d.get_temp_mut_or_default::<Vec<(egui::Rect, std::sync::Arc<egui::Galley>)>>(egui::Id::new("row names")).push((r.rect, galley)));
+    }
+    r
+}
+
+/// Draws the row names that have scrolled out on the left again, at the left edge. Called in the scrolled ui, after the table.
+pub fn row_names(ui: &mut egui::Ui) {
+    let names: Vec<(egui::Rect, std::sync::Arc<egui::Galley>)> = ui.data_mut(|d| d.remove_temp(egui::Id::new("row names"))).unwrap_or_default();
+    let (p, left) = (pal(ui), ui.clip_rect().left());
+    let width = names.iter().map(|n| n.1.size().x).fold(0.0, f32::max) + 12.0;
+    for (rect, galley) in names {
+        let at = egui::pos2(left + 4.0, rect.center().y - galley.size().y / 2.0);
+        ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(left, rect.center().y - 15.0), egui::vec2(width, 30.0)), CornerRadius::ZERO, p.card);
+        ui.painter().galley(at, galley, p.text);
+    }
 }
 
 /// Menu row: a tick beside the chosen item, solid accent with white text under the pointer.
@@ -511,6 +619,12 @@ pub fn fold(text: impl Into<egui::WidgetText>) -> egui::CollapsingHeader {
         let pts = [egui::vec2(-1.5, -4.0), egui::vec2(2.5, 0.0), egui::vec2(-1.5, 4.0)].map(|v| c + rot * v).to_vec();
         ui.painter().add(egui::Shape::line(pts, Stroke::new(1.6_f32, ui.style().interact(resp).fg_stroke.color)));
     })
+}
+
+/// Heading over the row names, which stays with them when the table is moved sideways.
+pub fn head_name(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let c = pal(ui).weak;
+    row_name(ui, RichText::new(text).font(bold(12.0)).color(c))
 }
 
 /// Column heading of a table: small, semibold and secondary.

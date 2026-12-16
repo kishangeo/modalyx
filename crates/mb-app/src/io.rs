@@ -134,6 +134,16 @@ pub fn recent_file() -> Option<std::path::PathBuf> {
     Some(base.join("Modalyx").join("recent.txt"))
 }
 
+/// Why a project file could not be opened, in plain words.
+pub fn not_a_project(name: &str, e: &serde_json::Error) -> String {
+    let file = file_name(name);
+    if e.is_eof() {
+        format!("{file} is incomplete: the end of the file is missing, as after an interrupted copy or download. Nothing was opened; try another copy.")
+    } else {
+        format!("{file} is not a Modalyx project, or the file is damaged. Nothing was opened. ({e})")
+    }
+}
+
 /// Last part of a path, for display.
 pub fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
@@ -180,7 +190,10 @@ pub fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
         }
     }
     if out.is_empty() {
-        return Err(format!("No analyses found in {file}: a table needs a header row that names the oxides, SiO2 among them."));
+        if matches!(ext.to_ascii_lowercase().as_str(), "png" | "tif" | "tiff" | "jpg" | "jpeg" | "bmp") {
+            return Err(format!("{file} is a picture, not a table. BSE images are read with Import JEOL session folder, where a text file beside the image gives its scale and position; other pictures cannot be placed."));
+        }
+        return Err(format!("No analyses found in {file}. A table needs a header row that names the oxides (SiO2, MgO ...) and at least three oxide values per row. Elements (Si, Mg ...) are not converted: export oxide wt.%."));
     }
     Ok(Preview { name: name.to_string(), spots: out, cols })
 }

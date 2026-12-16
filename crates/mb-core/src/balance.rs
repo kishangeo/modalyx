@@ -147,10 +147,33 @@ pub struct Fit {
     pub notes: Vec<String>,
 }
 
+pub const SOLVED: &str = "Solved; inspect fit";
+
+impl Fit {
+    /// Why the fit should not be reported as it stands; None for one that solved and is plausible.
+    /// The limits are wide on purpose: they catch a mistyped composition or a missing phase, not a fit of moderate quality.
+    pub fn doubt(&self) -> Option<String> {
+        if self.status != SOLVED {
+            Some(self.status.clone())
+        } else if self.rmse > 1.0 {
+            Some("the phases do not add up to the starting material".into())
+        } else if !(0.7..=1.1).contains(&self.sum_y) {
+            Some("the sum of yields is far from 1".into())
+        } else if self.fe_pct.is_some_and(|v| v < -100.0) {
+            Some("the phases hold more than twice the iron loaded".into())
+        } else {
+            None
+        }
+    }
+}
+
 pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit, String> {
     let idx: Vec<usize> = (0..phases.len()).filter(|&j| phases[j].active).collect();
     if idx.is_empty() {
         return Err("No active phase".into());
+    }
+    if let Some(&j) = idx.iter().find(|&&j| !(comp::total(&phases[j].comp) > 0.0)) {
+        return Err(format!("{}: enter the composition, remove the phase or untick In the balance", phases[j].name));
     }
     if idx.len() > 16 {
         return Err("More than 16 active phases".into());
@@ -304,7 +327,7 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
     } else if gram_det.abs() < 1e-12 {
         "Phases not resolved".to_string()
     } else {
-        "Solved; inspect fit".to_string()
+        SOLVED.to_string()
     };
     Ok(Fit {
         mode,

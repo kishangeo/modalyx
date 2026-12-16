@@ -418,13 +418,18 @@ impl App {
             format!("{}   x{}   {} linked, {} more in field", im.name, im.mag, count(im, doc, Status::LinkedInField), count(im, doc, Status::InField))
         };
         egui::ScrollArea::horizontal().id_salt("image tools").show(ui, |ui| ui.horizontal_wrapped(|ui| {
-            let current = describe(&self.doc.images[self.img], &self.doc);
-            crate::theme::combo("image").selected_text(current).width(ui.available_width().min(520.0)).show_ui(ui, |ui| {
+            let (current, narrow) = (describe(&self.doc.images[self.img], &self.doc), crate::theme::narrow(ui));
+            let combo = crate::theme::combo("image").selected_text(current).width(ui.available_width().min(520.0));
+            // On a phone the rows wrap; a long name would widen them past the edge.
+            (if narrow { combo.truncate() } else { combo }).show_ui(ui, |ui| {
                 for k in 0..self.doc.images.len() {
                     let label = describe(&self.doc.images[k], &self.doc);
                     crate::theme::pick(ui, &mut self.img, k, label);
                 }
             });
+            if narrow {
+                ui.end_row();
+            }
             crate::theme::slider(ui, &mut self.zoom, 0.2..=4.0, false, None);
             ui.label("zoom");
             if ui.button("fit").on_hover_text("Show the whole image.").clicked() {
@@ -452,7 +457,7 @@ impl App {
             crate::theme::check(ui, &mut self.by_phase, "colour by phase").on_hover_text("Colours the points by the phase they are named as, so a point named olivine that sits on glass stands out. The line still tells how the point was placed: full linked, dashed in the field, dotted another day.");
             if self.doc.spots.iter().any(|r| r.spot.beam_um.is_none()) {
                 ui.label("  beam");
-                crate::theme::num(ui, None, egui::DragValue::new(&mut self.doc.beam_um).range(0.0..=200.0).speed(0.2).max_decimals(1).suffix(" \u{b5}m")).on_hover_text("Beam diameter of the analyses whose files do not give it. Each point is drawn as a circle of this size, to scale; 0 draws small circles of one size.");
+                crate::theme::num(ui, None, crate::theme::drag(&mut self.doc.beam_um, 0.0..=200.0).speed(0.2).max_decimals(1).suffix(" \u{b5}m")).on_hover_text("Beam diameter of the analyses whose files do not give it. Each point is drawn as a circle of this size, to scale; 0 draws small circles of one size.");
             }
             // Stray points: yellow and grey ones you have not judged. Removing hides them on this image only.
             let here = self.doc.images[self.img].name.clone();
@@ -549,12 +554,19 @@ impl App {
             }
         }));
         // A row of their own: sliders do not wrap, and an overfull row would widen the whole page.
-        egui::ScrollArea::horizontal().id_salt("image levels").show(ui, |ui| ui.horizontal(|ui| {
+        egui::ScrollArea::horizontal().id_salt("image levels").show(ui, |ui| ui.horizontal_wrapped(|ui| {
+            let narrow = crate::theme::narrow(ui);
             let before = (self.bright, self.contrast);
             ui.label("brightness");
             crate::theme::slider(ui, &mut self.bright, -255.0..=255.0, false, Some(0));
+            if narrow {
+                ui.end_row();
+            }
             ui.label("contrast");
             crate::theme::slider(ui, &mut self.contrast, 0.2..=8.0, true, Some(2));
+            if narrow {
+                ui.end_row();
+            }
             if ui.button("auto").on_hover_text("Stretch the grey levels of this image over the full range. Display only: the file is not changed.").clicked() {
                 if let Some((_, rgba)) = &self.pix {
                     (self.bright, self.contrast) = auto_levels(rgba);
@@ -628,7 +640,7 @@ impl App {
             let [now, other] = self.photo.as_ref().map_or([None; 2], |p| p.2);
             let mut turn = false;
             if let Some((n, r)) = now {
-                let mut text = format!("Photo check: the grey level under the {n} mineral points follows their mean atomic number with a rank correlation of {r:.2}");
+                let mut text = format!("Photo check: the grey level under the {n} mineral points follows their mean atomic number with a rank correlation of {r:.2} (1 is perfect, 0.5 or more passes)");
                 if let Some((_, q)) = other {
                     text += &format!(" ({q:.2} with the rotation {})", if im.ignore_rotation { "as recorded" } else { "\"not applied\"" });
                 }
@@ -664,103 +676,116 @@ impl App {
                 set_removed(&mut self.doc.decisions, ids, &im.name, true);
             }
         }
-        let mut goto = None;
-        egui::SidePanel::right("spot").resizable(true).default_width(300.0).show_inside(ui, |ui| { egui::ScrollArea::vertical().show(ui, |ui| {
-            let Some(i) = sel else {
-                ui.label("Click a point to see the analysis and the evidence for its place on this image.");
-                return;
-            };
-            let Doc { spots, images, decisions, .. } = &mut self.doc;
-            let r = &mut spots[i];
-            crate::theme::section(ui, &r.spot.id());
-            ui.label(format!("{}\n{}\n{}", r.spot.comment, r.spot.time, r.spot.source));
-            ui.label(format!("Total {:.2} wt.% ({})", r.spot.total, qc::total_flag(&r.phase, r.spot.total).label()));
-            if let Some(d) = r.spot.beam_um {
-                ui.label(format!("Beam diameter {d} \u{b5}m"));
+        if crate::theme::narrow(ui) {
+            // On a phone the whole page scrolls: the picture at a fixed height, the details below it.
+            ui.allocate_ui(egui::vec2(ui.available_width(), 340.0), |ui| self.ui_picture(ui, &im, sel));
+            self.ui_point(ui, &im, sel);
+        } else {
+            egui::SidePanel::right("spot").resizable(true).default_width(300.0).show_inside(ui, |ui| egui::ScrollArea::vertical().show(ui, |ui| self.ui_point(ui, &im, sel)));
+            self.ui_picture(ui, &im, sel);
+        }
+    }
+
+    /// The chosen analysis and the evidence for its place on this image.
+    fn ui_point(&mut self, ui: &mut egui::Ui, im: &Image, sel: Option<usize>) {
+        let Some(i) = sel else {
+            ui.label("Click a point to see the analysis and the evidence for its place on this image.");
+            return;
+        };
+        let Doc { spots, images, decisions, .. } = &mut self.doc;
+        let r = &mut spots[i];
+        crate::theme::section(ui, &r.spot.id());
+        ui.label(format!("{}\n{}\n{}", r.spot.comment, r.spot.time, r.spot.source));
+        ui.label(format!("Total {:.2} wt.% ({})", r.spot.total, qc::total_flag(&r.phase, r.spot.total).label()));
+        if let Some(d) = r.spot.beam_um {
+            ui.label(format!("Beam diameter {d} \u{b5}m"));
+        }
+        crate::theme::combo("viewer phase").selected_text(r.phase.clone()).width(200.0).show_ui(ui, |ui| {
+            for (name, _) in qc::CHOICES {
+                if crate::theme::item(ui, r.phase == name, name).clicked() {
+                    assign(r, name);
+                }
             }
-            crate::theme::combo("viewer phase").selected_text(r.phase.clone()).width(200.0).show_ui(ui, |ui| {
-                for (name, _) in qc::CHOICES {
-                    if crate::theme::item(ui, r.phase == name, name).clicked() {
-                        assign(r, name);
-                    }
+        });
+        if let Some(m) = mb_core::mineral::name(&r.phase, &r.spot.comp()) {
+            ui.label(format!("Mineral: {m}"));
+        }
+        for w in r.spot.unread_note().into_iter().chain(mb_core::mineral::warning(&r.phase, &r.spot.comp())) {
+            ui.colored_label(ui.visuals().warn_fg_color, format!("The analysis {w}."));
+        }
+        if let Some((choice, why)) = r.hint.first().cloned() {
+            ui.horizontal(|ui| {
+                ui.label(format!("Suggested: {}", crate::with_species(&choice, &r.spot.comp()))).on_hover_text(why);
+                if r.phase != choice && crate::theme::link(ui, "use").clicked() {
+                    assign(r, &choice);
                 }
             });
-            if let Some(m) = mb_core::mineral::name(&r.phase, &r.spot.comp()) {
-                ui.label(format!("Mineral: {m}"));
+        }
+        if crate::theme::check(ui, &mut r.include, "Include in the phase mean").changed() && r.include {
+            if let Some(m) = crate::spots::put_back(r) {
+                self.status = m;
             }
-            if let Some(w) = mb_core::mineral::warning(&r.phase, &r.spot.comp()) {
-                ui.colored_label(ui.visuals().warn_fg_color, format!("The analysis {w}."));
+        }
+        ui.add(egui::TextEdit::singleline(&mut r.reason).margin(egui::Margin::symmetric(6, 5)).hint_text("Reason / note").desired_width(220.0));
+        ui.separator();
+        ui.strong("On the image shown");
+        let id = r.spot.id();
+        let at = decisions.iter().position(|d| d.spot == id && d.image == im.name);
+        let state = at.map(|k| decisions[k].confirmed);
+        let mut set = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.add(egui::Button::new("Belongs here").selected(state == Some(true))).clicked() {
+                set = Some(Some(true));
             }
-            if let Some((choice, why)) = r.hint.first().cloned() {
-                ui.horizontal(|ui| {
-                    ui.label(format!("Suggested: {}", crate::with_species(&choice, &r.spot.comp()))).on_hover_text(why);
-                    if r.phase != choice && crate::theme::link(ui, "use").clicked() {
-                        assign(r, &choice);
-                    }
-                });
-            }
-            crate::theme::check(ui, &mut r.include, "Include in the phase mean");
-            ui.add(egui::TextEdit::singleline(&mut r.reason).margin(egui::Margin::symmetric(6, 5)).hint_text("Reason / note").desired_width(220.0));
-            ui.separator();
-            ui.strong("On the image shown");
-            let id = r.spot.id();
-            let at = decisions.iter().position(|d| d.spot == id && d.image == im.name);
-            let state = at.map(|k| decisions[k].confirmed);
-            let mut set = None;
-            ui.horizontal_wrapped(|ui| {
-                if ui.add(egui::Button::new("Belongs here").selected(state == Some(true))).clicked() {
-                    set = Some(Some(true));
-                }
-                if state == Some(false) {
-                    if ui.button("Restore to this image").clicked() {
-                        set = Some(None);
-                    }
-                } else if ui.button("Remove from this image").on_hover_text("Delete key. The analysis stays in the project and on other images.").clicked() {
-                    set = Some(Some(false));
-                }
-                if state == Some(true) && crate::theme::link(ui, "clear").clicked() {
+            if state == Some(false) {
+                if ui.button("Restore to this image").clicked() {
                     set = Some(None);
                 }
-            });
-            match (set, at) {
-                (Some(Some(v)), Some(k)) => decisions[k].confirmed = v,
-                (Some(Some(v)), None) => decisions.push(crate::Decision { spot: id, image: im.name.clone(), confirmed: v, reason: String::new() }),
-                (Some(None), Some(k)) => {
-                    decisions.remove(k);
-                }
-                _ => {}
+            } else if ui.button("Remove from this image").on_hover_text("Delete key. The analysis stays in the project and on other images.").clicked() {
+                set = Some(Some(false));
             }
-            if let Some(d) = decisions.iter_mut().find(|d| d.spot == r.spot.id() && d.image == im.name) {
-                ui.add(egui::TextEdit::singleline(&mut d.reason).margin(egui::Margin::symmetric(6, 5)).hint_text("Why (kept with the project)").desired_width(220.0));
+            if state == Some(true) && crate::theme::link(ui, "clear").clicked() {
+                set = Some(None);
             }
-            ui.separator();
-            egui::Grid::new("spot oxides").striped(true).show(ui, |ui| {
-                for (k, v) in &r.spot.oxides {
-                    ui.label(k);
-                    ui.label(format!("{v:.3}"));
-                    ui.end_row();
-                }
-            });
-            ui.separator();
-            ui.strong("Images");
-            if let Some(p) = r.spot.stage {
-                ui.label(format!("Stage X {:.4} Y {:.4} Z {:.4} mm", p[0], p[1], p[2]));
+        });
+        match (set, at) {
+            (Some(Some(v)), Some(k)) => decisions[k].confirmed = v,
+            (Some(Some(v)), None) => decisions.push(crate::Decision { spot: id, image: im.name.clone(), confirmed: v, reason: String::new() }),
+            (Some(None), Some(k)) => {
+                decisions.remove(k);
             }
-            for (k, other) in images.iter().enumerate() {
-                let st = other.status(&r.spot);
-                if matches!(st, Status::Outside | Status::NoPosition) {
-                    continue;
-                }
-                if ui.link(format!("{} x{}", other.name, other.mag)).on_hover_text(st.label()).clicked() {
-                    goto = Some(k);
-                }
-                ui.weak(st.label());
-            }
-        }); });
-        if let Some(k) = goto {
-            self.img = k;
+            _ => {}
         }
+        if let Some(d) = decisions.iter_mut().find(|d| d.spot == r.spot.id() && d.image == im.name) {
+            ui.add(egui::TextEdit::singleline(&mut d.reason).margin(egui::Margin::symmetric(6, 5)).hint_text("Why (kept with the project)").desired_width(220.0));
+        }
+        ui.separator();
+        egui::Grid::new("spot oxides").striped(true).show(ui, |ui| {
+            for (k, v) in &r.spot.oxides {
+                ui.label(k);
+                ui.label(format!("{v:.3}"));
+                ui.end_row();
+            }
+        });
+        ui.separator();
+        ui.strong("Images");
+        if let Some(p) = r.spot.stage {
+            ui.label(format!("Stage X {:.4} Y {:.4} Z {:.4} mm", p[0], p[1], p[2]));
+        }
+        for (k, other) in images.iter().enumerate() {
+            let st = other.status(&r.spot);
+            if matches!(st, Status::Outside | Status::NoPosition) {
+                continue;
+            }
+            if ui.link(format!("{} x{}", other.name, other.mag)).on_hover_text(st.label()).clicked() {
+                self.img = k;
+            }
+            ui.weak(st.label());
+        }
+    }
 
+    /// The photo with the points, measured distances and the lasso.
+    fn ui_picture(&mut self, ui: &mut egui::Ui, im: &Image, sel: Option<usize>) {
         let Some((_, tex)) = &self.tex else { return };
         let tex = match tex {
             Ok(t) => t,
@@ -788,13 +813,17 @@ impl App {
             let mut hit: Option<(usize, Status)> = None;
             let mut near = f32::MAX;
             let phases = self.by_phase.then(|| crate::spots::phase_colors(&self.doc.spots, true));
-            for (i, [u, v], st, verdict) in visible(&self.doc, &im, self.linked_only, sel) {
+            for (i, [u, v], st, verdict) in visible(&self.doc, im, self.linked_only, sel) {
                 let r = &self.doc.spots[i];
                 let col = phases.as_ref().and_then(|p| p.iter().find(|q| q.0 == r.phase)).map_or(colour(st), |q| q.1);
                 let pos = rect.min + egui::vec2(u as f32 * rect.width(), v as f32 * frame_h);
                 let chosen = sel == Some(i) || self.picked.contains(&i);
                 drawn.push((i, pos));
-                let ring = (beam(&self.doc, i) / 2.0 / um_per_pixel(&im, rect.width() as f64)) as f32;
+                // A point just chosen comes into view: its details have taken room from the image.
+                if sel == Some(i) && ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or(egui::Id::new("point in view"), None), sel)) != sel && !ui.clip_rect().contains(pos) {
+                    ui.scroll_to_rect(egui::Rect::from_center_size(pos, egui::Vec2::splat(40.0)), Some(egui::Align::Center));
+                }
+                let ring = (beam(&self.doc, i) / 2.0 / um_per_pixel(im, rect.width() as f64)) as f32;
                 let ring = ring.clamp(5.0, rect.width() / 4.0);
                 if verdict == Some(true) {
                     painter.circle_stroke(pos, ring + 5.0, egui::Stroke::new(1.5_f32, egui::Color32::WHITE));
@@ -807,7 +836,7 @@ impl App {
                 }
             }
             // Scale bar, kept in view at the lower left of the calibrated frame.
-            let um_per_px = um_per_pixel(&im, rect.width() as f64);
+            let um_per_px = um_per_pixel(im, rect.width() as f64);
             if um_per_px.is_finite() && um_per_px > 0.0 {
                 let (len, label) = scale_length(140.0 * um_per_px);
                 let w = (len / um_per_px) as f32;
@@ -862,7 +891,7 @@ impl App {
             }
             for (k, r) in self.doc.rulers.iter().filter(|r| r.image == im.name).enumerate() {
                 let (a, b) = (egui::Vec2::from(r.a), egui::Vec2::from(r.b));
-                let um = (b - a).length() as f64 * um_per_pixel(&im, tex_w);
+                let um = (b - a).length() as f64 * um_per_pixel(im, tex_w);
                 let (a, b) = (to_screen(a), to_screen(b));
                 painter.line_segment([a, b], egui::Stroke::new(4.0_f32, egui::Color32::from_black_alpha(170)));
                 painter.line_segment([a, b], egui::Stroke::new(2.0_f32, egui::Color32::WHITE));

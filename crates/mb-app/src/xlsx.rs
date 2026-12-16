@@ -6,7 +6,7 @@ use crate::Doc;
 use mb_core::comp::{self, Comp, NAMES};
 use mb_core::project::{self, Results};
 use mb_core::{formula, mineral, qc};
-use rust_xlsxwriter::{DocProperties, Format, FormatAlign, FormatBorder, Formula, Workbook, Worksheet, XlsxError};
+use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, Formula, Workbook, Worksheet, XlsxError};
 
 /// Project oxide order of the lab workbooks.
 const ORDER: [&str; 11] = ["SiO2", "TiO2", "Cr2O3", "Al2O3", "FeO", "MnO", "NiO", "MgO", "CaO", "Na2O", "K2O"];
@@ -154,14 +154,14 @@ fn printed(wb: &mut Workbook, doc: &Doc, r: &Results) -> Result<(), XlsxError> {
     }
     for (j, e) in p.phases.iter().enumerate() {
         let c = 1 + 2 * j as u16;
-        let n = if e.spots.is_empty() { "entered".to_string() } else { format!("n = {}", e.spots.len()) };
+        let n = if e.spots.is_empty() { "entered".to_string() } else { format!("n = {}{}", e.spots.len(), if e.any_edited() { "; edited by hand" } else { "" }) };
         ws.merge_range(1, c, 1, c + 1, &format!("{} ({n})", e.phase.name), &head)?;
         text(ws, 2, c, "Mean", &heading().set_align(FormatAlign::Right))?;
         text(ws, 2, c + 1, "1 SD", &heading().set_align(FormatAlign::Right))?;
         for (k, &i) in shown.iter().enumerate() {
             ws.write_number_with_format(3 + k as u32, c, e.phase.comp[i], &two)?;
-            if let Some(sd) = e.sd {
-                ws.write_number_with_format(3 + k as u32, c + 1, sd[i], &two)?;
+            if let Some(sd) = e.sd_of(i) {
+                ws.write_number_with_format(3 + k as u32, c + 1, sd, &two)?;
             }
         }
         ws.write_number_with_format(end, c, comp::total(&e.phase.comp), &two)?;
@@ -219,7 +219,7 @@ fn raw(doc: &Doc) -> Rows {
             sp.no.to_string(),
             s.phase.clone(),
             mineral::name(&s.phase, &sp.comp()).unwrap_or_default(),
-            mineral::warning(&s.phase, &sp.comp()).unwrap_or_default(),
+            sp.unread_note().into_iter().chain(mineral::warning(&s.phase, &sp.comp())).collect::<Vec<_>>().join("; "),
             s.population.clone(),
             if s.include { "yes" } else { "no" }.to_string(),
             s.reason.clone(),
@@ -249,7 +249,7 @@ fn finals(doc: &Doc) -> Rows {
     for e in &doc.project.phases {
         let what = mineral::name(&e.choice, &e.phase.comp).unwrap_or_else(|| formula::summary(&e.choice, &e.phase.comp));
         let kind = if e.phase.name == e.choice { String::new() } else { format!(" [{}]", e.choice) };
-        rows.push(vec![format!("{}{kind}: n = {}{}{what}", e.phase.name, e.spots.len(), if what.is_empty() { "" } else { ", " })]);
+        rows.push(vec![format!("{}{kind}: n = {}{}{}{what}", e.phase.name, e.spots.len(), if e.any_edited() { " (edited by hand: SD, min and max are those of the analyses)" } else { "" }, if what.is_empty() { "" } else { ", " })]);
         let mut head: Vec<String> = std::iter::once("wt.%".to_string()).chain(CORDER.iter().map(|&i| NAMES[i].to_string())).collect();
         head.push("Total".into());
         rows.push(head);
@@ -359,7 +359,6 @@ fn audit(wb: &mut Workbook, f: &mb_core::balance::Fit) -> Result<(), XlsxError> 
 /// A workbook of ready tables, one sheet each (the run series).
 pub fn tables(list: &[(&str, Rows)]) -> Result<Vec<u8>, XlsxError> {
     let mut wb = Workbook::new();
-    wb.set_properties(&DocProperties::new().set_author("Modalyx user"));
     for (name, rows) in list {
         sheet(&mut wb, name, rows, 4)?;
     }
@@ -369,7 +368,6 @@ pub fn tables(list: &[(&str, Rows)]) -> Result<Vec<u8>, XlsxError> {
 /// The whole workbook as bytes (works in the browser too).
 pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
     let mut wb = Workbook::new();
-    wb.set_properties(&DocProperties::new().set_author("Modalyx user"));
     if !doc.project.phases.is_empty() {
         printed(&mut wb, doc, r)?;
     }
@@ -426,7 +424,7 @@ pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
     // Report sections become sheets named after the lab workbook tabs.
     let mut name = "Inputs".to_string();
     let mut rows: Rows = vec![];
-    for row in project::report_rows(&doc.project, r) {
+    for row in crate::spots::report_rows(doc, r) {
         let next = match row.first().map(String::as_str) {
             Some(h) if row.len() == 1 && h.starts_with("Fit: ") => Some(h[5..].replace("Closed, Fe included", "Closed_Fe")),
             Some(h) if row.len() == 1 && h.starts_with("Fe restoration") => Some("Fe_restore".into()),
@@ -447,8 +445,7 @@ pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
     }
     let included = doc.spots.iter().filter(|s| s.include).count();
     let manifest: Rows = [
-        ("Author", "Modalyx user".to_string()),
-        ("Software", project::SOFTWARE.to_string()),
+        ("Software", project::CITE.to_string()),
         ("Application version", env!("CARGO_PKG_VERSION").to_string()),
         ("Run ID", doc.project.meta.run_id.clone()),
         ("Fit feeding restoration", doc.project.source.label().to_string()),

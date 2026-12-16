@@ -126,7 +126,7 @@ impl App {
                     ui.end_row();
                     for r in &rows {
                         ui.label(crate::theme::sci(ui, NAMES[r.oxide]));
-                        crate::theme::num(ui, None, egui::DragValue::new(&mut refc[r.oxide]).speed(0.01).range(0.0..=100.0).max_decimals(3));
+                        crate::theme::num(ui, None, crate::theme::drag(&mut refc[r.oxide], 0.0..=100.0).speed(0.01).max_decimals(3));
                         ui.label(format!("{:.3}", r.mean));
                         ui.label(r.sd.map_or(String::new(), |v| format!("{v:.3}")));
                         // Colour only where the reference is at least 1 wt.%: below that the relative error of the probe dominates.

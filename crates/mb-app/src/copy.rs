@@ -10,14 +10,14 @@ type Rows = Vec<Vec<String>>;
 
 /// Phase compositions: one column per phase, "mean ± SD" where the phase has an SD; oxides that no phase holds are left out.
 pub fn phases(p: &Project) -> Rows {
-    let mut rows = vec![std::iter::once("wt.%".to_string())
-        .chain(p.phases.iter().map(|e| if e.spots.is_empty() { e.phase.name.clone() } else { format!("{} (n = {})", e.phase.name, e.spots.len()) }))
+    let mut rows = vec![std::iter::once(if p.phases.iter().any(|e| e.sd.is_some()) { "wt.%, mean \u{b1} 1 SD" } else { "wt.%" }.to_string())
+        .chain(p.phases.iter().map(|e| if e.spots.is_empty() { e.phase.name.clone() } else { format!("{} (n = {}{})", e.phase.name, e.spots.len(), if e.any_edited() { "; edited by hand" } else { "" }) }))
         .collect::<Vec<_>>()];
     for i in (0..N).filter(|&i| p.phases.iter().any(|e| e.phase.comp[i] > 0.0)) {
         rows.push(
             std::iter::once(NAMES[i].to_string())
-                .chain(p.phases.iter().map(|e| match e.sd {
-                    Some(sd) => format!("{:.2} \u{b1} {:.2}", e.phase.comp[i], sd[i]),
+                .chain(p.phases.iter().map(|e| match e.sd_of(i) {
+                    Some(sd) => format!("{:.2} \u{b1} {:.2}", e.phase.comp[i], sd),
                     None => format!("{:.2}", e.phase.comp[i]),
                 }))
                 .collect(),
@@ -50,10 +50,20 @@ pub fn summary(p: &Project, r: &Results) -> Rows {
     rows
 }
 
+/// What the Monte Carlo draws vary: (phases with two or more analyses, phases with an entered SD, starting bulk).
+pub fn varied(p: &Project) -> (bool, bool, bool) {
+    let on = || p.phases.iter().filter(|e| e.phase.active);
+    (
+        on().any(|e| e.spots.len() >= 2),
+        on().any(|e| e.spots.len() < 2 && e.sd.is_some()),
+        p.charge.uncertain() && (p.charge.loads_known || p.charge.geometry.n_materials() == 1),
+    )
+}
+
 /// A Methods paragraph for a manuscript, from what this project actually used: the phases and their
 /// analyses, the oxides fitted and their basis, the scales, Monte Carlo and the melt Fe3+/total Fe.
-/// Empty when the fit that feeds restoration did not solve.
-pub fn methods(p: &Project, r: &Results) -> String {
+/// `left_out`: analyses of these phases that were excluded. Empty when the fit that feeds restoration did not solve.
+pub fn methods(p: &Project, r: &Results, left_out: usize) -> String {
     let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return String::new() };
     let list = |v: Vec<String>| match v.len() {
         0 => String::new(),
@@ -61,7 +71,7 @@ pub fn methods(p: &Project, r: &Results) -> String {
         n => format!("{} and {}", v[..n - 1].join(", "), v[n - 1]),
     };
     let phases = list(f.names.iter().map(|n| match p.phases.iter().find(|e| e.phase.name == *n).map(|e| e.spots.len()) {
-        Some(k) if k > 0 => format!("{n} (mean of {k} analyses)"),
+        Some(k) if k > 0 => format!("{n} (mean of {k} analyses{})", if p.phases.iter().any(|e| e.phase.name == *n && e.any_edited()) { ", some values entered by hand" } else { "" }),
         _ => format!("{n} (entered composition)"),
     }).collect());
     // Fitted rows that hold something: an oxide at zero everywhere says nothing in a Methods section.
@@ -69,7 +79,7 @@ pub fn methods(p: &Project, r: &Results) -> String {
     // Minor oxides fitted on rows of their own (NiO ...) count among the fitted oxides.
     let fitted = list((0..N).filter(|&i| held(i)).map(|i| NAMES[i].to_string()).chain(f.extra.iter().filter(|e| e.fitted).map(|e| e.name.clone())).collect());
     let mut s = format!(
-        "Phase proportions were calculated with Modalyx {} (Tiwari, 2026; https://doi.org/10.5281/zenodo.24786204) by least-squares mass balance of {phases} against the bulk composition of the charge as loaded. The fit ({}) used {fitted}, on the {} compositions",
+        "Phase proportions were calculated with Modalyx {} (Tiwari, 2026; https://doi.org/10.5281/zenodo.24786204) by non-negative least-squares mass balance of {phases} against the bulk composition of the charge as loaded. The fit ({}) used {fitted}, on the {} compositions",
         env!("CARGO_PKG_VERSION"),
         f.mode.label(),
         if f.dry_basis { "volatile-free (dry) recalculated" } else { "analysed" },
@@ -77,6 +87,9 @@ pub fn methods(p: &Project, r: &Results) -> String {
     let scaled: Vec<String> = (0..N).filter(|&i| held(i) && p.spec.scale[i] != 1.0).map(|i| format!("{} {}", NAMES[i], p.spec.scale[i])).collect();
     if !scaled.is_empty() {
         s += &format!(", with row scales of {}", list(scaled));
+    }
+    if left_out > 0 {
+        s += &format!("; {left_out} further {} of these phases {} excluded (give the reason)", if left_out == 1 { "analysis" } else { "analyses" }, if left_out == 1 { "was" } else { "were" });
     }
     s += &format!(". The sum of yields is {:.3} and the RMSE {:.3} wt.%.", f.sum_y, f.rmse);
     // A layered charge: its bulk is the weighed loads, or, when the loads are unknown, a fitted mixture.
@@ -96,12 +109,28 @@ pub fn methods(p: &Project, r: &Results) -> String {
     if let Some(fe) = f.fe_pct {
         s += &format!(" Iron was not fitted; the apparent Fe deficit, the share of the loaded Fe that the phases do not account for, is {fe:.1} %.");
     }
-    if let Some(Ok(_)) = &r.mc {
+    if let Some(Ok(m)) = &r.mc {
         s += &format!(
-            " Uncertainties are 68 % intervals of {} Monte Carlo draws (seed {}), in which each phase composition varied within {}.",
-            p.draws,
+            " The 95 % interval of the Fe deficit is {:.1} to {:.1} % ({} Monte Carlo draws, seed {}; intervals of the modes are 68 %). In each draw {}the starting composition {}.",
+            m.fe_pct.lo95,
+            m.fe_pct.hi95,
+            m.attempted,
             p.seed,
-            if p.mc_single { "the standard deviation of its analyses (one analysis per phase in each draw)" } else { "the standard error of its mean" }
+            {
+                let (analysed, typed, _) = varied(p);
+                let mut t = String::new();
+                if analysed {
+                    t += &format!("the composition of each phase with two or more analyses varied within {}, ", if p.mc_single { "the standard deviation of its analyses (one analysis per phase)" } else { "the standard error of its mean" });
+                }
+                if typed {
+                    t += "the composition of each phase with an entered standard deviation varied within it, ";
+                }
+                if !t.is_empty() {
+                    t += "and ";
+                }
+                t
+            },
+            if varied(p).2 { "and weighed masses varied within their entered standard deviations" } else { "was held fixed" }
         );
     }
     if p.melt.is_some() {
@@ -191,15 +220,26 @@ mod tests {
         assert_eq!((ph.len(), ph[1][0].as_str(), ph[1][1].as_str(), ph[1][2].as_str()), (7, "SiO2", "60.00", "40.00 \u{b1} 0.25"));
         assert!(ph[6][2].starts_with("forsterite (Fo "), "{:?}", ph[6]);
         let md = markdown(&ph);
-        assert!(md.starts_with("| wt.% | Melt | Olivine |\n| --- | --- | --- |\n| SiO2 | 60.00 | 40.00 \u{b1} 0.25 |"));
+        assert!(md.starts_with("| wt.%, mean \u{b1} 1 SD | Melt | Olivine |\n| --- | --- | --- |\n| SiO2 | 60.00 | 40.00 \u{b1} 0.25 |"));
         assert!(super::latex(&ph).contains("SiO$_{\\mathrm{2}}$ & 60.00 & 40.00 $\\pm$ 0.25 \\\\"));
         let tex = latex(&ph);
-        assert!(tex.contains("wt.\\% & Melt & Olivine \\\\\n\\midrule") && tex.contains("40.00 $\\pm$ 0.25"));
-        assert!(tsv(&ph).starts_with("wt.%\tMelt\tOlivine\nSiO2\t60.00\t40.00 \u{b1} 0.25\n"));
+        assert!(tex.contains("wt.\\%, mean $\\pm$ 1 SD & Melt & Olivine \\\\\n\\midrule") && tex.contains("40.00 $\\pm$ 0.25"));
+        assert!(tsv(&ph).starts_with("wt.%, mean \u{b1} 1 SD\tMelt\tOlivine\nSiO2\t60.00\t40.00 \u{b1} 0.25\n"));
         let s = summary(p, &mb_core::project::run(p, false));
         assert_eq!((s[1][1].as_str(), s[2][1].as_str(), s[3][1].as_str(), s[5][1].as_str()), ("0.600", "0.360", "0.960", "23.3"));
         // The Methods paragraph names the version, the phases with their analyses and the Fe deficit.
-        let m = methods(p, &mb_core::project::run(p, false));
-        assert!(m.contains(env!("CARGO_PKG_VERSION")) && m.contains("Melt (") && m.contains("deficit") && m.contains("23.3 %") && !m.contains("Monte Carlo"), "{m}");
+        let m = methods(p, &mb_core::project::run(p, false), 2);
+        assert!(m.contains(env!("CARGO_PKG_VERSION")) && m.contains("Melt (") && m.contains("deficit") && m.contains("23.3 %") && !m.contains("Monte Carlo") && m.contains("2 further analyses"), "{m}");
+        // Monte Carlo: the paragraph says whether the starting composition varied.
+        let m = methods(p, &mb_core::project::run(p, true), 0);
+        assert!(m.contains("95 % interval") && m.contains("starting composition was held fixed"), "{m}");
+        p.charge.materials[0].sd[0] = 0.3;
+        let m = methods(p, &mb_core::project::run(p, true), 0);
+        assert!(m.contains("starting composition and weighed masses varied"), "{m}");
+        // A value typed over a mean loses its SD and is marked.
+        p.phases[1].spots = vec![p.phases[1].phase.comp; 3];
+        p.phases[1].phase.comp[0] = 41.0;
+        let ph = phases(p);
+        assert_eq!((ph[0][2].as_str(), ph[1][2].as_str()), ("Olivine (n = 3; edited by hand)", "41.00"));
     }
 }

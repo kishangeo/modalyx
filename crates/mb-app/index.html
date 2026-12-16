@@ -18,23 +18,40 @@
     html, body { margin: 0; height: 100%; overflow: hidden; }
     canvas { width: 100%; height: 100%; }
     #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 18px system-ui, sans-serif; color: #93a1b5; background: #131820; }
+    #loading small { display: block; max-width: 300px; margin-top: 12px; font-size: 14px; line-height: 1.5; text-align: center; }
+    #loading i { display: block; width: 28px; height: 28px; margin: 0 auto 16px; border: 3px solid #2a3342; border-top-color: #35d0ba; border-radius: 50%; animation: turn 1s linear infinite; }
+    @keyframes turn { to { transform: rotate(360deg); } }
     #loading p { max-width: 600px; margin: 24px; line-height: 1.5; color: #e8edf4; }
     #loading a { color: #35d0ba; }
   </style>
 </head>
 <body>
   <canvas id="the_canvas_id"></canvas>
-  <!-- The program is about 6 MB to download; this shows until it runs, or says why it cannot (main.rs). -->
-  <div id="loading">Loading Modalyx…</div>
+  <!-- The program is about 5 MB to download (10 MB unpacked); this shows until it runs, or says why it cannot (main.rs). -->
+  <div id="loading"><div><i></i><div style="text-align: center">Loading Modalyx… <span id="part"></span></div><small>About 5 MB the first time: a few seconds, or up to two minutes on a slow mobile connection. After that it opens from this browser.</small></div></div>
   <script>
     // An error before the program runs (a download cut off on the way): say so instead of loading for ever.
     const failed = () => {
       const n = document.getElementById("loading");
       if (n && !n.querySelector("p")) n.innerHTML = '<p>Modalyx could not be loaded: the download was interrupted or the browser stopped it. <a href="">Reload the page</a> to try again, or <a href="../#download">download Modalyx</a> for Windows, macOS or Linux.</p>';
     };
-    // Capture: a script or preload that fails to load sends an error that does not bubble.
-    addEventListener("error", failed, true);
+    // Capture: a script that fails to load sends an error that does not bubble. A <link> (icon, manifest, preload) is
+    // not needed to run: without its preload the program is fetched again, and fails as a script or rejection.
+    addEventListener("error", e => { if (e.target.tagName !== "LINK") failed(); }, true);
     addEventListener("unhandledrejection", failed);
+    // How far the program has come, as a share of its unpacked size (tools/build_site.py writes the exact one).
+    const size = 10500000, get = fetch;
+    window.fetch = async (...a) => {
+      const r = await get(...a);
+      if (!r.ok || !r.body || !String(a[0].url || a[0]).endsWith("_bg.wasm")) return r;
+      let n = 0;
+      return new Response(r.body.pipeThrough(new TransformStream({ transform(part, out) {
+        n += part.byteLength;
+        const s = document.getElementById("part");
+        if (s) s.textContent = Math.min(99, Math.floor(100 * n / size)) + " %";
+        out.enqueue(part);
+      } })), r);
+    };
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   </script>
 </body>

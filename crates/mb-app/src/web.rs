@@ -31,7 +31,7 @@ pub fn start() {
         }
         // Unsaved work of the last visit, kept in this browser by `keep`.
         let stored = w.local_storage().ok().flatten().and_then(|s| s.get_item(KEPT).ok().flatten());
-        app.kept = stored.is_some();
+        app.kept = stored.clone().unwrap_or_default();
         if let Some(mut doc) = stored.and_then(|t| serde_json::from_str::<Doc>(&t).ok()) {
             rehint(&mut doc);
             app.doc = doc;
@@ -68,13 +68,10 @@ pub fn start() {
 const KEPT: &str = "modalyx-unsaved-project";
 
 /// Keeps the project in the browser while it has unsaved changes (None removes it), so a closed tab loses nothing.
-/// True when a copy is stored afterwards.
-pub fn keep(snap: Option<&str>) -> bool {
-    let Some(s) = eframe::web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else { return false };
+pub fn keep(snap: Option<&str>) {
+    let Some(s) = eframe::web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else { return };
     // Too large for the browser's storage (about 5 MB): better nothing than an older project.
     if snap.is_none_or(|t| s.set_item(KEPT, t).is_err()) {
         let _ = s.remove_item(KEPT);
-        return false;
     }
-    true
 }

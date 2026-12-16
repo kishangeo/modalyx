@@ -26,6 +26,9 @@ pub struct Spot {
     /// Diameter of the electron beam in micrometres, when the files give it.
     #[serde(default)]
     pub beam_um: Option<f64>,
+    /// Oxide cells of a table that are no number (`FeO "n.a."`) though other rows have one there: they count as 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
 }
 
 /// Beam diameter (um) set for one point: `$XM_AP_PROBE_DIAMETER%0` of its `Pos_000N/data001.cnd`.
@@ -40,6 +43,16 @@ impl Spot {
     pub fn comp(&self) -> Comp {
         comp::from_pairs(self.oxides.iter().map(|(k, v)| (k.as_str(), *v)))
     }
+    /// What to say about cells that could not be read.
+    pub fn unread_note(&self) -> Option<String> {
+        (!self.unread.is_empty()).then(|| format!("has no number for {}, which counts as 0", self.unread.join(", ")))
+    }
+}
+
+/// The usual marks for "below detection": these are zeros, not unreadable cells.
+fn below_detection(cell: &str) -> bool {
+    let c = cell.to_lowercase().replace(['.', ' '], "");
+    c.starts_with('<') || c.chars().all(|c| "-\u{2013}\u{2014}".contains(c)) || ["bdl", "bd", "dl", "lod", "nd", "tr"].contains(&c.as_str())
 }
 
 /// Split a line on whitespace, keeping "quoted strings" as one field.
@@ -168,14 +181,10 @@ enum Col {
     Ignored,
 }
 
-/// `mass_only`: a JEOL `*_all.csv`, where only the `(Mass%)` columns are oxide wt.%.
+/// `mass_only`: a table with `(Mass%)` headers (a JEOL `*_all.csv`), where only those columns are oxide wt.%;
+/// point, sample, total, time and stage columns carry no unit there and are read as in any table.
 fn column(header: &str, mass_only: bool) -> Col {
     let lower = header.to_ascii_lowercase();
-    let name = match header.strip_suffix("(Mass%)") {
-        Some(n) => n,
-        None if mass_only && !matches!(lower.as_str(), "point" | "comment" | "x" | "y" | "z") => return Col::Ignored,
-        None => header,
-    };
     // Spaces do not matter: "DataSet / Point" and "Sample Name" are the same columns.
     match lower.trim_end_matches("(mass%)").replace(' ', "").as_str() {
         "no." | "no" | "point" | "spot" | "id" | "point#" | "#" => Col::No,
@@ -188,13 +197,27 @@ fn column(header: &str, mass_only: bool) -> Col {
         "y" => Col::Stage(1),
         "z" => Col::Stage(2),
         s if ["beam", "probe", "spot"].iter().any(|b| s.starts_with(b)) && ["diam", "size"].iter().any(|d| s.contains(d)) => Col::Beam,
-        _ => analyte(name).map_or(Col::Ignored, |a| Col::Oxide(a.to_string())),
+        _ if mass_only && !header.ends_with("(Mass%)") => Col::Ignored,
+        _ => analyte(header).map_or(Col::Ignored, |a| Col::Oxide(a.to_string())),
     }
 }
 
-fn split(l: &str) -> Vec<String> {
-    let sep = if l.contains('\t') { '\t' } else { ',' };
-    l.split(sep).map(|s| s.trim().trim_matches('"').trim().to_string()).collect()
+/// The cells of a line; a separator inside double quotes belongs to the cell.
+fn cells(l: &str, sep: char) -> Vec<String> {
+    let mut quoted = false;
+    l.trim_start_matches('\u{feff}')
+        .split(|c| {
+            quoted ^= c == '"';
+            c == sep && !quoted
+        })
+        .map(|s| s.trim().trim_matches('"').trim().to_string())
+        .collect()
+}
+
+/// What separates the cells of a table: tab, semicolon (the CSV of Excel where the comma is the decimal sign)
+/// or comma, whichever splits a header row into oxides.
+fn separator(text: &str) -> char {
+    ['\t', ';', ','].into_iter().find(|&sep| text.lines().any(|l| { let c = cells(l, sep); c.len() > 2 && is_header(&c) })).unwrap_or(',')
 }
 
 fn is_header(f: &[String]) -> bool {
@@ -205,7 +228,8 @@ fn is_header(f: &[String]) -> bool {
 /// ("" for a column that is ignored), for a preview before the import. Repeats are left out.
 pub fn table_columns(text: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vec![];
-    for h in text.lines().map(split).filter(|f| is_header(f)) {
+    let sep = separator(text);
+    for h in text.lines().map(|l| cells(l, sep)).filter(|f| is_header(f)) {
         let mass_only = h.iter().any(|c| c.ends_with("(Mass%)"));
         for name in h.iter().filter(|n| !n.is_empty()) {
             let role = match column(name, mass_only) {
@@ -215,7 +239,7 @@ pub fn table_columns(text: &str) -> Vec<(String, String)> {
                 Col::Group => "group".into(),
                 Col::Time => "date and time".into(),
                 Col::Total => "reported total".into(),
-                Col::Stage(k) => format!("stage {} (mm)", ["X", "Y", "Z"][k]),
+                Col::Stage(k) => format!("stage {} (mm; values above 1000 are taken as \u{b5}m)", ["X", "Y", "Z"][k]),
                 Col::Beam => "beam diameter (\u{b5}m)".into(),
                 Col::Oxide(a) => format!("{a} (wt.%)"),
                 Col::Ignored => String::new(),
@@ -233,9 +257,10 @@ pub fn table_columns(text: &str) -> Vec<(String, String)> {
 pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
     let (mut group, mut sample) = (String::new(), String::new());
     let mut header: Option<Vec<String>> = None;
-    let mut spots = vec![];
+    let mut spots: Vec<Spot> = vec![];
+    let sep = separator(text);
     for line in text.lines() {
-        let f = split(line);
+        let f = cells(line, sep);
         // A sheet can hold several blocks, each under its own header row.
         if is_header(&f) {
             header = Some(f);
@@ -260,7 +285,7 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
         let mut s = Spot { group: group.clone(), sample: sample.clone(), source: source.to_string(), ..Default::default() };
         let mut xyz = [f64::NAN; 3];
         for (name, cell) in h.iter().zip(&f) {
-            let num = cell.parse::<f64>().ok();
+            let num = crate::comp::number(cell);
             match column(name, mass_only) {
                 Col::No => s.no = cell.parse().unwrap_or(spots.len() as u32 + 1),
                 Col::Comment => s.comment = cell.clone(),
@@ -273,6 +298,8 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
                 Col::Oxide(a) => {
                     if let Some(v) = num {
                         s.oxides.push((a, v));
+                    } else if !below_detection(cell) {
+                        s.unread.push(format!("{a} \"{cell}\""));
                     }
                 }
                 Col::Sample | Col::Group | Col::Ignored => {}
@@ -292,6 +319,17 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
             s.stage = Some(xyz);
         }
         spots.push(s);
+    }
+    // An oxide without a number in any row was not analysed: nothing to warn about.
+    let read: std::collections::BTreeSet<String> = spots.iter().flat_map(|s| s.oxides.iter().map(|o| o.0.clone())).collect();
+    for s in &mut spots {
+        s.unread.retain(|u| u.split(" \"").next().is_some_and(|a| read.contains(a)));
+    }
+    // No stage travels a metre: positions beyond 1000 are micrometres.
+    if spots.iter().filter_map(|s| s.stage).flatten().any(|v| v.abs() > 1000.0) {
+        for v in spots.iter_mut().filter_map(|s| s.stage.as_mut()).flatten() {
+            *v /= 1000.0;
+        }
     }
     spots
 }
@@ -318,6 +356,31 @@ mod tests {
     }
 
     #[test]
+    fn cells_that_are_no_number_are_named() {
+        let s = parse_table("Sample,SiO2,Al2O3,FeO,MgO,CaO,Cr2O3,NiO\nA,50,15,9,8,11,0.2,n.a.\nB,50,15,n.a.,8,11,bdl,n.a.\nC,50,15,#VALUE!,NaN,11,<0.02,\nD,50,15,9,8,,-,n.a.\n", "t");
+        assert_eq!(s.iter().map(|s| s.unread.len()).collect::<Vec<_>>(), [0, 1, 2, 0]);
+        assert!(s[1].unread_note().unwrap().contains("FeO \"n.a.\"") && s[2].total == 76.0);
+    }
+
+    #[test]
+    fn mass_percent_headers_keep_total_and_sample() {
+        let t = "DataSet/Point,Comment,SiO2(Mass%),MgO(Mass%),FeO(Mass%),SiO2(Mole%),Total,X,Y,Z\nA7,ol,39.65,45.0,15.3,30.1,97.1,1,2,3\n";
+        let s = parse_table(t, "t");
+        assert_eq!((s[0].total, s[0].sample.as_str(), s[0].oxides.len(), s[0].stage), (97.1, "A7", 3, Some([1.0, 2.0, 3.0])));
+        let cols = table_columns(t);
+        assert!(cols.iter().any(|c| c.1 == "reported total") && cols.iter().any(|c| c.0 == "SiO2(Mole%)" && c.1.is_empty()));
+    }
+
+    #[test]
+    fn reads_semicolons_decimal_commas_and_quoted_cells() {
+        let t = "\u{feff}Point;Comment;SiO2;MgO;FeO;Total;X;Y;Z\r\n1;ol, core;39,62;44,5;15,31;99,43;12345;20110;55\r\n";
+        let s = parse_table(t, "t");
+        assert_eq!((s[0].comment.as_str(), s[0].oxides[0].1, s[0].total, s[0].stage), ("ol, core", 39.62, 99.43, Some([12.345, 20.11, 0.055])));
+        let s = parse_table("Point,Comment,SiO2,MgO,FeO\n1,\"ol; core, rim\",40,45,15\n", "t");
+        assert_eq!((s[0].comment.as_str(), s[0].oxides[0].1), ("ol; core, rim", 40.0));
+    }
+
+    #[test]
     fn reads_the_beam_diameter() {
         assert_eq!(beam_diameter("$XM_AP_MODE%0 1\n$XM_AP_PROBE_DIAMETER%0 20.0\n"), Some(20.0));
         assert_eq!((beam_diameter("$XM_AP_PROBE_DIAMETER%0 0.0"), beam_diameter("")), (None, None));
@@ -338,7 +401,7 @@ mod tests {
         assert_eq!(s[0].time, "03/12/2026");
         let cols = table_columns(t);
         let role = |h: &str| cols.iter().find(|c| c.0 == h).map(|c| c.1.as_str());
-        assert_eq!((role("SiO2 wt%"), role("Si WT%"), role("Beam X"), role("X"), role("Point#")), (Some("SiO2 (wt.%)"), Some(""), Some(""), Some("stage X (mm)"), Some("point number")));
+        assert_eq!((role("SiO2 wt%"), role("Si WT%"), role("Beam X"), role("X"), role("Point#")), (Some("SiO2 (wt.%)"), Some(""), Some(""), Some("stage X (mm; values above 1000 are taken as \u{b5}m)"), Some("point number")));
         let cols = table_columns("DataSet / Point,Sample Name,SiO2
 ");
         assert_eq!((cols[0].1.as_str(), cols[1].1.as_str()), ("sample name", "sample name"));

@@ -30,6 +30,50 @@ pub struct PhaseEntry {
     pub minor: Vec<(String, f64, Option<f64>, usize)>,
 }
 
+impl PhaseEntry {
+    /// Component `i` was typed over the mean of the analyses, so their SD does not belong to it.
+    pub fn edited(&self, i: usize) -> bool {
+        // A box left with Tab rounds its value to four decimals: that is no edit.
+        !self.spots.is_empty() && (crate::comp::mean(&self.spots)[i] - self.phase.comp[i]).abs() > 1e-4
+    }
+
+    pub fn any_edited(&self) -> bool {
+        (0..crate::comp::N).any(|i| self.edited(i))
+    }
+
+    /// A total no real analysis of this phase has: a mistyped oxide. Wide limits, since magnetite (93 wt.% as FeOT)
+    /// and hydrous glasses are fine; None for phases whose total is not bound to 100.
+    pub fn total_doubt(&self) -> Option<String> {
+        let low = match crate::qc::class_of(&self.choice) {
+            crate::qc::Class::Nam => 85.0,
+            crate::qc::Class::Hydrous => 75.0,
+            _ if self.choice == "Silicate glass/melt" => 75.0,
+            _ => 0.0,
+        };
+        let t = crate::comp::total(&self.phase.comp);
+        // Metal and sulfide written as oxides total well above 100.
+        let high = if matches!(self.choice.as_str(), "Metal/alloy" | "Sulfide") { f64::MAX } else { 105.0 };
+        (t < low || t > high).then(|| format!("{} totals {t:.2} wt.%", self.phase.name))
+    }
+
+    /// SD of component `i`; None for one typed over the mean.
+    pub fn sd_of(&self, i: usize) -> Option<f64> {
+        self.sd.filter(|_| !self.edited(i)).map(|s| s[i])
+    }
+
+    /// The analyses as Monte Carlo draws them: a component typed over the mean keeps the typed value.
+    fn drawn(&self) -> Vec<Comp> {
+        let own: Vec<usize> = (0..crate::comp::N).filter(|&i| self.edited(i)).collect();
+        let mut spots = self.spots.clone();
+        for s in &mut spots {
+            for &i in &own {
+                s[i] = self.phase.comp[i];
+            }
+        }
+        spots
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Meta {
     pub run_id: String,
@@ -149,7 +193,7 @@ pub fn run(p: &Project, with_mc: bool) -> Results {
     if let Some(f) = source {
         out.restore = Some(restore(f, &phases, p.melt));
         if with_mc {
-            let spots: Vec<Vec<Comp>> = p.phases.iter().map(|e| e.spots.clone()).collect();
+            let spots: Vec<Vec<Comp>> = p.phases.iter().map(PhaseEntry::drawn).collect();
             let sds: Vec<Option<Comp>> = p.phases.iter().map(|e| e.sd).collect();
             // Solved load fractions have no weighed bulk to perturb: the bulk stays fixed then.
             let draw = |rng: &mut mc::Rng| p.charge.draw(rng);
@@ -209,6 +253,11 @@ pub fn melt_norms(p: &Project) -> Vec<(String, Norm)> {
         .collect()
 }
 
+/// Why the fit should not be reported as it stands: an impossible phase total first, then `Fit::doubt`.
+pub fn doubt(p: &Project, f: &crate::balance::Fit) -> Option<String> {
+    f.idx.iter().find_map(|&j| p.phases.get(j)?.total_doubt()).or_else(|| f.doubt())
+}
+
 /// Plain CSV report: opens directly in Excel.
 pub fn report_csv(p: &Project, r: &Results) -> String {
     csv(report_rows(p, r))
@@ -230,14 +279,16 @@ pub fn csv(rows: impl IntoIterator<Item = Vec<String>>) -> String {
 
 pub const SOFTWARE: &str = concat!("mb-core ", env!("CARGO_PKG_VERSION"));
 
+/// The program as named in exports, with the DOI of all versions.
+pub const CITE: &str = concat!("Modalyx ", env!("CARGO_PKG_VERSION"), " (Tiwari, 2026; https://doi.org/10.5281/zenodo.24786204)");
+
 /// The report as rows of cells: the CSV and the Excel export are both written from this.
 pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
     let mut s: Vec<Vec<String>> = vec![];
     let mut line = |cells: Vec<String>| s.push(cells);
     line(vec!["Phase mass balance and Fe deficit report".into()]);
-    line(vec!["Author".into(), "Modalyx user".into()]);
     // The version that calculated this report, not the one that first saved the project.
-    line(vec!["Software".into(), SOFTWARE.into()]);
+    line(vec!["Software".into(), CITE.into()]);
     for (k, v) in [
         ("Run ID", &p.meta.run_id),
         ("Pressure", &p.meta.pressure),
@@ -268,8 +319,16 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
         }
         Err(e) => line(vec!["Bulk error".into(), e.clone()]),
     }
+    if p.charge.uncertain() {
+        for m in p.charge.materials.iter().take(p.charge.geometry.n_materials()) {
+            line(std::iter::once(format!("1 SD of {} (entered, wt.%)", m.name)).chain(m.sd.iter().map(|v| num(*v))).collect());
+        }
+        if p.charge.geometry.n_materials() > 1 {
+            line(vec!["1 SD of each weighed mass".into(), num(p.charge.weigh_sd)]);
+        }
+    }
     for e in &p.phases {
-        line(std::iter::once(format!("{} [{}; n={}]", e.phase.name, e.choice, e.spots.len()))
+        line(std::iter::once(format!("{} [{}; n={}{}]", e.phase.name, e.choice, e.spots.len(), if e.any_edited() { "; edited by hand" } else { "" }))
             .chain(e.phase.comp.iter().map(|v| num(*v)))
             .collect());
     }
@@ -301,6 +360,9 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
             }
         };
         line(vec!["Status".into(), f.status.clone()]);
+        if let Some(why) = doubt(p, f) {
+            line(vec!["Check this fit".into(), why]);
+        }
         line(vec!["Basis".into(), if f.dry_basis { "dry".into() } else { "wet".into() }]);
         line(vec!["Weighted SS".into(), num(f.wss)]);
         line(vec!["RMSE (fitted space)".into(), num(f.rmse)]);

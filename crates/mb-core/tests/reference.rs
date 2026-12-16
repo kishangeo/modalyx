@@ -38,6 +38,35 @@ fn hand_checked_fe_deficit() {
     close(f.fe_d, 4.0, 1e-12);
     close(f.fe_pct.unwrap(), 23.2558139535, 1e-9);
     close(f.fe_elem, 4.0 * 55.845 / 71.844, 1e-12);
+    assert_eq!(f.doubt(), None);
+}
+
+/// Experiment C321 of Krawczynski and Grove (2012), from the analyses published with LIME (Prissel et al., 2023,
+/// doi:10.1029/2023GC011234, Table 1: glass 91 +/- 1, orthopyroxene 5 +/- 2, olivine 4 +/- 1 wt.%).
+#[test]
+fn published_experiment_agrees_with_lime() {
+    let c = |v: [f64; 9]| from_pairs(["SiO2", "TiO2", "Al2O3", "Cr2O3", "FeOT", "MnO", "MgO", "CaO", "Na2O"].into_iter().zip(v));
+    let bulk = c([35.8, 13.5, 7.11, 0.74, 22.0, 0.24, 12.5, 7.74, 0.31]);
+    let phases = [
+        phase("glass", c([35.1007, 14.4107, 7.4353, 0.7278, 22.7563, 0.2509, 10.7533, 8.3633, 0.3521])),
+        phase("opx", c([52.3621, 1.5922, 4.1397, 0.8180, 13.8200, 0.1875, 26.0036, 1.9461, 0.0517])),
+        phase("olivine", c([37.6883, 0.2285, 0.1174, 0.4041, 22.2633, 0.1772, 39.0450, 0.2645, 0.0])),
+    ];
+    let f = fit(&bulk, &phases, &Spec::default(), Mode::Wet).unwrap();
+    for (m, (lime, sd)) in f.modes.iter().zip([(91.0, 1.0), (5.0, 2.0), (4.0, 1.0)]) {
+        assert!((100.0 * m - lime).abs() <= 2.0 * sd, "{:?}", f.modes);
+    }
+    assert!((0.99..1.01).contains(&f.sum_y) && f.fe_pct.unwrap().abs() < 5.0);
+}
+
+#[test]
+fn a_mistyped_starting_composition_is_not_called_solved() {
+    let (mut bulk, phases, spec) = hand_case();
+    bulk[FE] = 0.001;
+    assert!(fit(&bulk, &phases, &spec, Mode::Wet).unwrap().doubt().is_some());
+    let (mut bulk, phases, spec) = hand_case();
+    bulk[0] += 30.0;
+    assert!(fit(&bulk, &phases, &spec, Mode::Wet).unwrap().doubt().is_some());
 }
 
 #[test]

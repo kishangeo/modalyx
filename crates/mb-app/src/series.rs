@@ -39,7 +39,7 @@ impl Run {
     fn status(&self) -> String {
         match (&self.results.bulk, self.results.fits.iter().find(|(m, _)| *m == self.project.source)) {
             (Err(e), _) => e.clone(),
-            (_, Some((_, Ok(f)))) => f.status.clone(),
+            (_, Some((_, Ok(f)))) => project::doubt(&self.project, f).map_or_else(|| f.status.clone(), |why| format!("Check: {why}")),
             (_, Some((_, Err(e)))) => e.clone(),
             _ => "not calculated".into(),
         }
@@ -148,7 +148,7 @@ pub(crate) fn runs_of(name: &str, body: &[u8]) -> Result<Vec<Run>, String> {
         return Ok(file.runs.into_iter().map(|(f, p)| Run::new(&f, p)).collect());
     }
     serde_json::from_slice::<Doc>(body)
-        .map(|doc| vec![Run { doc: body.to_vec(), ..Run::new(name, doc.project) }]).map_err(|e| format!("{} is not a project file: {e}", file_name(name)))
+        .map(|doc| vec![Run { doc: body.to_vec(), ..Run::new(name, doc.project) }]).map_err(|e| crate::io::not_a_project(name, &e))
 }
 
 /// One row per project for Thermobar (Wieser et al. 2022): run, P in kbar and T in K from the run details,
@@ -259,12 +259,29 @@ impl App {
                 self.status = format!("Opened the run series {} ({} runs).", file_name(name), self.series.len());
             }
             Ok(runs) => {
-                self.series.extend(runs);
                 self.tab = Tab::Series;
-                self.status = format!("Added {} to the run series as run {}.", file_name(name), self.series.len());
+                for r in runs {
+                    self.push_run(r, file_name(name));
+                }
             }
             Err(e) => self.status = e,
         }
+    }
+
+    /// The same project twice would only draw one point over the other.
+    fn push_run(&mut self, run: Run, what: &str) {
+        let text = |p: &Project| serde_json::to_string(p).unwrap_or_default();
+        self.status = if let Some(k) = self.series.iter().position(|r| text(&r.project) == text(&run.project)) {
+            // A run of a saved series comes without its analyses: the project file brings them.
+            let fuller = self.series[k].doc.is_empty() && !run.doc.is_empty();
+            if fuller {
+                self.series[k] = run;
+            }
+            format!("{}: {what} is already in the run series, as run {}.", if fuller { "Run updated" } else { "Not added" }, k + 1)
+        } else {
+            self.series.push(run);
+            format!("Added {what} to the run series as run {}.", self.series.len())
+        };
     }
 
     pub(crate) fn ui_series(&mut self, ui: &mut egui::Ui) {
@@ -274,10 +291,9 @@ impl App {
                 self.pick(Pick::Series, ui.ctx());
             }
             if ui.button("Add the open project").on_hover_text("Adds the project you are working on, as it is now.").clicked() {
-                let name = self.path.clone().unwrap_or_else(|| "open project".into());
+                let name = self.path.clone().unwrap_or_else(|| "this project (no Run ID)".into());
                 let doc = serde_json::to_vec(&self.doc).unwrap_or_default();
-                self.series.push(Run { doc, ..Run::new(&name, self.doc.project.clone()) });
-                self.status = format!("Added the open project to the run series as run {}.", self.series.len());
+                self.push_run(Run { doc, ..Run::new(&name, self.doc.project.clone()) }, "the open project");
             }
             if !self.series.is_empty() {
                 if ui.button("Sort by run name").clicked() {
@@ -300,14 +316,16 @@ impl App {
                     save_text("runs.modalyx-series", serde_json::to_string_pretty(&file).unwrap_or_default());
                 }
                 if ui.add(crate::theme::danger(ui, "Clear")).clicked() {
-                    self.series.clear();
+                    self.cleared = std::mem::take(&mut self.series);
                 }
+            } else if !self.cleared.is_empty() && ui.button(format!("Bring back the cleared runs ({})", self.cleared.len())).clicked() {
+                self.series = std::mem::take(&mut self.cleared);
             }
         });
         if self.series.is_empty() {
             theme::card(ui, "Compare runs", |ui| {
                 ui.label("Add the saved projects of a set of experiments to see their results in one table: Fe deficit, sum of yields, fit quality and the mode of every phase.");
-                ui.label("A chart then shows any of these against temperature, pressure or duration, read from the run details on the Charge page and brought to one unit (\u{b0}C, GPa, h). Against the melt's MgO or the melt fraction it is a Harker diagram of the liquid line of descent. Runs with analyses behind their phase means get Monte Carlo error bars.");
+                ui.label("A chart then shows any of these against temperature, pressure or duration, read from the run details on the Charge page and brought to one unit (\u{b0}C, GPa, h). Against the melt's MgO or the melt fraction it is a Harker diagram of the liquid line of descent. Runs whose phases are means of several analyses, or have entered standard deviations, get Monte Carlo error bars.");
                 ui.add_space(4.0);
                 ui.label(RichText::new("Each project is calculated as it was saved, with the fit it uses for restoration. The series is not stored in the project file.").color(c.weak));
             });
@@ -315,9 +333,9 @@ impl App {
         }
         let cols = columns(&self.series);
         let (mut remove, mut open) = (None, None);
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        crate::theme::page(ui, egui::ScrollArea::vertical(), |ui| {
             // The table scrolls sideways on its own: the chart below keeps the width of the page.
-            egui::ScrollArea::horizontal().id_salt("series table").show(ui, |ui| theme::card(ui, "", |ui| {
+            crate::theme::wide(ui, "series table", |ui| theme::card(ui, "", |ui| {
                 egui::Grid::new("series").striped(true).show(ui, |ui| {
                     for h in ["", "Run", "Pressure", "Temperature", "Duration", "Fit", "Status"] {
                         crate::theme::head(ui, h);
@@ -342,7 +360,9 @@ impl App {
                         }
                         ui.label(r.project.source.label());
                         let status = r.status();
-                        if r.fit().is_some() {
+                        if status.starts_with("Check: ") {
+                            ui.colored_label(theme::pal(ui).warn, "Check").on_hover_text(status);
+                        } else if r.fit().is_some() {
                             ui.label(status);
                         } else {
                             ui.colored_label(ui.visuals().error_fg_color, "not solved").on_hover_text(status);
@@ -361,13 +381,16 @@ impl App {
             ui.add_space(10.0);
             self.series_x = self.series_x.min(X_AXES.len() - 1);
             self.series_y = self.series_y.min(cols.len() - 1);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Chart:");
                 crate::theme::combo("series y").selected_text(crate::theme::sci(ui, &cols[self.series_y].0)).show_ui(ui, |ui| {
                     for (k, (name, ..)) in cols.iter().enumerate() {
                         crate::theme::pick(ui, &mut self.series_y, k, crate::theme::sci(ui, name));
                     }
                 });
+                if crate::theme::narrow(ui) {
+                    ui.end_row();
+                }
                 ui.label("against");
                 crate::theme::combo("series x").selected_text(X_AXES[self.series_x]).show_ui(ui, |ui| {
                     for (k, name) in X_AXES.iter().enumerate() {
@@ -406,7 +429,7 @@ impl App {
             {
                 {
                     use egui_plot::{Line, Plot, PlotPoint, Points, Text};
-                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(crate::theme::sci(ui, &cols[self.series_y].0)).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick);
+                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(crate::theme::sci(ui, &cols[self.series_y].0)).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick);
                     if ax == 0 {
                         // The order of the rows is not a quantity: no grid lines between the runs.
                         plot = plot.show_grid([false, true]).x_axis_formatter(move |mark, _| {
@@ -466,7 +489,7 @@ impl App {
                 ui.label(RichText::new(format!("The modes of each run as bands that add up to 100 wt.%, the melt at the bottom, against {}: where a phase comes in or goes out and what melting consumes. Runs without that value or without a solved fit are left out.", X_AXES[ax][..1].to_lowercase() + &X_AXES[ax][1..])).size(13.0).color(c.weak));
                 let cycle = crate::spots::colour_cycle(self.dark);
                 let labels: Vec<String> = runs.iter().map(|r| r.label.clone()).collect();
-                let mut plot = Plot::new("stacked modes").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).include_y(0.0).include_y(100.0).x_axis_label(X_AXES[ax]).y_axis_label("Mode (wt.%)").legend(egui_plot::Legend::default());
+                let mut plot = Plot::new("stacked modes").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).include_y(0.0).include_y(100.0).x_axis_label(X_AXES[ax]).y_axis_label("Mode (wt.%)").legend(egui_plot::Legend::default());
                 // Hover anywhere in a band gives that phase's own mode at the nearest run, not the top of its band.
                 let (hn, hs, hl) = (names.clone(), stack.clone(), labels.clone());
                 plot = plot.label_formatter(move |_, v| {
@@ -514,7 +537,7 @@ impl App {
                 ui.add_space(14.0);
                 theme::section(ui, "Phase assemblages in P\u{2013}T");
                 ui.label(RichText::new("Each run with a temperature and a pressure among its run details, labelled with the phases of its fit (modes above 0.5 wt.%; Ol olivine, Cpx clinopyroxene and the other abbreviations of Whitney & Evans 2010). The larger the marker, the more melt.").size(13.0).color(c.weak));
-                let plot = Plot::new("pt chart").label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]);
+                let plot = Plot::new("pt chart").label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]);
                 // Runs all at one pressure (or temperature) would leave a range of zero, which the plot stretches to hundreds.
                 let (lo, hi) = pt.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q.0), lo[1].min(q.1)], [hi[0].max(q.0), hi[1].max(q.1)]));
                 let plot = plot.include_x(lo[0] - 25.0).include_x(hi[0] + 25.0).include_y(lo[1] - 0.25).include_y(hi[1] + 0.25);
@@ -706,6 +729,6 @@ mod tests {
         // A run of a saved series has no project file to open; a project file keeps its analyses for "open".
         assert!(app.series[1].doc.is_empty() && workbook(&app.series).unwrap().starts_with(b"PK"));
         app.add_run("C:/runs/one.modalyx", &serde_json::to_vec(&app.doc).unwrap());
-        assert_eq!((app.series[2].path.as_str(), app.series[2].doc.is_empty()), ("C:/runs/one.modalyx", false));
+        assert_eq!((app.series.len(), app.series[0].path.as_str(), app.series[0].doc.is_empty()), (2, "C:/runs/one.modalyx", false));
     }
 }

@@ -73,7 +73,7 @@ fn report(args: &[String]) -> Result<(), String> {
     if let Some(out) = out {
         write_xlsx(out, &doc, &r)?;
     }
-    print!("{}", project::report_csv(&doc.project, &r));
+    print!("{}", project::csv(crate::spots::report_rows(&doc, &r)));
     Ok(())
 }
 
@@ -114,7 +114,7 @@ fn import(args: &[String]) -> Result<(), String> {
             s.total,
             choice,
             mb_core::mineral::name(&choice, &s.comp()).unwrap_or_default(),
-            mb_core::mineral::warning(&choice, &s.comp()).unwrap_or_default(),
+            s.unread_note().into_iter().chain(mb_core::mineral::warning(&choice, &s.comp())).collect::<Vec<_>>().join("; ").replace('"', "'"),
             s.beam_um.map_or(String::new(), |b| b.to_string()),
             qc::total_flag(&choice, s.total).label(),
             formula::mg_number(&s.comp()).map_or(String::new(), |m| format!("{m:.1}")),

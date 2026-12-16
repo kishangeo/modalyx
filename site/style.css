@@ -74,7 +74,7 @@ footer { padding: 36px 0 48px; color: var(--muted); font-size: 14px; }
 .manual figure img { border: 1px solid var(--line); border-radius: 6px; }
 @media (max-width: 800px) {
   header h1 { font-size: 32px; }
-  .feature, .feature:nth-child(even), .grid { grid-template-columns: 1fr; }
+  .feature, .feature:nth-child(even), .grid { grid-template-columns: minmax(0, 1fr); }
   .steps { grid-template-columns: 1fr 1fr; }
   .feature:nth-child(even) .text { order: 0; }
   .manual { grid-template-columns: 1fr; }

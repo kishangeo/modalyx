@@ -108,7 +108,7 @@ pub fn run(
     let np = central.idx.len();
     let varies = |j: usize| spots.get(j).map_or(0, |s| s.len()) >= 2 || matches!(sds.get(j), Some(Some(_)));
     if bulk_draw.is_none() && !central.idx.iter().any(|&j| varies(j)) {
-        return Err("Nothing to propagate: Monte Carlo needs at least one phase with two or more approved analyses or an entered SD.".into());
+        return Err("Nothing to propagate: Monte Carlo needs a phase with two or more approved analyses, or an entered standard deviation: of a typed phase on the Phases page, or of the starting composition on the Charge page".into());
     }
     let mut rng = Rng(seed);
     let mut modes = vec![vec![]; np];
@@ -162,11 +162,14 @@ pub fn run(
         "Indistinguishable from zero (95 % interval spans zero); this is not a demonstration of closure".to_string()
     };
     let mut notes = vec![];
+    // With every phase held fixed the note about the held phases says it all.
+    if central.idx.iter().any(|&j| varies(j)) {
     notes.push(if single {
         "One analysis per phase and draw: the intervals show the effect of phase heterogeneity and are wider than the uncertainty of the means.".to_string()
     } else {
         "Intervals describe uncertainty in the phase means, not phase heterogeneity.".to_string()
     });
+    }
     let fixed: Vec<&str> = central
         .idx
         .iter()

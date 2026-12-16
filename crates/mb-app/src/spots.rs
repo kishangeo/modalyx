@@ -8,7 +8,7 @@ use eframe::egui::{self, RichText};
 use egui_extras::{Column, TableBuilder};
 use mb_core::comp::NAMES;
 use mb_core::qc::{self, TotalFlag};
-use mb_core::{bse, formula};
+use mb_core::{bse, formula, project::{self, PhaseEntry}};
 use std::collections::BTreeSet;
 
 pub(crate) const QUICK: [&str; 7] = ["All analyses", "Unassigned", "Ambiguous (mineral or glass)", "Outside the total rule", "Outliers and formula", "Included", "Excluded"];
@@ -28,27 +28,57 @@ pub(crate) enum Key {
     Oxide(String),
 }
 
-/// Included outliers and formula misfits with no note: they go into the phase means unless someone looks at them.
+/// Included outliers, formula misfits and analyses with unreadable cells, with no note: they go into the phase means unless someone looks at them.
 pub(crate) fn to_review(spots: &[SpotRow]) -> Vec<usize> {
     outlier_flags(spots).iter().enumerate().filter(|(i, f)| (f.is_some() || misfit(&spots[*i])) && spots[*i].include && spots[*i].reason.trim().is_empty()).map(|(i, _)| i).collect()
 }
 
-/// The analysis does not fit the mineral formula of the phase it is named as.
+/// Goes into a phase mean: ticked, and named as a phase of the charge.
+pub(crate) fn feeds_mean(r: &SpotRow) -> bool {
+    r.include && r.phase != "Unidentified" && r.phase != qc::STANDARD
+}
+
+/// What to say when an analysis is ticked again whose note, perhaps written when it was excluded, still marks it as reviewed.
+pub(crate) fn put_back(r: &SpotRow) -> Option<String> {
+    let note = r.reason.trim();
+    (!note.is_empty()).then(|| format!("{} is included again. Its note \"{note}\" still marks it as reviewed: clear the note if it should be checked again.", r.spot.id()))
+}
+
+/// The analysis does not fit the mineral formula of the phase it is named as, or has a cell that could not be read.
 pub(crate) fn misfit(r: &SpotRow) -> bool {
-    mb_core::mineral::warning(&r.phase, &r.spot.comp()).is_some()
+    !r.spot.unread.is_empty() || mb_core::mineral::warning(&r.phase, &r.spot.comp()).is_some()
 }
 
 /// Of the analyses behind a phase mean: those still to review, and whether the included analyses of that phase
 /// and population are no longer the ones it was built from.
-pub(crate) fn mean_state(spots: &[SpotRow], ids: &[String], review: &[usize]) -> (BTreeSet<String>, bool) {
-    let ids: BTreeSet<String> = ids.iter().cloned().collect();
+pub(crate) fn mean_state(spots: &[SpotRow], e: &PhaseEntry, review: &[usize]) -> (BTreeSet<String>, bool) {
+    let ids: BTreeSet<String> = e.spot_ids.iter().cloned().collect();
     let Some(first) = spots.iter().find(|r| ids.contains(&r.spot.id())) else { return Default::default() };
     let now: BTreeSet<String> = spots
         .iter()
-        .filter(|r| r.include && r.phase != "Unidentified" && r.phase == first.phase && r.population.trim() == first.population.trim())
+        .filter(|r| feeds_mean(r) && r.phase == first.phase && r.population.trim() == first.population.trim())
         .map(|r| r.spot.id())
         .collect();
-    (review.iter().map(|&i| spots[i].spot.id()).filter(|id| ids.contains(id)).collect(), now != ids)
+    (review.iter().map(|&i| spots[i].spot.id()).filter(|id| ids.contains(id)).collect(), now != ids || first.phase != e.choice)
+}
+
+/// The phases of the balance whose mean holds analyses still to review, with those analyses.
+pub(crate) fn unreviewed(doc: &Doc) -> Vec<(String, BTreeSet<String>)> {
+    let review = to_review(&doc.spots);
+    doc.project.phases.iter().filter(|e| e.phase.active).map(|e| (e.phase.name.clone(), mean_state(&doc.spots, e, &review).0)).filter(|(_, ids)| !ids.is_empty()).collect()
+}
+
+/// The report of the engine, with a line for each mean that holds analyses still to review.
+pub(crate) fn report_rows(doc: &Doc, r: &project::Results) -> Vec<Vec<String>> {
+    let mut rows = project::report_rows(&doc.project, r);
+    for (name, ids) in unreviewed(doc) {
+        rows.insert(2, vec!["To review".into(), format!("{name}: {} in this mean, apart from the others of the phase, off its formula or with a cell that is no number, without a note: {}", count(ids.len()), ids.into_iter().collect::<Vec<_>>().join("; "))]);
+    }
+    rows
+}
+
+fn count(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "analysis" } else { "analyses" })
 }
 
 pub(crate) fn ambiguous(r: &SpotRow) -> bool {
@@ -123,19 +153,22 @@ impl App {
                         }
                     }
                 });
-                let (mut include, mut pop, mut note) = (None, false, false);
+                let (mut include, mut pop) = (None, false);
+                // The box shows the note the selection shares, and what is typed is stored as it is typed.
+                let id = egui::Id::new("bulk note");
+                if !ui.memory(|m| m.has_focus(id)) {
+                    let mut notes = self.picked.iter().filter_map(|&i| self.doc.spots.get(i)).map(|r| r.reason.as_str());
+                    let first = notes.next().unwrap_or_default();
+                    self.bulk_note = if notes.all(|n| n == first) { first.to_string() } else { String::new() };
+                }
                 if ui.button("Include").clicked() {
                     include = Some(true);
                 }
-                if ui.button("Exclude").on_hover_text("Unticks Use; a reason typed in the box beside it is written into Reason / note.").clicked() {
+                if ui.button("Exclude").on_hover_text("Unticks Use. Write why in the box beside it.").clicked() {
                     include = Some(false);
-                    note = !self.bulk_note.trim().is_empty();
                 }
                 let entered = |r: egui::Response| r.lost_focus() && r.ctx.input(|i| i.key_pressed(egui::Key::Enter));
-                note |= entered(ui.add(egui::TextEdit::singleline(&mut self.bulk_note).margin(egui::Margin::symmetric(6, 5)).hint_text("reason / note").desired_width(100.0)).on_hover_text("Enter writes it into Reason / note of the selected analyses, like Set note."));
-                if ui.button("Set note").clicked() {
-                    note = true;
-                }
+                let note = ui.add(egui::TextEdit::singleline(&mut self.bulk_note).id(id).margin(egui::Margin::symmetric(6, 5)).hint_text("reason / note").desired_width(150.0)).on_hover_text("Reason / note of the selected analyses: stored as you type.").changed();
                 pop |= entered(ui.add(egui::TextEdit::singleline(&mut self.bulk_pop).margin(egui::Margin::symmetric(6, 5)).hint_text("population").desired_width(72.0)).on_hover_text("Enter sets it for the selected analyses, like Set population."));
                 if ui.button("Set population").clicked() {
                     pop = true;
@@ -146,13 +179,16 @@ impl App {
                         assign(r, choice);
                     }
                     if let Some(v) = include {
+                        if let Some(m) = put_back(r).filter(|_| v && !r.include) {
+                            self.status = m;
+                        }
                         r.include = v;
                     }
                     if pop {
                         r.population = self.bulk_pop.trim().to_string();
                     }
                     if note {
-                        r.reason = self.bulk_note.trim().to_string();
+                        r.reason = self.bulk_note.clone();
                     }
                 }
                 if ui.button("Clear selection").clicked() {
@@ -166,13 +202,24 @@ impl App {
         });
     }
 
+    /// Builds the phase means, after the question when analyses to review would go into them.
+    pub(crate) fn ask_to_build(&mut self) {
+        if !self.doc.spots.iter().any(feeds_mean) {
+            self.status = "Nothing to build from: tick and name at least one analysis on the Analyses page.".into();
+        } else if to_review(&self.doc.spots).is_empty() {
+            self.build_means();
+        } else {
+            self.ask_build = true;
+        }
+    }
+
     /// The questions of the toolbar: clear every analysis, or build means that include unreviewed outliers.
     /// Drawn by `update` before the panels, like the question about unsaved changes.
     pub(crate) fn ui_spot_questions(&mut self, ctx: &egui::Context) {
         // A modal sits in the middle of the window and blocks the page below until it is answered.
         let window = |title: &'static str, ctx: &egui::Context, body: &mut dyn FnMut(&mut egui::Ui)| {
             egui::Modal::new(egui::Id::new(title)).show(ctx, |ui| {
-                ui.set_max_width(460.0);
+                ui.set_max_width(460.0_f32.min(ctx.screen_rect().width() - 48.0));
                 ui.label(RichText::new(title).font(theme::bold(16.0)));
                 ui.add_space(4.0);
                 body(ui);
@@ -213,11 +260,12 @@ impl App {
             if window("Analyses to check in the phase means", ctx, &mut |ui| {
                 let one = odd.len() == 1;
                 ui.label(format!(
-                    "{} included {} apart from the other analyses of {} phase or {} not fit its formula: {}{}. {} would go into the phase means as {} {}, and the balance would still report Solved.",
+                    "{} included {} apart from the other analyses of {} phase, {} not fit its formula or {} a cell without a number: {}{}. {} would go into the phase means as {} {}, and the balance would still report Solved.",
                     odd.len(),
                     if one { "analysis stands" } else { "analyses stand" },
                     if one { "its" } else { "their" },
                     if one { "does" } else { "do" },
+                    if one { "has" } else { "have" },
                     ids.join(", "),
                     if odd.len() > ids.len() { ", ..." } else { "" },
                     if one { "It" } else { "They" },
@@ -255,18 +303,20 @@ impl App {
     }
 
     pub(crate) fn ui_spots(&mut self, ui: &mut egui::Ui) {
+        // One blue button at a time: the next step.
+        let first = self.doc.spots.is_empty();
+        let import = |ui: &mut egui::Ui| if first { theme::primary(ui, "Import JEOL session folder") } else { ui.button("Import JEOL session folder") };
         ui.horizontal_wrapped(|ui| {
             #[cfg(not(target_arch = "wasm32"))]
-            if theme::primary(ui, "Import JEOL session folder").on_hover_text("Reads every *_QNT folder below the chosen folder (elem.qnt, wt.qnt, stg.qnt, summary.qnt).").clicked() {
+            if import(ui).on_hover_text("Reads every *_QNT folder below the chosen folder (elem.qnt, wt.qnt, stg.qnt, summary.qnt).").clicked() {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                     let (mut spots, mut images) = (vec![], vec![]);
                     crate::read_folder(&dir, &mut spots, &mut images);
-                    self.add_spots(spots);
-                    self.add_images(images);
+                    self.add_folder(spots, images);
                 }
             }
             #[cfg(target_arch = "wasm32")]
-            if theme::primary(ui, "Import JEOL session folder").on_hover_text("Reads every *_QNT folder below the chosen folder (elem.qnt, wt.qnt, stg.qnt, summary.qnt) and its BSE images. The files stay on this computer.").clicked() {
+            if import(ui).on_hover_text("Reads every *_QNT folder below the chosen folder (elem.qnt, wt.qnt, stg.qnt, summary.qnt) and its BSE images. The files stay on this computer.").clicked() {
                 self.pick_folder(ui.ctx());
             }
             if ui.button("Open table (CSV, Excel)").on_hover_text("JEOL *_mass.csv, a Cameca-style point table, or any CSV, tab-separated or Excel table whose header row names the oxides. Several files can be chosen; every sheet of a workbook is read. Mean, SD, min and max rows are left out.").clicked() {
@@ -275,7 +325,11 @@ impl App {
             // Every button keeps its place: one that does not apply is greyed out, never removed,
             // so the next click cannot land on a different button.
             let any = !self.doc.spots.is_empty();
-            if ui.add_enabled(any, egui::Button::new("Accept suggestions for unassigned")).clicked() {
+            // The blue button is the next step: name the phases first, then build the means.
+            let ready = self.doc.spots.iter().any(feeds_mean);
+            let label = "Accept suggestions for unassigned";
+            let accept = if any && !ready { theme::primary(ui, label) } else { ui.add_enabled(any, egui::Button::new(label)) };
+            if accept.clicked() {
                 let mut left = 0;
                 for r in self.doc.spots.iter_mut().filter(|r| r.phase == "Unidentified") {
                     // A hydrous mineral with glass as the alternative is ambiguous: leave it for review.
@@ -301,13 +355,13 @@ impl App {
                 let check = if self.doc.images.is_empty() { "" } else { " and on the Images page" };
                 self.status = format!("Ambiguous analyses named Silicate glass/melt. Check them with the Outliers and formula filter{check}: {n} to review.");
             }
-            let build = if any { theme::primary(ui, "Build phase means") } else { ui.add_enabled(false, egui::Button::new("Build phase means")) };
+            let build = if ready {
+                theme::primary(ui, "Build phase means")
+            } else {
+                ui.add_enabled(false, egui::Button::new("Build phase means")).on_disabled_hover_text("Name the phase of at least one ticked analysis first, for example with Accept suggestions for unassigned.")
+            };
             if build.clicked() {
-                if to_review(&self.doc.spots).is_empty() {
-                    self.build_means();
-                } else {
-                    self.ask_build = true;
-                }
+                self.ask_to_build();
             }
             if ui.add_enabled(any, egui::Button::new("Chart").selected(self.chart_on)).on_hover_text("Plot any two measured quantities, coloured by phase. Click a point to select its row.").clicked() {
                 self.chart_on = !self.chart_on;
@@ -359,11 +413,19 @@ impl App {
                 theme::pill(ui, &format!("{n_rule} outside 98.5-101.5 wt.%"), c.bad);
             }
             if n_out > 0 {
-                theme::pill(ui, &format!("{n_out} to review"), c.warn).on_hover_text("Included analyses that stand apart from the others of their phase, or do not fit its formula, and have no Reason / note. Exclude them, or write why they stay; the Outliers and formula list shows every flagged analysis, reviewed or not.");
+                theme::pill(ui, &format!("{n_out} to review"), c.warn).on_hover_text("Included analyses that stand apart from the others of their phase, do not fit its formula or have a cell without a number, and have no Reason / note. Exclude them, or write why they stay; the Outliers and formula list shows every flagged analysis, reviewed or not.");
             }
             let n_std = self.doc.spots.iter().filter(|r| r.phase == qc::STANDARD).count();
             if n_std > 0 {
                 theme::pill(ui, &format!("{n_std} standard"), c.slate);
+            }
+            let mut few: std::collections::BTreeMap<String, usize> = Default::default();
+            for r in self.doc.spots.iter().filter(|r| feeds_mean(r)) {
+                *few.entry(if r.population.trim().is_empty() { r.phase.clone() } else { format!("{} ({})", r.phase, r.population.trim()) }).or_default() += 1;
+            }
+            let few: Vec<String> = few.into_iter().filter(|f| f.1 < 5).map(|f| format!("{}: {}", f.0, f.1)).collect();
+            if !few.is_empty() {
+                ui.label(RichText::new(format!("Too few analyses for an outlier check (fewer than 5): {}.", few.join(", "))).size(13.0).color(c.warn)).on_hover_text("The check compares each analysis with the others of its phase, which needs at least five. Compare these by eye: a mixed spot among them is not flagged.");
             }
             ui.label(RichText::new("The total rule applies to nominally anhydrous minerals only; hydrous, carbonate and melt analyses are never rejected on total.").size(13.0).color(c.weak));
         });
@@ -478,6 +540,7 @@ impl App {
 
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.filter).margin(egui::Margin::symmetric(6, 5)).hint_text("Filter: sample, phase, comment, note").desired_width(260.0));
+            theme::fit(ui, 210.0);
             crate::theme::combo("quick filter").selected_text(QUICK[self.quick]).width(210.0).show_ui(ui, |ui| {
                 for (k, name) in QUICK.iter().enumerate() {
                     crate::theme::pick(ui, &mut self.quick, k, *name);
@@ -492,7 +555,7 @@ impl App {
                 self.show_rows(4);
             }
         });
-        self.bulk_bar(ui, "Click a row to select it; Ctrl-click adds, Shift-click selects a range. Keys: Up/Down move, Space includes or excludes, A takes the suggestion, N goes to the next to review, I opens the image.");
+        self.bulk_bar(ui, if theme::touch(ui) { "Tap a row to select it; swipe sideways for the phase and the oxides." } else { "Click a row to select it; Ctrl-click adds, Shift-click selects a range. Keys: Up/Down move, Space includes or excludes, A takes the suggestion, N goes to the next to review, I opens the image." });
 
         let mut oxides: Vec<String> = vec![];
         for r in &self.doc.spots {
@@ -510,25 +573,26 @@ impl App {
         }
 
         let mut jump = None;
-        let mut resort = None;
+        let (mut resort, mut said) = (None, None);
         let sort = self.sort.clone();
         let App { doc, picked, .. } = self;
         let Doc { spots, images, .. } = doc;
         let fixed: [(&str, Key, f32); 10] = [
-            ("Use", Key::Use, 40.0),
-            ("Spot", Key::Spot, 240.0),
-            ("Total", Key::Total, 60.0),
-            ("Total rule", Key::Rule, 152.0),
-            ("Outlier / formula", Key::Outlier, 150.0),
-            ("Suggested (RockMin ID)", Key::Suggested, 200.0),
+            ("Use", Key::Use, 30.0),
+            ("Spot and comment", Key::Spot, 240.0),
+            ("Total", Key::Total, 52.0),
+            ("Total rule", Key::Rule, 128.0),
+            ("Outlier / formula", Key::Outlier, 180.0),
+            ("Suggested (RockMin ID)", Key::Suggested, 190.0),
             ("Phase", Key::Phase, 185.0),
             ("Population", Key::Population, 85.0),
             ("Reason / note", Key::Use, 155.0),
             ("Mg#", Key::Mg, 55.0),
         ];
         ui.add_space(4.0);
-        // Dragging selects and resizes here; it must not pan the table.
-        egui::ScrollArea::horizontal().drag_to_scroll(false).show(ui, |ui| {
+        // Dragging selects and resizes here; it must not pan the table, except under a finger.
+        let (narrow, pan) = (theme::narrow(ui), theme::touch(ui));
+        egui::ScrollArea::horizontal().drag_to_scroll(pan).show(ui, |ui| {
             // A tint, not a fill: every cell of a selected row must stay readable.
             ui.visuals_mut().selection.bg_fill = c.accent.gamma_multiply(0.22);
             ui.visuals_mut().selection.stroke.color = c.text;
@@ -537,18 +601,18 @@ impl App {
             // No column lines; the resize line shows only under the pointer.
             ui.visuals_mut().widgets.noninteractive.bg_stroke.color = egui::Color32::TRANSPARENT;
             // Room below the rows for the sideways scroll bar, which would otherwise lie on the last row.
-            let room = (ui.available_height() - 14.0).max(120.0);
-            let mut table = TableBuilder::new(ui).striped(true).sense(egui::Sense::click()).cell_layout(egui::Layout::left_to_right(egui::Align::Center)).min_scrolled_height(120.0).max_scroll_height(room).drag_to_scroll(false);
+            let room = if narrow { 420.0 } else { (ui.available_height() - 14.0).max(120.0) };
+            let mut table = TableBuilder::new(ui).striped(true).sense(egui::Sense::click()).cell_layout(egui::Layout::left_to_right(egui::Align::Center)).min_scrolled_height(if narrow { room } else { 120.0 }).max_scroll_height(room).drag_to_scroll(pan);
             if let Some(p) = scroll_to {
                 table = table.scroll_to_row(p, Some(egui::Align::Center));
             }
             for (_, _, w) in &fixed {
-                table = table.column(Column::initial(*w).resizable(true).clip(true));
+                table = table.column(Column::initial(*w).resizable(!pan).clip(true));
             }
             for _ in &oxides {
-                table = table.column(Column::initial(66.0).resizable(true).clip(true));
+                table = table.column(Column::initial(66.0).resizable(!pan).clip(true));
             }
-            table
+            let body = table
                 .header(28.0, |mut h| {
                     let mut head = |h: &mut egui_extras::TableRow, label: &str, key: Option<Key>| {
                         h.col(|ui| {
@@ -560,7 +624,7 @@ impl App {
                             match key {
                                 Some(key) => {
                                     let tip = if key == Key::Outlier {
-                                        "The oxide that sets the analysis apart from the others of its phase, and by how much (modified z-score; beyond 3.5 is an outlier; \"far high\" or \"far low\" is off the scale), and \"formula\" when the analysis does not fit the mineral formula of its phase. Exclude it, or write in Reason / note why it stays.\nClick to sort; click again to reverse."
+                                        "The oxide that sets the analysis apart from the others of its phase, and by how much (modified z-score; beyond 3.5 is an outlier; \"far high\" or \"far low\" is off the scale), \"formula\" when the analysis does not fit the mineral formula of its phase, and \"no number\" when the table held text in an oxide cell. Exclude it, or write in Reason / note why it stays.\nClick to sort; click again to reverse."
                                     } else {
                                         "Click to sort; click again to reverse."
                                     };
@@ -588,7 +652,9 @@ impl App {
                         row.set_selected(picked.contains(&i));
                         let r = &mut spots[i];
                         row.col(|ui| {
-                            crate::theme::check(ui, &mut r.include, "");
+                            if crate::theme::check(ui, &mut r.include, "").changed() && r.include {
+                                said = put_back(r).or(said.take());
+                            }
                         });
                         row.col(|ui| {
                             // The button first: a long sample name must not push it out of the column.
@@ -598,28 +664,34 @@ impl App {
                                 }
                             }
                             ui.label(r.spot.id()).on_hover_text(format!("{}\n{}\n{}", r.spot.source, r.spot.time, r.spot.comment));
+                            ui.weak(&r.spot.comment);
                         });
                         row.col(|ui| {
                             ui.label(format!("{:.2}", r.spot.total));
                         });
                         row.col(|ui| {
                             let flag = qc::total_flag(&r.phase, r.spot.total);
+                            // The heading says "Total rule": without "total" the Phase column stays in a 1280 px window.
+                            let text = flag.label().trim_start_matches("total ");
                             if flag == TotalFlag::OutsideLabRange {
-                                ui.colored_label(ui.visuals().error_fg_color, flag.label());
+                                ui.colored_label(ui.visuals().error_fg_color, text);
                             } else {
-                                ui.weak(flag.label());
+                                ui.weak(text);
                             }
                         });
                         row.col(|ui| {
                             if let Some((ox, z)) = flags[i] {
                                 // A score, not wt.%: said in words, and in words only when it is off the scale.
-                                let text = if z.abs() >= 99.0 { format!("{} far {}", NAMES[ox], if z > 0.0 { "high" } else { "low" }) } else { format!("{} z {:+.1}", NAMES[ox], z) };
+                                let text = if z.abs() >= 99.0 { format!("{} far {}", NAMES[ox], if z > 0.0 { "high" } else { "low" }) } else { format!("{} {}, z {:.1}", NAMES[ox], if z > 0.0 { "high" } else { "low" }, z.abs()) };
                                 ui.label(crate::theme::sci_job(&text, 14.0, ui.visuals().warn_fg_color, false)).on_hover_text(crate::theme::sci(ui, &format!(
                                     "{} is {:.1} robust standard deviations from the median of the other {} analyses (modified z-score; flagged beyond 3.5). Look at the point before deciding.",
                                     NAMES[ox],
                                     z.abs(),
                                     r.phase
                                 )));
+                            }
+                            if let Some(w) = r.spot.unread_note() {
+                                ui.colored_label(ui.visuals().warn_fg_color, "no number").on_hover_text(format!("The analysis {w}. Exclude it, or correct the table and open it again."));
                             }
                             if let Some(w) = mb_core::mineral::warning(&r.phase, &r.spot.comp()) {
                                 ui.colored_label(ui.visuals().warn_fg_color, "formula").on_hover_text(format!("The analysis {w}."));
@@ -673,8 +745,15 @@ impl App {
                         }
                     });
                 });
+            // The rows take the finger's swipe and use only its up and down part: its sideways part is for the columns.
+            if let Some(r) = ui.ctx().read_response(body.id.with("area")).filter(|r| pan && r.dragged()) {
+                ui.scroll_with_delta_animation(egui::vec2(r.drag_delta().x, 0.0), egui::style::ScrollAnimation::none());
+            }
             ui.add_space(14.0);
         });
+        if let Some(m) = said {
+            self.status = m;
+        }
         if let Some(key) = resort {
             self.sort = match &self.sort {
                 Some((k, true)) if *k == key => Some((key, false)),
@@ -712,7 +791,7 @@ impl App {
             }
         }
         let c = theme::pal(ui);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label, value) in [("X", &mut self.chart_x), ("Y", &mut self.chart_y)] {
                 ui.label(label);
                 crate::theme::combo(("chart axis", label)).selected_text(crate::theme::sci(ui, value)).show_ui(ui, |ui| {
@@ -721,7 +800,7 @@ impl App {
                     }
                 });
             }
-            ui.label(RichText::new("Rows shown in the table are plotted. Click a point to select its row; drag to pan, Ctrl + scroll to zoom, double-click to reset.").size(13.0).color(c.weak));
+            ui.label(RichText::new(if theme::touch(ui) { "Rows shown in the table are plotted. Tap a point to select its row." } else { "Rows shown in the table are plotted. Click a point to select its row; drag to pan, Ctrl + scroll to zoom, double-click to reset." }).size(13.0).color(c.weak));
         });
         let spots = &self.doc.spots;
         let xy = |i: usize| Some([axis(&spots[i], &self.chart_x)?, axis(&spots[i], &self.chart_y)?]);
@@ -733,6 +812,8 @@ impl App {
             .x_axis_label(crate::theme::sci_job(&self.chart_x, 14.0, c.weak, false))
             .y_axis_label(crate::theme::sci_job(&self.chart_y, 14.0, c.weak, false))
             .allow_scroll(false)
+            .allow_drag(!theme::touch(ui))
+            .allow_zoom(!theme::touch(ui))
             .show(ui, |pu| {
                 for (name, col) in &colors {
                     let pts: Vec<[f64; 2]> = view.iter().filter(|&&i| &spots[i].phase == name).filter_map(|&i| xy(i)).collect();
@@ -746,6 +827,7 @@ impl App {
                 }
             }) });
         let resp = scope.inner;
+        theme::pan_page(ui, &resp.response);
         let table = || {
             let mut s = format!("analysis,phase,population,included,{},{}\n", self.chart_x, self.chart_y);
             for &i in view {

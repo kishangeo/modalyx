@@ -1,3 +1,35 @@
+## 0.4.24
+
+- Number boxes: Tab selects the old value, so a column can be typed without the mouse; before, the new digits were added to the old ones. A decimal comma is read as a point. On a phone a swipe that starts on a number box scrolls the page and leaves the number alone.
+- Mass balance: the Fit tile says Check, with the reason, when the phases do not add up to the starting material, instead of Solved. Results older than the inputs are marked and cannot be saved or copied until they are calculated again.
+- Undo goes back one whole step at a time; before, it could stop at a half-typed number or stay at the same state. In the browser, work brought back with Undo is also there after a reload.
+- A phase total that no real analysis has (a mistyped oxide) is drawn in amber on Phases and makes the Fit tile say Check.
+- Run series: cleared runs can be brought back, and a run whose fit needs a look says Check, with the reason.
+- Monte Carlo: typed phases take standard deviations (Phases page), also pasted as a third column. The interval says what was varied: the phases, the charge or both. The entered uncertainties of the charge are in the report and the workbook.
+- Phases: a value typed over a mean is marked as edited by hand, has no standard deviation and stays fixed in Monte Carlo; before, the draws ignored the typed value and the interval could miss the result.
+- Open table: semicolon-separated files, decimal commas and quoted cells are read; Total and DataSet/Point are read beside (Mass%) headers; stage positions in micrometres are converted to mm.
+- New project starts the next charge with no file name, so that Save no longer writes over the run before. Files are named after the Run ID. A saved project opens with its balance calculated.
+- Analyses: the operator's comment stands beside the spot, a note typed in the selection bar is stored as it is typed, and phases with too few analyses for an outlier check are named.
+- Charge: a warning when the layer masses are still 1.00.
+- Corrected: the text beside the Rhodes diagram said that iron loss from the melt puts points above the curves; it puts them below. The calculation did not change.
+- Copy methods paragraph: gives the 95 % interval of the Fe deficit, what varied in Monte Carlo and how many analyses were excluded.
+- Phone: the Analyses and Methods pages scroll, the table of analyses also sideways under a finger, the menu closes after a project or the demo is loaded, and row names stay in view when a table is moved sideways.
+- Phone: a swipe that starts on a chart or a wide table scrolls the page; before, it did nothing or pushed the points out of the chart. Text, charts and the tools of the Images page stay inside the screen, the headings of a table stay with their columns, and a tapped analysis stays in view beside its details.
+- Browser version: the first load shows how much of the program has arrived.
+- The question about unsaved changes blocks the page until it is answered. In the browser, Save first goes on with what was asked for once the file is saved.
+- Mass balance: a line names the means that hold analyses still to review, with a link to them; the CSV report and the workbook say the same.
+- Mass balance: Go to Charge opens at the starting compositions, and the note on what is missing goes away once it is entered.
+- Charge: a total far above 100 wt.% is amber, like one far below.
+- Manual: four published experiments recalculated and set beside LIME, what the scales of the oxides do, and full references with DOIs. In the browser a search goes to the marked line also while the pictures are loading.
+- Methods: licence and how to cite Modalyx.
+- Open table: a cell with text instead of a number (n.a., #VALUE!) is named before the import and its analysis is marked to review; before, it was read as 0 without a word and lowered the phase mean.
+- Mass balance: a phase without a composition is named as the reason when nothing can be calculated, and the line at the foot of the window no longer repeats the result before.
+- Fit settings: the scale of an oxide cannot be 0; untick an oxide to leave it out.
+- Run series: the same project is added once.
+- Phases: "build again" is a button that builds the means, and it also appears when all analyses of a mean were named as another phase or as a standard.
+- Browser version: an icon that does not arrive no longer shows the message that Modalyx could not be loaded.
+- Plain messages for a folder without a session and for a project file that is cut off or damaged.
+
 ## 0.4.23
 
 - Phases: the number of analyses in a mean lists exactly those analyses. Before, it searched for the name of the phase, which also brought up the other populations and rows that mention it in a comment.

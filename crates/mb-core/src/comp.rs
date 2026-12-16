@@ -49,6 +49,12 @@ pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, f64)>) -> Comp {
     c
 }
 
+/// A typed or read number; a decimal comma counts as a point.
+pub fn number(s: &str) -> Option<f64> {
+    let s = s.trim().replace('\u{2212}', "-");
+    s.parse().or_else(|_| s.replace(',', ".").parse()).ok().filter(|v: &f64| v.is_finite()) // "NaN" and "inf" are no numbers here
+}
+
 /// A composition pasted as text, as copied from a spreadsheet: name and value pairs (one per line or
 /// several on a line; tab, semicolon or spaces between, or a comma in "SiO2,50.1"), a row of names
 /// over a row of values, or bare numbers in the order of `NAMES`. A decimal comma is read; FeO, Fe2O3
@@ -88,6 +94,19 @@ pub fn from_text(text: &str) -> Result<Comp, String> {
             .collect::<Result<_, _>>()?
     };
     Ok(from_pairs(pairs.into_iter().filter(|(n, _)| !n.eq_ignore_ascii_case("total"))))
+}
+
+/// `from_text`, which also takes a third column of standard deviations ("SiO2 49.95 0.22", "SiO2 49.95 \u{b1} 0.22"),
+/// with or without a heading row.
+pub fn from_text_sd(text: &str) -> Result<(Comp, Option<Comp>), String> {
+    let clean = text.replace('\u{b1}', " ").replace("+/-", " ");
+    let rows: Vec<Vec<&str>> = clean.lines().map(|l| l.split(|c: char| c == ';' || c.is_whitespace()).filter(|t| !t.is_empty()).collect()).filter(|t: &Vec<&str>| !t.is_empty()).collect();
+    let body = &rows[rows.iter().take_while(|t| t.iter().all(|x| number(x).is_none())).count()..];
+    if body.is_empty() || !body.iter().all(|t| t.len() == 3 && number(t[0]).is_none() && number(t[1]).is_some() && number(t[2]).is_some()) {
+        return from_text(text).map(|c| (c, None));
+    }
+    let column = |k: usize| from_text(&body.iter().map(|t| format!("{} {}\n", t[0], t[k])).collect::<String>());
+    Ok((column(1)?, Some(column(2)?)))
 }
 
 /// Mean, sample SD and count of every minor analyte (`is_minor`) over a set of analyses,
@@ -191,5 +210,16 @@ mod tests {
         assert_eq!((s[1].0.as_str(), s[1].2, s[1].3), ("BaO", None, 1));
         // They still reach the balance, inside Other.
         assert!((from_pairs(b.iter().map(|(k, v)| (k.as_str(), *v)))[OTHER] - 0.52).abs() < 1e-12);
+    }
+
+    #[test]
+    fn pasted_mean_and_sd() {
+        for t in ["SiO2 49.95 0.22\nMgO 6.72 0.1", "oxide\tmean\t1SD\nSiO2\t49,95\t0,22\nMgO\t6,72\t0,1", "SiO2 49.95 \u{b1} 0.22\nMgO 6.72+/-0.1"] {
+            let (c, sd) = from_text_sd(t).unwrap();
+            let sd = sd.unwrap();
+            assert_eq!((c[0], sd[0], c[6], sd[6]), (49.95, 0.22, 6.72, 0.1), "{t}");
+        }
+        let (c, sd) = from_text_sd("SiO2 MgO FeO\n40 45 14").unwrap();
+        assert_eq!((c[6], sd), (45.0, None));
     }
 }

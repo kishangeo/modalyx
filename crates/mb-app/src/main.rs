@@ -102,6 +102,16 @@ struct Decision {
 
 /// Suggestions are not stored in the project: work them out again after loading one.
 fn rehint(doc: &mut Doc) {
+    // A scale of 0 once took an oxide out of the fit while its box stayed ticked: now the box says it.
+    let spec = &mut doc.project.spec;
+    for i in 0..N {
+        if !(spec.scale[i] > 0.0) {
+            (spec.full[i], spec.subset[i], spec.scale[i]) = (false, false, 1.0);
+        }
+    }
+    for x in spec.extra.iter_mut().filter(|x| !(x.scale > 0.0)) {
+        (x.fit, x.scale) = (false, 1.0);
+    }
     for r in &mut doc.spots {
         r.hint = hints(&r.spot);
         // Projects saved before the beam diameter was read get it from the session folder, where that is still there.
@@ -184,6 +194,7 @@ enum Pending {
     Open,
     Example,
     Demo,
+    New,
     /// Index into the recent files.
     Recent(usize),
     /// A project file dropped on the window: its name and content.
@@ -204,6 +215,7 @@ enum Pick {
 /// the format chosen stays for every Copy button. True when the button was clicked.
 fn copy_button(ui: &mut egui::Ui, fmt: &mut usize, label: &str, hover: &str) -> bool {
     let clicked = ui.button(label).on_hover_text(format!("{hover} Excel, Word: tab-separated; in Word, select the pasted lines and choose Insert, Table, Convert Text to Table.")).clicked();
+    theme::fit(ui, 150.0);
     theme::combo(label).selected_text(copy::FORMATS[*fmt]).show_ui(ui, |ui| {
         for (k, f) in copy::FORMATS.iter().enumerate() {
             theme::pick(ui, fmt, k, *f);
@@ -286,6 +298,9 @@ struct App {
     photo: Option<(String, [Vec<[f64; 4]>; 2], [Option<(usize, f64)>; 2])>,
     /// The project as last saved or opened, to detect unsaved changes; checked about once a second.
     saved: String,
+    /// The project as handed to the browser for a download that is not confirmed yet.
+    #[cfg(target_arch = "wasm32")]
+    saving: String,
     dirty: bool,
     checked: f64,
     /// Earlier and undone states of the project, and the state they are measured against.
@@ -311,6 +326,8 @@ struct App {
     drill: Option<String>,
     /// Run series: the projects compared, and the chart axes.
     series: Vec<series::Run>,
+    /// The runs taken away by Clear, until they are brought back.
+    cleared: Vec<series::Run>,
     series_x: usize,
     /// The x axis of the Run series charts runs from high to low.
     series_rev: bool,
@@ -326,7 +343,7 @@ struct App {
     folder: Vec<(String, Vec<u8>)>,
     /// The browser holds a copy of the unsaved project (`keep`).
     #[cfg(target_arch = "wasm32")]
-    kept: bool,
+    kept: String,
 }
 
 impl Default for App {
@@ -339,7 +356,7 @@ impl Default for App {
             copy_fmt: 2,
             results: None,
             ran_on: String::new(),
-            status: "Import a JEOL session or enter compositions directly on the Phases page.".into(),
+            status: "Import a JEOL session, open a table of analyses (CSV or Excel, any microprobe), or enter compositions directly on the Phases page.".into(),
             img: 0,
             sel: None,
             zoom: 0.75,
@@ -372,6 +389,8 @@ impl Default for App {
             pix: None,
             photo: None,
             saved: serde_json::to_string(&Doc::default()).unwrap_or_default(),
+            #[cfg(target_arch = "wasm32")]
+            saving: String::new(),
             dirty: false,
             checked: 0.0,
             undo: vec![],
@@ -385,7 +404,7 @@ impl Default for App {
             #[cfg(target_arch = "wasm32")]
             folder: vec![],
             #[cfg(target_arch = "wasm32")]
-            kept: false,
+            kept: String::new(),
             quit: false,
             path: None,
             recent: vec![],
@@ -395,6 +414,7 @@ impl Default for App {
             export: None,
             drill: None,
             series: vec![],
+            cleared: vec![],
             series_x: 0,
             series_rev: false,
             series_y: 0,
@@ -409,14 +429,18 @@ const NO_PHASES: &str = "There are no phases yet. Name the phases of the analyse
 
 /// Extension of a project file. The content is JSON, and a .json project opens just the same;
 /// the installer makes Windows open .modalyx files with this program.
-#[cfg(not(target_arch = "wasm32"))]
 const PROJECT_EXT: &str = "modalyx";
 
 /// One width for every number box, so columns of values line up.
 const NUM: [f32; 2] = [76.0, 26.0]; // wide enough for 10.4875, so every box of a column has one width
 
 fn dv(v: &mut f64) -> egui::DragValue<'_> {
-    egui::DragValue::new(v).speed(0.01).range(0.0..=1.0e6).max_decimals(4)
+    theme::drag(v, 0.0..=1.0e6).speed(0.01).max_decimals(4)
+}
+
+/// The scale of an oxide is a divisor, so never 0: the tick takes an oxide out of the fit.
+fn scale(v: &mut f64) -> egui::DragValue<'_> {
+    theme::drag(v, 1.0e-4..=1.0e6).speed(0.01).max_decimals(4)
 }
 
 fn text(s: &mut String, width: f32) -> egui::TextEdit<'_> {
@@ -431,20 +455,24 @@ impl App {
     }
 
     /// Note the project state: sets the unsaved flag and records an undo step when it changed.
-    fn track(&mut self) {
+    /// While a box is being typed in (`typing`) the step waits, so that Undo never stops at a half-typed number.
+    fn track(&mut self, typing: bool) {
         let snap = self.snapshot();
         self.dirty = snap != self.saved;
         #[cfg(target_arch = "wasm32")]
         {
             web::UNSAVED.store(self.dirty, std::sync::atomic::Ordering::Relaxed);
             // Browser storage is written when the project changes and cleared once, when it is saved.
-            if self.dirty && snap != self.last {
-                self.kept = web::keep(Some(&snap));
-            } else if !self.dirty && self.kept {
-                self.kept = web::keep(None);
+            // Compared with the stored copy, not with the last step: Undo changes the project too.
+            if self.dirty && snap != self.kept {
+                web::keep(Some(&snap));
+                self.kept = snap.clone();
+            } else if !self.dirty && !self.kept.is_empty() {
+                web::keep(None);
+                self.kept.clear();
             }
         }
-        if snap != self.last {
+        if snap != self.last && !typing {
             if !self.last.is_empty() {
                 self.undo.push(std::mem::take(&mut self.last));
                 // ponytail: whole-project snapshots, 50 deep; store diffs if sessions get large enough for this to hurt.
@@ -472,7 +500,7 @@ impl App {
 
     /// Step back (or forward again) through the recorded project states.
     fn step(&mut self, back: bool) {
-        self.track();
+        self.track(false);
         let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
         let Some(state) = from.pop() else {
             self.status = if back { "Nothing to undo.".into() } else { "Nothing to redo.".into() };
@@ -482,6 +510,8 @@ impl App {
             to.push(std::mem::replace(&mut self.last, state));
             rehint(&mut doc);
             self.doc = doc;
+            // As it will be compared: what reads back slightly differently is no new step.
+            self.last = self.snapshot();
             self.picked.clear();
             self.dirty = self.last != self.saved;
             self.status = if back { "Undone. Ctrl+Y brings it back.".into() } else { "Redone.".into() };
@@ -505,6 +535,23 @@ impl App {
         let _ = path;
     }
 
+    /// The run ID as it may stand in a file name.
+    fn run_name(&self) -> String {
+        self.doc.project.meta.run_id.trim().chars().map(|c| if c.is_alphanumeric() || "-_. ".contains(c) { c } else { '_' }).collect()
+    }
+
+    /// File name offered for a project without one: its run ID.
+    fn file_stem(&self) -> String {
+        let id = self.run_name();
+        format!("{}.{PROJECT_EXT}", if id.is_empty() { "project" } else { &id })
+    }
+
+    /// An export's file name with the run ID in front, so the files of two runs do not meet.
+    fn named(&self, file: &str) -> String {
+        let id = self.run_name();
+        if id.is_empty() { file.into() } else { format!("{id}_{file}") }
+    }
+
     /// Save to the project's own file; ask for a file when there is none yet or `ask` is set (Save as).
     fn save_project(&mut self, ask: bool) {
         let text = serde_json::to_string_pretty(&self.doc).unwrap_or_default();
@@ -518,7 +565,7 @@ impl App {
                 }
             },
             None => {
-                let mut d = rfd::FileDialog::new().add_filter("Modalyx project", &[PROJECT_EXT, "json"]).set_file_name(self.path.as_deref().map_or("project.modalyx", file_name));
+                let mut d = rfd::FileDialog::new().add_filter("Modalyx project", &[PROJECT_EXT, "json"]).set_file_name(self.path.as_deref().map_or(self.file_stem(), |p| file_name(p).to_string()));
                 if let Some(dir) = self.path.as_deref().and_then(|p| std::path::Path::new(p).parent()) {
                     d = d.set_directory(dir);
                 }
@@ -526,7 +573,7 @@ impl App {
             }
         };
         #[cfg(target_arch = "wasm32")]
-        let done = { let _ = ask; save_text("project.modalyx", text).then(String::new) };
+        let done = { let _ = ask; self.saving = self.snapshot(); save_text(&self.file_stem(), text).then(String::new) };
         if let Some(p) = done {
             self.saved = self.snapshot();
             self.dirty = false;
@@ -546,8 +593,14 @@ impl App {
         let images = (conflicts > 0).then(|| (c.bad, format!("{conflicts} points are named by a position file but fall outside the calibrated field of that image.")));
         let p = &self.doc.project;
         let balance = self.results.as_ref().and_then(|r| {
+            if self.stale() {
+                return Some((c.warn, "The inputs changed since the results were calculated.".into()));
+            }
             let f = r.fits.iter().find(|(m, _)| *m == p.source)?.1.as_ref().ok()?;
             // Phase vectors close to linearly dependent: the modes are poorly separated.
+            if let Some(why) = project::doubt(p, f) {
+                return Some((c.warn, format!("Check this fit: {why}.")));
+            }
             if f.names.len() > 1 && f.gram_det.abs() < 1e-4 {
                 return Some((c.bad, format!("Gram determinant {:.1e}: two or more phases are nearly the same mixture of oxides, so their modes trade off.", f.gram_det)));
             }
@@ -561,6 +614,11 @@ impl App {
         [analyses, images, balance]
     }
 
+    /// The results on screen were calculated from other inputs than the present ones.
+    fn stale(&self) -> bool {
+        self.results.is_some() && self.ran_on != serde_json::to_string(&self.doc.project).unwrap_or_default()
+    }
+
     fn calculate(&mut self, mc: bool) {
         self.results = Some(project::run(&self.doc.project, mc));
         self.ran_on = serde_json::to_string(&self.doc.project).unwrap_or_default();
@@ -570,16 +628,18 @@ impl App {
             self.status = "Nothing to fit yet: no phase is in the balance.".into();
         } else if let Some((_, f)) = self.results.as_ref().and_then(|r| r.fits.iter().find(|(m, _)| *m == source)) {
             self.status = match f {
-                Ok(f) => format!("Calculated ({}): Fe deficit {}, sum of yields {:.3}, RMSE {:.3} wt.%.", source.label(), f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), f.sum_y, f.rmse),
-                Err(e) => format!("{} was not solved: {e}.", source.label()),
+                Ok(f) => format!("Calculated ({}): Fe deficit {}, sum of yields {:.3}, RMSE {:.3} wt.%.", source.label(), f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), f.sum_y, f.rmse) + &project::doubt(&self.doc.project, f).map_or(String::new(), |why| format!(" Check this fit: {why}.")),
+                Err(e) => format!("Not calculated: {e}."),
             };
             if mc {
                 self.status += &match self.results.as_ref().and_then(|r| r.mc.as_ref()) {
-                    Some(Ok(m)) => format!(" Monte Carlo: Fe deficit 95 % interval {:.1} to {:.1} %, from the scatter of the analyses only.", m.fe_pct.lo95, m.fe_pct.hi95),
+                    Some(Ok(m)) => format!(" Monte Carlo: Fe deficit 95 % interval {:.1} to {:.1} %, from the uncertainty of the {} only.", m.fe_pct.lo95, m.fe_pct.hi95, match copy::varied(&self.doc.project) { (false, false, _) => "starting material", (_, _, true) => "phase compositions and the starting material", _ => "phase compositions" }),
                     Some(Err(e)) => format!(" Monte Carlo did not run: {e}."),
                     None => String::new(),
                 };
             }
+        } else if let Some(Err(e)) = self.results.as_ref().map(|r| &r.bulk) {
+            self.status = format!("Not calculated: {e}.");
         }
     }
 
@@ -593,6 +653,7 @@ impl App {
     }
 
     fn proceed(&mut self, what: Pending, ctx: &egui::Context) {
+        self.menu = false; // on a phone the menu covers the page that the action changes
         match what {
             Pending::Close => {
                 self.quit = true;
@@ -606,6 +667,14 @@ impl App {
                 self.picked.clear();
                 self.saved = self.snapshot();
                 self.path = None;
+            }
+            Pending::New => {
+                self.doc = Doc::default();
+                (self.results, self.path) = (None, None);
+                self.fresh_view();
+                self.saved = self.snapshot();
+                self.tab = Tab::Spots;
+                self.status = "New, empty project.".into();
             }
             Pending::Demo => {
                 self.demo();
@@ -631,11 +700,10 @@ impl App {
 
     /// Ask for a file (several for tables and the run series) and hand the contents to `update`.
     fn pick(&self, what: Pick, ctx: &egui::Context) {
-        let tx = self.tx.clone();
         let many = !matches!(what, Pick::Project);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = ctx;
+            let (_, tx) = (ctx, self.tx.clone());
             let d = match what {
                 Pick::Table => rfd::FileDialog::new().add_filter("Tables", &["csv", "txt", "tsv", "xlsx", "xlsm", "xlsb", "xls", "ods"]),
                 Pick::Series => rfd::FileDialog::new().add_filter("Modalyx project or series", &[PROJECT_EXT, "json", "modalyx-series"]),
@@ -650,18 +718,7 @@ impl App {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        {
-            let ctx = ctx.clone();
-            wasm_bindgen_futures::spawn_local(async move {
-                let d = rfd::AsyncFileDialog::new();
-                let files = if many { d.pick_files().await.unwrap_or_default() } else { d.pick_file().await.into_iter().collect() };
-                for h in files {
-                    let b = h.read().await;
-                    let _ = tx.send((what, h.file_name(), b));
-                }
-                ctx.request_repaint();
-            });
-        }
+        self.browse(what, many, ctx);
     }
 
     /// The manual as PDF: on the website the browser downloads the copy beside the web version
@@ -692,26 +749,36 @@ impl App {
     /// Ask the browser for a session folder; its files arrive one by one through `tx`.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_folder(&self, ctx: &egui::Context) {
+        self.browse(Pick::Folder, true, ctx);
+    }
+
+    /// The browser's own file dialog. (rfd puts a box of its own with another Ok in front of the page.)
+    #[cfg(target_arch = "wasm32")]
+    fn browse(&self, what: Pick, many: bool, ctx: &egui::Context) {
         use eframe::wasm_bindgen::{closure::Closure, JsCast as _};
+        let folder = matches!(what, Pick::Folder);
         let Some(doc) = eframe::web_sys::window().and_then(|w| w.document()) else { return };
         let Some(input) = doc.create_element("input").ok().and_then(|e| e.dyn_into::<eframe::web_sys::HtmlInputElement>().ok()) else { return };
         input.set_type("file");
-        input.set_webkitdirectory(true);
+        input.set_webkitdirectory(folder);
+        input.set_multiple(many);
         let (tx, ctx, chosen) = (self.tx.clone(), ctx.clone(), input.clone());
         let on = Closure::once_into_js(move || {
             let Some(list) = chosen.files() else { return };
             let files: Vec<_> = (0..list.length()).filter_map(|i| list.get(i)).collect();
             wasm_bindgen_futures::spawn_local(async move {
                 for f in files {
-                    let rel = js_sys::Reflect::get(&f, &"webkitRelativePath".into()).ok().and_then(|v| v.as_string()).unwrap_or_else(|| f.name());
-                    if !session_file(&rel) {
+                    let rel = js_sys::Reflect::get(&f, &"webkitRelativePath".into()).ok().and_then(|v| v.as_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| f.name());
+                    if folder && !session_file(&rel) {
                         continue;
                     }
                     if let Ok(buf) = wasm_bindgen_futures::JsFuture::from(f.array_buffer()).await {
-                        let _ = tx.send((Pick::Folder, rel, js_sys::Uint8Array::new(&buf).to_vec()));
+                        let _ = tx.send((what, rel, js_sys::Uint8Array::new(&buf).to_vec()));
                     }
                 }
-                let _ = tx.send((Pick::Folder, String::new(), vec![]));
+                if folder {
+                    let _ = tx.send((what, String::new(), vec![]));
+                }
                 ctx.request_repaint();
             });
         });
@@ -736,9 +803,27 @@ impl App {
         self.status += &format!(" {n} BSE image{} with calibration.", if n == 1 { "" } else { "s" });
     }
 
+    /// What was read from a chosen or dropped folder.
+    fn add_folder(&mut self, spots: Vec<Spot>, images: Vec<bse::Image>) {
+        self.tab = Tab::Spots;
+        if spots.is_empty() && images.is_empty() {
+            self.status = "Nothing was imported: no analyses (a *_QNT folder with elem.qnt and wt.qnt) and no BSE images with a JEOL text file in this folder. Choose the session folder, or the one above it.".into();
+            return;
+        }
+        self.add_spots(spots);
+        self.add_images(images);
+    }
+
     fn add_spots(&mut self, new: Vec<Spot>) {
-        let (mut added, mut dup) = (0, 0);
+        let (mut added, mut dup, mut mended) = (0, 0, 0);
         for s in new {
+            // A table opened again after its unreadable cells were corrected: the analysis is replaced, its name and note stay.
+            let same = |r: &&mut SpotRow| !r.spot.unread.is_empty() && s.unread.len() < r.spot.unread.len() && (&r.spot.group, &r.spot.sample, r.spot.no) == (&s.group, &s.sample, s.no);
+            if let Some(r) = self.doc.spots.iter_mut().find(same) {
+                (r.hint, r.spot) = (hints(&s), s);
+                mended += 1;
+                continue;
+            }
             // The same acquisition reached through two paths or exports is one analytical event.
             let seen = self.doc.spots.iter().any(|r| {
                 r.spot.group == s.group && r.spot.sample == s.sample && r.spot.no == s.no && (r.spot.total - s.total).abs() < 1e-3
@@ -759,7 +844,7 @@ impl App {
             added += 1;
         }
         self.only = None;
-        self.status = format!("Imported {added} analyses; skipped {dup} already present.");
+        self.status = format!("Imported {added} analyses; skipped {dup} already present.") + &if mended > 0 { format!(" Corrected {mended}: build the phase means again.") } else { String::new() };
     }
 
     /// Arithmetic mean of the included analyses of each phase population.
@@ -767,7 +852,7 @@ impl App {
         let mut groups: Vec<(String, String, Vec<Comp>, Vec<String>)> = vec![];
         // Reported analytes of each group's analyses, for the minor ones that have no row of their own.
         let mut raw: Vec<Vec<&[(String, f64)]>> = vec![];
-        for r in self.doc.spots.iter().filter(|r| r.include && r.phase != "Unidentified" && r.phase != qc::STANDARD) {
+        for r in self.doc.spots.iter().filter(|r| spots::feeds_mean(r)) {
             let name = if r.population.trim().is_empty() { r.phase.clone() } else { format!("{} ({})", r.phase, r.population.trim()) };
             let at = groups.iter().position(|g| g.0 == name).unwrap_or_else(|| {
                 groups.push((name, r.phase.clone(), vec![], vec![]));
@@ -913,16 +998,17 @@ impl App {
         // Phases built from analyses are left out: their mean belongs to those analyses.
         if p.phases.iter().any(|e| e.spots.is_empty()) {
             crate::theme::fold("Paste a composition").show(ui, |ui| {
-                ui.label(theme::sci(ui, "For a directly entered phase: copy its composition from a spreadsheet or a paper and paste it here, as a column with or without the oxide names beside it, or a row of names over a row of values. Bare numbers are read in the order of the table below, SiO2 to CO2."));
+                ui.label(theme::sci(ui, "For a directly entered phase: copy its composition from a spreadsheet or a paper and paste it here, as a column with or without the oxide names beside it, or a row of names over a row of values. A third column is read as 1 SD. Bare numbers are read in the order of the table below, SiO2 to CO2."));
                 ui.add(egui::TextEdit::multiline(&mut self.paste).desired_rows(5).desired_width(320.0).hint_text("SiO2\t40.5\nFeO\t13.7\nMgO\t45.1\n..."));
                 ui.horizontal_wrapped(|ui| {
                     for e in p.phases.iter_mut().filter(|e| e.spots.is_empty()) {
                         if ui.add_enabled(!self.paste.trim().is_empty(), egui::Button::new(format!("Fill {}", e.phase.name))).clicked() {
-                            self.status = match comp::from_text(&self.paste) {
-                                Ok(c) => {
+                            self.status = match comp::from_text_sd(&self.paste) {
+                                Ok((c, sd)) => {
                                     e.phase.comp = c;
+                                    e.sd = sd.or(e.sd);
                                     self.paste.clear();
-                                    format!("{}: composition filled, total {:.2} wt.%. Check it in the table.", e.phase.name, comp::total(&c))
+                                    format!("{}: composition{} filled, total {:.2} wt.%. Check it in the table.", e.phase.name, if sd.is_some() { " and standard deviations" } else { "" }, comp::total(&c))
                                 }
                                 Err(e) => e,
                             };
@@ -935,14 +1021,15 @@ impl App {
         ui.add_space(4.0);
         let mut remove = None;
         let mut list: Option<(String, std::collections::BTreeSet<String>)> = None;
-        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+        let mut build = false;
+        theme::page(ui, egui::ScrollArea::both(), |ui| {
             theme::card(ui, "", |ui| { egui::Grid::new("phases").striped(true).show(ui, |ui| {
-                ui.strong("Name");
+                theme::row_name(ui, egui::RichText::new("Name").strong());
                 for e in &mut p.phases {
                     ui.add(text(&mut e.phase.name, 150.0));
                 }
                 ui.end_row();
-                ui.strong("Type");
+                theme::row_name(ui, egui::RichText::new("Type").strong());
                 for (j, e) in p.phases.iter_mut().enumerate() {
                     crate::theme::combo(("choice", j)).selected_text(e.choice.clone()).width(150.0).show_ui(ui, |ui| {
                         for (name, _) in qc::CHOICES {
@@ -951,27 +1038,27 @@ impl App {
                     });
                 }
                 ui.end_row();
-                ui.strong("Domain / status").on_hover_text("Layer, reaction zone, relict or quench. Recorded with the result; the whole-charge balance does not use it.");
+                theme::row_name(ui, egui::RichText::new("Domain / status").strong()).on_hover_text("Layer, reaction zone, relict or quench. Recorded with the result; the whole-charge balance does not use it.");
                 for e in &mut p.phases {
                     ui.add(text(&mut e.domain, 150.0));
                 }
                 ui.end_row();
-                ui.strong("In the balance");
+                theme::row_name(ui, egui::RichText::new("In the balance").strong());
                 for e in &mut p.phases {
                     crate::theme::check(ui, &mut e.phase.active, "");
                 }
                 ui.end_row();
-                ui.strong("Melt (Fe/Mg reference)");
+                theme::row_name(ui, egui::RichText::new("Melt (Fe/Mg reference)").strong());
                 for j in 0..p.phases.len() {
                     crate::theme::radio(ui, &mut p.melt, Some(j), "");
                 }
                 ui.end_row();
-                ui.strong("Restore Fe");
+                theme::row_name(ui, egui::RichText::new("Restore Fe").strong());
                 for e in &mut p.phases {
                     crate::theme::check(ui, &mut e.phase.restore, "");
                 }
                 ui.end_row();
-                ui.strong("Target k").on_hover_text(theme::sci(ui, "Optional override of k = (FeOT/MgO)_{phase} / (FeOT/MgO)_{melt}. Needs an independent justification."));
+                theme::row_name(ui, egui::RichText::new("Target k").strong()).on_hover_text(theme::sci(ui, "Optional override of k = (FeOT/MgO)_{phase} / (FeOT/MgO)_{melt}. Needs an independent justification."));
                 for e in &mut p.phases {
                     ui.horizontal(|ui| {
                         let mut on = e.phase.k_override.is_some();
@@ -984,7 +1071,7 @@ impl App {
                     });
                 }
                 ui.end_row();
-                ui.strong("Analyses (n)");
+                theme::row_name(ui, egui::RichText::new("Analyses (n)").strong());
                 let review = spots::to_review(&self.doc.spots);
                 for e in &p.phases {
                     if e.spots.is_empty() {
@@ -996,24 +1083,32 @@ impl App {
                         if theme::link(ui, e.spots.len().to_string()).on_hover_text(format!("Click to list them on the Analyses page.\n{}", e.spot_ids.join(", "))).clicked() {
                             list = Some((format!("the analyses in the mean {}", e.phase.name), e.spot_ids.iter().cloned().collect()));
                         }
-                        let (open, changed) = spots::mean_state(&self.doc.spots, &e.spot_ids, &review);
+                        let (open, changed) = spots::mean_state(&self.doc.spots, e, &review);
                         let warn = ui.visuals().warn_fg_color;
                         if !open.is_empty() {
-                            let tip = format!("In this mean, but apart from the other analyses of the phase or off its formula, and without a Reason / note. Click to list them.\n{}", open.iter().cloned().collect::<Vec<_>>().join(", "));
+                            let tip = format!("In this mean, but apart from the other analyses of the phase, off its formula or with a cell that is no number, and without a Reason / note. Click to list them.\n{}", open.iter().cloned().collect::<Vec<_>>().join(", "));
                             if ui.add(egui::Button::new(egui::RichText::new(format!("{} to review", open.len())).color(warn)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
                                 list = Some((format!("to review in the mean {}", e.phase.name), open));
                             }
                         }
+                        if e.any_edited() {
+                            let own: Vec<&str> = (0..N).filter(|&i| e.edited(i)).map(|i| NAMES[i]).collect();
+                            ui.colored_label(warn, "edited by hand").on_hover_text(format!("Typed over the mean of the analyses: {}. These values have no SD and stay fixed in Monte Carlo. Build phase means brings the means back.", own.join(", ")));
+                        }
                         if changed {
-                            ui.colored_label(warn, "build again").on_hover_text("The included analyses of this phase are no longer the ones in this mean. Press Build phase means on the Analyses page to bring it up to date.");
+                            build |= ui.add(egui::Button::new(egui::RichText::new("build again").color(warn)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("The analyses of this mean were included, excluded or named differently since it was built. Click to build all phase means again, as Build phase means on the Analyses page does; values typed over a mean are replaced.").clicked();
                         }
                     });
                 }
                 ui.end_row();
                 for i in 0..N {
-                    ui.label(theme::sci_strong(ui, NAMES[i]));
+                    {
+                        let name = theme::sci_strong(ui, NAMES[i]);
+                        theme::row_name(ui, name);
+                    }
                     for e in &mut p.phases {
-                        let sd = e.sd.map(|s| s[i]);
+                        let sd = e.sd_of(i);
                         let r = theme::num(ui, Some(NUM.into()), dv(&mut e.phase.comp[i]));
                         if let Some(sd) = sd {
                             r.on_hover_text(format!("sample SD {sd:.3} (n = {})", e.spots.len()));
@@ -1022,7 +1117,7 @@ impl App {
                     ui.end_row();
                 }
                 for x in &p.spec.extra {
-                    ui.strong(format!("{} (own row)", x.name)).on_hover_text("A minor oxide balanced on its own row (Charge page). The value is part of Other: Other must include it. Build phase means fills it from the analyses.");
+                    theme::row_name(ui, egui::RichText::new(format!("{} (own row)", x.name)).strong()).on_hover_text("A minor oxide balanced on its own row (Charge page). The value is part of Other: Other must include it. Build phase means fills it from the analyses.");
                     for e in &mut p.phases {
                         let at = e.minor.iter().position(|m| m.0.eq_ignore_ascii_case(&x.name));
                         let mut v = at.map_or(0.0, |k| e.minor[k].1);
@@ -1035,18 +1130,22 @@ impl App {
                     }
                     ui.end_row();
                 }
-                ui.strong("Total");
+                theme::row_name(ui, egui::RichText::new("Total").strong());
                 for e in &p.phases {
-                    ui.label(format!("{:.2}", comp::total(&e.phase.comp)));
+                    let t = format!("{:.2}", comp::total(&e.phase.comp));
+                    match e.total_doubt() {
+                        Some(why) => ui.colored_label(ui.visuals().warn_fg_color, t).on_hover_text(format!("{why}. Check the values of this column.")),
+                        None => ui.label(t),
+                    };
                 }
                 ui.end_row();
-                ui.strong("Formula");
+                theme::row_name(ui, egui::RichText::new("Formula").strong());
                 for e in &p.phases {
                     let s = formula::summary(&e.choice, &e.phase.comp);
                     ui.label(s.split(';').next().unwrap_or("").to_string()).on_hover_text(theme::sci(ui, &s));
                 }
                 ui.end_row();
-                ui.strong("Mineral").on_hover_text("The species of the mean composition with its end-members. A note appears when the formula does not close: quench crystals, beam overlap or the wrong phase.");
+                theme::row_name(ui, egui::RichText::new("Mineral").strong()).on_hover_text("The species of the mean composition with its end-members. A note appears when the formula does not close: quench crystals, beam overlap or the wrong phase.");
                 for e in &p.phases {
                     ui.vertical(|ui| {
                         ui.label(mb_core::mineral::name(&e.choice, &e.phase.comp).unwrap_or_else(|| "-".into()));
@@ -1057,7 +1156,7 @@ impl App {
                 }
                 ui.end_row();
                 if p.phases.iter().any(|e| !e.minor.is_empty()) {
-                    ui.strong("Minor analytes").on_hover_text("Analytes without a row of their own, as mean \u{b1} sample SD over the analyses that report them. They are part of Other in the balance, unless a minor oxide is given a row of its own on the Charge page.");
+                    theme::row_name(ui, egui::RichText::new("Minor analytes").strong()).on_hover_text("Analytes without a row of their own, as mean \u{b1} sample SD over the analyses that report them. They are part of Other in the balance, unless a minor oxide is given a row of its own on the Charge page.");
                     for e in &p.phases {
                         let lines: Vec<String> = e
                             .minor
@@ -1081,7 +1180,31 @@ impl App {
                     }
                 }
                 ui.end_row();
-            }); });
+            }); theme::row_names(ui); });
+            // A phase built from analyses carries their scatter; a typed one needs its SD entered.
+            if p.phases.iter().any(|e| e.spots.len() < 2) {
+                ui.add_space(6.0);
+                theme::fold("Standard deviations of typed phases (1 SD, for Monte Carlo)").show(ui, |ui| {
+                    ui.label("Absolute 1 SD of each composition entered by hand, in wt.%. Monte Carlo varies the phase by it; a phase left at zero is held fixed. Phases built from two or more analyses carry the scatter of their analyses and are not listed.");
+                    egui::Grid::new("phase sd").striped(true).show(ui, |ui| {
+                        theme::head(ui, "Component");
+                        for e in p.phases.iter().filter(|e| e.spots.len() < 2) {
+                            theme::head(ui, format!("\u{b1} {}", e.phase.name));
+                        }
+                        ui.end_row();
+                        for i in 0..N {
+                            ui.label(theme::sci(ui, NAMES[i]));
+                            for e in p.phases.iter_mut().filter(|e| e.spots.len() < 2) {
+                                let mut sd = e.sd.unwrap_or([0.0; N]);
+                                if theme::num(ui, Some(NUM.into()), dv(&mut sd[i])).changed() {
+                                    e.sd = Some(sd).filter(|s| s.iter().any(|v| *v > 0.0));
+                                }
+                            }
+                            ui.end_row();
+                        }
+                    });
+                });
+            }
             diagrams::show(ui, p, &mut self.export);
         });
         if let Some(j) = remove {
@@ -1092,13 +1215,21 @@ impl App {
                 m => m,
             };
         }
+        if build {
+            self.ask_to_build();
+        }
         if let Some((what, ids)) = list {
-            if self.doc.spots.iter().any(|r| ids.contains(&r.spot.id())) {
-                self.show_rows(0);
-                (self.only, self.tab) = (Some((what, ids)), Tab::Spots);
-            } else {
-                self.status = "The analyses of this mean are no longer in the project.".into();
-            }
+            self.show_list(what, ids);
+        }
+    }
+
+    /// Analyses page with exactly these analyses.
+    fn show_list(&mut self, what: String, ids: std::collections::BTreeSet<String>) {
+        if self.doc.spots.iter().any(|r| ids.contains(&r.spot.id())) {
+            self.show_rows(0);
+            (self.only, self.tab) = (Some((what, ids)), Tab::Spots);
+        } else {
+            self.status = "The analyses of this mean are no longer in the project.".into();
         }
     }
 
@@ -1106,7 +1237,7 @@ impl App {
         let p = &mut self.doc.project;
         let paste = &mut self.paste;
         let mut said = None;
-        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+        theme::page(ui, egui::ScrollArea::both(), |ui| {
             theme::card(ui, "Run", |ui| {
             egui::Grid::new("meta").show(ui, |ui| {
                 for (label, v, hint) in [
@@ -1163,9 +1294,15 @@ impl App {
                     }
                 });
                 ui.label("Use weighed masses in one unit. Equal layer thickness does not mean equal mass.");
+                if p.charge.masses_untouched() {
+                    ui.colored_label(ui.visuals().warn_fg_color, UNWEIGHED);
+                }
             }
             });
             ui.add_space(12.0);
+            if ui.data_mut(|d| d.remove_temp(egui::Id::new("to the composition"))).unwrap_or(false) {
+                ui.scroll_to_cursor(Some(egui::Align::TOP));
+            }
             theme::card(ui, "Starting compositions (as loaded, wt.%)", |ui| {
             let nk = p.charge.geometry.n_materials();
             ui.label(theme::sci(ui, "Include H2O and CO2 of volatile-bearing starting materials here: wet loads are converted to dry inventories before mixing."));
@@ -1180,7 +1317,8 @@ impl App {
                 crate::theme::head(ui, "Bulk, dry basis");
                 ui.end_row();
                 for i in 0..N {
-                    ui.label(theme::sci_strong(ui, NAMES[i]));
+                    let name = theme::sci_strong(ui, NAMES[i]);
+                    theme::row_name(ui, name);
                     for m in p.charge.materials.iter_mut().take(nk) {
                         theme::num(ui, Some(NUM.into()), dv(&mut m.comp[i]));
                     }
@@ -1221,12 +1359,18 @@ impl App {
                 }
                 ui.strong("Total");
                 for m in p.charge.materials.iter().take(nk) {
-                    ui.label(format!("{:.2}", comp::total(&m.comp)));
+                    let t = comp::total(&m.comp);
+                    if t > 0.0 && !(90.0..=110.0).contains(&t) {
+                        ui.colored_label(ui.visuals().warn_fg_color, format!("{t:.2}")).on_hover_text("Far from 100 wt.%: look for a value that is missing or mistyped.");
+                    } else {
+                        ui.label(format!("{t:.2}"));
+                    }
                 }
                 ui.label(bulk.map_or("-".into(), |b| format!("{:.2}", comp::total(&b))));
                 ui.label(dry.map_or("-".into(), |b| format!("{:.2}", comp::total(&b))));
                 ui.end_row();
             });
+            theme::row_names(ui);
             // A row of its own does not take the oxide out of Other: say so before the balance has to.
             let other = NAMES.iter().position(|n| *n == "Other").unwrap_or(N - 1);
             for m in p.charge.materials.iter().take(nk) {
@@ -1237,17 +1381,18 @@ impl App {
             }
             ui.add_space(6.0);
             crate::theme::fold("Paste a composition").show(ui, |ui| {
-                ui.label(theme::sci(ui, "Copy a starting material from a spreadsheet and paste it here: a column with or without the oxide names beside it, or a row of names over a row of values. Bare numbers are read in the order of the table above, SiO2 to CO2."));
+                ui.label(theme::sci(ui, "Copy a starting material from a spreadsheet and paste it here: a column with or without the oxide names beside it, or a row of names over a row of values. A third column is read as 1 SD. Bare numbers are read in the order of the table above, SiO2 to CO2."));
                 ui.add(egui::TextEdit::multiline(paste).desired_rows(5).desired_width(320.0).hint_text("SiO2\t49.8\nTiO2\t1.2\nAl2O3\t15.3\n..."));
                 ui.horizontal_wrapped(|ui| {
                     for (k, m) in p.charge.materials.iter_mut().take(nk).enumerate() {
                         let name = if m.name.trim().is_empty() { format!("material {}", k + 1) } else { m.name.clone() };
                         if ui.add_enabled(!paste.trim().is_empty(), egui::Button::new(format!("Fill {name}"))).clicked() {
-                            match comp::from_text(paste) {
-                                Ok(c) => {
+                            match comp::from_text_sd(paste) {
+                                Ok((c, sd)) => {
                                     m.comp = c;
+                                    m.sd = sd.unwrap_or(m.sd);
                                     paste.clear();
-                                    said = Some(format!("{name}: composition filled, total {:.2} wt.%. Check it in the table.", comp::total(&c)));
+                                    said = Some(format!("{name}: composition{} filled, total {:.2} wt.%. Check it in the table.", if sd.is_some() { " and standard deviations" } else { "" }, comp::total(&c)));
                                 }
                                 Err(e) => said = Some(e),
                             }
@@ -1321,7 +1466,21 @@ impl App {
 
     fn ui_results(&mut self, ui: &mut egui::Ui) {
         let key = serde_json::to_string(&self.doc.project).unwrap_or_default();
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        // An attempt that failed for a missing input says nothing about the inputs as they are now.
+        if !self.auto && self.ran_on != key && self.results.as_ref().is_some_and(|r| r.fits.iter().all(|f| f.1.is_err())) {
+            self.results = None;
+        }
+        // Above the scrolled part, so old results never show without it.
+        if self.results.is_some() && self.ran_on != key && !self.auto {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(ui.visuals().warn_fg_color, "Inputs changed since these results were calculated.");
+                if theme::link(ui, "Calculate again").clicked() {
+                    self.calculate(self.results.as_ref().is_some_and(|r| r.mc.is_some()));
+                }
+            });
+            ui.add_space(6.0);
+        }
+        theme::page(ui, egui::ScrollArea::vertical(), |ui| {
             let p = &mut self.doc.project;
             crate::theme::fold("Fit settings").show(ui, |ui| {
                 // Two settings as a form (right-aligned labels), the two-way basis as a segmented control.
@@ -1338,6 +1497,7 @@ impl App {
                     ui.end_row();
                 });
                 ui.add_space(4.0);
+                ui.label("Scale is the error an oxide is allowed: its misfit is divided by it. 1.00 everywhere gives equal weights; a smaller value makes the oxide count more. To leave an oxide out, untick it.");
                 egui::Grid::new("spec").striped(true).show(ui, |ui| {
                     crate::theme::head(ui, "Component");
                     crate::theme::head(ui, "Full fit");
@@ -1353,14 +1513,14 @@ impl App {
                             crate::theme::check(ui, &mut p.spec.full[i], "");
                             crate::theme::check(ui, &mut p.spec.subset[i], "");
                         }
-                        theme::num(ui, Some(NUM.into()), dv(&mut p.spec.scale[i]));
+                        theme::num(ui, Some(NUM.into()), scale(&mut p.spec.scale[i]));
                         ui.end_row();
                     }
                     for x in &mut p.spec.extra {
                         ui.label(&x.name).on_hover_text("Minor oxide with its own row (Charge page). Unticked: its residual is reported but it stays inside Other in the fit.");
                         crate::theme::check(ui, &mut x.fit, "");
                         ui.weak("-");
-                        theme::num(ui, Some(NUM.into()), dv(&mut x.scale));
+                        theme::num(ui, Some(NUM.into()), scale(&mut x.scale));
                         ui.end_row();
                     }
                 });
@@ -1370,7 +1530,7 @@ impl App {
                 let label = |ui: &mut egui::Ui, t: &str| ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(format!("{t}:"))).inner;
                 egui::Grid::new("mc settings").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
                     label(ui, "Monte Carlo draws");
-                    theme::num(ui, Some(wide), egui::DragValue::new(&mut p.draws).range(100..=100000));
+                    theme::num(ui, Some(wide), theme::drag(&mut p.draws, 100..=100000));
                     ui.end_row();
                     label(ui, "Seed");
                     theme::num(ui, Some(wide), egui::DragValue::new(&mut p.seed));
@@ -1379,7 +1539,7 @@ impl App {
                     theme::num(ui, Some(wide), dv(&mut p.joint_tol));
                     ui.end_row();
                     label(ui, "Melt Fe3+/total Fe").on_hover_text(theme::sci(ui, "Used for the CIPW norm of the melt and for the Fe2+-corrected K_D of the restoration table. Zero: all Fe as FeO."));
-                    theme::num(ui, Some(wide), egui::DragValue::new(&mut p.cipw_fe3).speed(0.01).range(0.0..=0.99));
+                    theme::num(ui, Some(wide), theme::drag(&mut p.cipw_fe3, 0.0..=0.99).speed(0.01));
                     ui.end_row();
                 });
                 crate::theme::check(ui, &mut p.mc_single, "Monte Carlo draws single analyses (phase heterogeneity)").on_hover_text(
@@ -1398,6 +1558,10 @@ impl App {
                 if let Some(mc) = run {
                     self.calculate(mc);
                 }
+                // A report of old results would name the new phases beside the old fit.
+                if self.ran_on != key {
+                    ui.disable();
+                }
                 if let Some(b) = self.results.as_ref().and_then(|r| Baseline::of(&self.doc.project, r)) {
                     if ui.button("Pin as baseline").on_hover_text("Keeps these results for comparison: after a change (an analysis left out, a phase added, another fit) and Calculate, the change in Fe deficit, sum of yields, RMSE and every mode is shown under the tiles. For this session only.").clicked() {
                         self.status = format!("Pinned the {} fit as the baseline.", b.fit);
@@ -1408,13 +1572,13 @@ impl App {
                 if let Some(r) = self.results.as_ref().filter(|r| r.fits.iter().any(|f| f.1.is_ok())) {
                     ui.end_row();
                     if ui.button("Save report (CSV)").clicked()
-                        && save_text("mass_balance_report.csv", project::report_csv(&self.doc.project, r)) {
+                        && save_text(&self.named("mass_balance_report.csv"), project::csv(spots::report_rows(&self.doc, r))) {
                             self.status = "Report saved.".into();
                         }
                     if ui.button("Save workbook (Excel)").clicked() {
                         match xlsx::workbook(&self.doc, r) {
                             Ok(b) => {
-                                if save_bytes("mass_balance.xlsx", b) {
+                                if save_bytes(&self.named("mass_balance.xlsx"), b) {
                                     self.status = "Workbook saved.".into();
                                 }
                             }
@@ -1427,7 +1591,8 @@ impl App {
                         self.status = format!("Summary table copied to the clipboard ({}).", copy::FORMATS[self.copy_fmt]);
                     }
                     if ui.button("Copy methods paragraph").on_hover_text("A paragraph for the Methods section, written from what this project used: the version and DOI of Modalyx, the phases and their analyses, the oxides fitted and their basis, the scales, Monte Carlo and the melt Fe3+/total Fe. Check it and edit it to your journal's style.").clicked() {
-                        ui.ctx().copy_text(copy::methods(&self.doc.project, r));
+                        let left_out = self.doc.spots.iter().filter(|s| !s.include && self.doc.project.phases.iter().any(|e| !e.spots.is_empty() && e.choice == s.phase)).count();
+                        ui.ctx().copy_text(copy::methods(&self.doc.project, r, left_out));
                         self.status = "Methods paragraph copied to the clipboard.".into();
                     }
                 }
@@ -1449,7 +1614,7 @@ impl App {
                         ui.add_space(4.0);
                         go = theme::primary(ui, "Go to Analyses").clicked();
                     } else {
-                        ui.label("Press Calculate once the phases and the starting composition are entered.");
+                        ui.label("Press Calculate when the phases and the starting composition are entered.");
                     }
                 });
                 if go {
@@ -1457,9 +1622,6 @@ impl App {
                 }
                 return;
             };
-            if self.ran_on != key {
-                ui.colored_label(ui.visuals().warn_fg_color, "Inputs changed since these results were calculated: press Calculate again.");
-            }
             ui.add_space(8.0);
             // Every fit failed for the same missing input: say once what is missing and where to enter it.
             if r.fits.iter().all(|f| f.1.is_err()) {
@@ -1481,8 +1643,18 @@ impl App {
                 });
                 if let Some(t) = to {
                     self.tab = t;
+                    ui.data_mut(|d| d.insert_temp(egui::Id::new("to the composition"), t == Tab::Charge));
                 }
                 return;
+            }
+            let mut list = None;
+            for (name, ids) in spots::unreviewed(&self.doc) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(ui.visuals().warn_fg_color, format!("The mean {name} holds {} still to review.", if ids.len() == 1 { "1 analysis".into() } else { format!("{} analyses", ids.len()) }));
+                    if theme::link(ui, "Show").on_hover_text("Lists them on the Analyses page. Exclude them and build the phase means again, or write a Reason / note to keep them.").clicked() {
+                        list = Some((format!("to review in the mean {name}"), ids));
+                    }
+                });
             }
             kpis(ui, &self.doc.project, r);
             if let Some(change) = self.baseline.as_ref().zip(Baseline::of(&self.doc.project, r)).map(|(b, now)| b.against(&now)) {
@@ -1512,6 +1684,9 @@ impl App {
                         }
                     });
                 });
+            }
+            if let Some((what, ids)) = list {
+                self.show_list(what, ids);
             }
             if let Some(oxide) = jump {
                 // The scatter of the Analyses page, with this oxide on the y axis (as the analyses report it).
@@ -1564,20 +1739,27 @@ impl Baseline {
     }
 }
 
+const UNWEIGHED: &str = "Every layer mass is still 1.00. Enter the weighed masses on the Charge page, or untick \"Loaded masses were weighed\" to solve the loads from the chemistry; the result depends on them.";
+
 fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return };
     let c = theme::pal(ui);
     // With Monte Carlo of this fit, its 95 % interval sits under the number it qualifies.
     let under = match r.mc.as_ref().and_then(|m| m.as_ref().ok()).filter(|m| m.mode == p.source) {
-        Some(m) => format!("95 %: {:.1} to {:.1} % (scatter only)", m.fe_pct.lo95, m.fe_pct.hi95),
+        Some(m) => format!("95 %: {:.1} to {:.1} % ({})", m.fe_pct.lo95, m.fe_pct.hi95, match copy::varied(p) { (false, false, _) => "charge only", (_, _, true) => "phases, charge", _ => "phases only" }),
         None => format!("{:.3} g Fe per 100 g initial", f.fe_elem),
     };
-    let ok = f.status == "Solved; inspect fit";
+    if p.charge.masses_untouched() {
+        ui.colored_label(c.warn, UNWEIGHED);
+        ui.add_space(4.0);
+    }
+    let doubt = project::doubt(p, f);
+    let ok = doubt.is_none();
     let tiles = [
         ("Apparent Fe deficit".to_string(), f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), under, c.iron, "Iron of the starting material that the phases of the run product do not account for, in % of the iron loaded. Negative means an apparent gain. Fe is never fitted, so this is a result, not a fitting parameter. After Monte Carlo, the 95 % interval under it carries the scatter of the analyses and the entered uncertainties only, not systematic errors."),
-        ("Sum of yields".into(), format!("{:.3}", f.sum_y), "1.000 is full recovery".into(), c.teal, "g of all phases per g of starting material. Below 1: mass is missing (lost iron, volatiles, an unanalysed phase). Above 1: a composition or a phase is off."),
-        ("Fit RMSE".into(), format!("{:.3}", f.rmse), format!("wt.% over {} fitted oxides", f.n_fit), c.blue, "Root mean square of calculated minus loaded, over the fitted oxides. Compare it with the analytical scatter of the phases: a much larger value means the phases do not add up to the starting material."),
-        (format!("Fit ({})", p.source.label()), (if ok { "Solved" } else { "Check" }).into(), if ok { "check the residuals below".into() } else { f.status.clone() }, if ok { c.good } else { c.warn }, "The fit chosen under Fit settings: its numbers are in these tiles and are the ones to report. Solved means the calculation went through, not that the result is right: look at the residuals and the comparison below."),
+        ("Sum of yields".into(), format!("{:.3}", f.sum_y), "a little below 1 when Fe is missing".into(), c.teal, "g of all phases per g of starting material. Below 1: mass is missing (lost iron, volatiles, an unanalysed phase). Above 1: a composition or a phase is off."),
+        ("Fit RMSE".into(), format!("{:.3}", f.rmse), format!("wt.%, {} oxides; good: a few tenths or less", f.n_fit), c.blue, "Root mean square of calculated minus loaded, over the fitted oxides. It says how well the phases add up to the starting material; up to a few tenths of a wt.% is usual. Compare it with the analytical scatter of the phases: a much larger value means the phases do not add up to the starting material."),
+        (format!("Fit ({})", p.source.label()), (if ok { "Solved" } else { "Check" }).into(), if ok { "check the residuals below".into() } else { doubt.unwrap_or_default() }, if ok { c.good } else { c.warn }, "The fit chosen under Fit settings: its numbers are in these tiles and are the ones to report. Solved means the calculation went through, not that the result is right. Check appears when the phases are not resolved, RMSE is above 1 wt.%, the sum of yields is outside 0.7 to 1.1, or the phases hold more than twice the iron loaded. Either way, look at the residuals and the comparison below."),
     ];
     // Framed tiles do not wrap in a wrapping row, and one that overflows widens the whole page: as many columns as fit instead.
     let n = match (ui.available_width() / 190.0) as usize { 0 | 1 => 1, 2 | 3 => 2, _ => 4 };
@@ -1653,8 +1835,8 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             Err(e) => theme::num_cell(ui, egui::RichText::new("-").weak()).on_hover_text(e),
         };
     };
-    egui::ScrollArea::horizontal().id_salt("summary scroll").show(ui, |ui| egui::Grid::new("summary").striped(true).min_col_width(110.0).show(ui, |ui| {
-        crate::theme::head(ui, "Quantity");
+    theme::wide(ui, "summary scroll", |ui| { egui::Grid::new("summary").striped(true).min_col_width(110.0).show(ui, |ui| {
+        theme::head_name(ui, "Quantity");
         for (m, _) in &r.fits {
             if *m == p.source {
                 let accent = theme::pal(ui).accent;
@@ -1665,7 +1847,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
         }
         ui.end_row();
         let rows: Vec<(&str, Box<dyn Fn(&mb_core::balance::Fit) -> String>)> = vec![
-            ("Status", Box::new(|f| f.status.strip_suffix("; inspect fit").unwrap_or(&f.status).to_string())),
+            ("Status", Box::new(|f| if f.status == mb_core::balance::SOLVED && project::doubt(p, f).is_some() { "Check".into() } else { f.status.strip_suffix("; inspect fit").unwrap_or(&f.status).to_string() })),
             ("Basis", Box::new(|f| if f.dry_basis { "dry".into() } else { "wet".into() })),
             ("Fe deficit (% of initial Fe)", Box::new(|f| f.fe_pct.map_or("undefined".into(), |v| format!("{v:.3}")))),
             ("Fe deficit (g FeO eq. / 100 g)", Box::new(|f| format!("{:.4}", f.fe_d))),
@@ -1677,27 +1859,27 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             ("Gram determinant", Box::new(|f| format!("{:.3e}", f.gram_det))),
         ];
         for (label, get) in &rows {
-            ui.label(*label);
+            theme::row_name(ui, *label);
             for (_, f) in &r.fits {
                 cell(ui, f, get.as_ref());
             }
             ui.end_row();
         }
         for j in 0..first.names.len() {
-            ui.label(format!("{} mode (wt.%)", first.names[j]));
+            theme::row_name(ui, format!("{} mode (wt.%)", first.names[j]));
             for (_, f) in &r.fits {
                 cell(ui, f, &|f| format!("{:.3}", 100.0 * f.modes[j]));
             }
             ui.end_row();
         }
         for j in 0..first.names.len() {
-            ui.label(format!("{} yield", first.names[j]));
+            theme::row_name(ui, format!("{} yield", first.names[j]));
             for (_, f) in &r.fits {
                 cell(ui, f, &|f| format!("{:.5}", f.y[j]));
             }
             ui.end_row();
         }
-    }));
+    }); theme::row_names(ui); });
     ui.label("The closed, Fe-included column is a comparator only: it imposes mass closure and so cannot test for a deficit.");
     for (m, f) in &r.fits {
         match f {
@@ -1717,7 +1899,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
         charts::residuals(ui, f, drill, export);
         if let Some(oxide) = drill.clone() {
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.strong(format!("{oxide}: contribution of each phase"));
                 if crate::theme::link(ui, "Show on the Analyses chart").on_hover_text("Opens the scatter of the Analyses page with this oxide on the y axis.").clicked() {
                     jump = Some(oxide.clone());
@@ -1729,15 +1911,16 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             charts::contributions(ui, f, &oxide);
         }
     }
-    crate::theme::fold("Oxide residuals as a table (calculated \u{2212} target; * = fitted)").show(ui, |ui| {
-        egui::ScrollArea::horizontal().id_salt("resid scroll").show(ui, |ui| egui::Grid::new("resid").striped(true).show(ui, |ui| {
-            crate::theme::head(ui, "Oxide");
+    crate::theme::fold("Oxide residuals as a table").show(ui, |ui| {
+        theme::wide(ui, "resid scroll", |ui| { egui::Grid::new("resid").striped(true).show(ui, |ui| {
+            theme::head_name(ui, "Oxide");
             for (m, _) in &r.fits {
                 crate::theme::head_num(ui, m.label());
             }
             ui.end_row();
             for i in 0..N {
-                ui.label(theme::sci(ui, NAMES[i]));
+                let name = theme::sci(ui, NAMES[i]);
+                theme::row_name(ui, name);
                 for (_, f) in &r.fits {
                     cell(ui, f, &|f| format!("{:+.4}{}", f.resid[i], if f.fitted[i] { " *" } else { "" }));
                 }
@@ -1745,13 +1928,14 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
             }
             let minor: Vec<String> = r.fits.iter().find_map(|(_, f)| f.as_ref().ok()).map_or(vec![], |f| f.extra.iter().map(|e| e.name.clone()).collect());
             for (k, name) in minor.iter().enumerate() {
-                ui.label(name);
+                theme::row_name(ui, name);
                 for (_, f) in &r.fits {
                     cell(ui, f, &|f| f.extra.get(k).map_or(String::new(), |e| format!("{:+.4}{}", e.resid, if e.fitted { " *" } else { "" })));
                 }
                 ui.end_row();
             }
-        }));
+        }); theme::row_names(ui); });
+        ui.weak("Calculated \u{2212} target; * = fitted.");
     });
     if let Some(x) = &r.restore {
         ui.add_space(14.0);
@@ -1766,9 +1950,11 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     "{}. Restored melt FeOT/MgO {:.6} (analytic root {:.6}); Fe closure {} (restored iron minus loaded iron: near zero means the restoration accounts for all of it). Non-Fe inventories are held fixed; this is not a recovered equilibrium assemblage.",
                     x.status, x.z, x.z_direct, if x.fe_closure.abs() < 1e-12 { "0".to_string() } else { format!("{:.1e}", x.fe_closure) }
                 )));
-                egui::ScrollArea::horizontal().id_salt("restore scroll").show(ui, |ui| egui::Grid::new("restore").striped(true).show(ui, |ui| {
+                theme::wide(ui, "restore scroll", |ui| { egui::Grid::new("restore").striped(true).show(ui, |ui| {
                     for h in ["Phase", "k (total Fe)", "K_D (Fe2+-Mg)", "Equilibrium K_D", "Measured FeOT", "Restored FeOT", "Fe added per old mass", "Measured mode (wt.%)", "Restored mode (wt.%)"] {
-                        if matches!(h, "Phase" | "Equilibrium K_D") {
+                        if h == "Phase" {
+                            theme::head_name(ui, h);
+                        } else if h == "Equilibrium K_D" {
                             crate::theme::head(ui, h);
                         } else {
                             crate::theme::head_num(ui, h);
@@ -1776,7 +1962,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     }
                     ui.end_row();
                     for j in 0..f.names.len() {
-                        ui.label(&f.names[j]);
+                        theme::row_name(ui, &f.names[j]);
                         // The melt is the reference of k and K_D: its own values are 1 by definition.
                         if p.phases.iter().find(|e| e.phase.name == f.names[j]).is_some_and(|e| e.choice == "Silicate glass/melt") {
                             theme::num_cell(ui, "melt").on_hover_text(theme::sci(ui, "k and K_D compare each mineral with the melt, so the melt itself has none."));
@@ -1806,7 +1992,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                         theme::num_cell(ui, format!("{:.3}", 100.0 * x.modes[j]));
                         ui.end_row();
                     }
-                }));
+                }); theme::row_names(ui); });
                 for n in project::exchange_notes(p) {
                     theme::bullet(ui, theme::sci(ui, &n.to_string()));
                 }
@@ -1835,14 +2021,14 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     m.mode.label(), m.seed, m.feasible, m.attempted, 100.0 * m.boundary, m.verdict
                 ));
                 ui.label(egui::RichText::new("The intervals carry the scatter of the analyses and the entered uncertainties of the starting composition and the weighing. They do not carry systematic errors: calibration, a misnamed or mixed analysis, an unanalysed phase. The true value can lie outside them; a test on synthetic data with a known answer shows how far.").color(theme::pal(ui).weak));
-                egui::Grid::new("mc").striped(true).show(ui, |ui| {
-                    crate::theme::head(ui, "Quantity");
+                theme::wide(ui, "mc scroll", |ui| { egui::Grid::new("mc").striped(true).show(ui, |ui| {
+                    theme::head_name(ui, "Quantity");
                     for h in ["Median", "68 % interval", "95 % interval"] {
                         crate::theme::head_num(ui, h);
                     }
                     ui.end_row();
                     let mut row = |name: String, q: &mb_core::mc::Quant, k: f64| {
-                        ui.label(name);
+                        theme::row_name(ui, name);
                         theme::num_cell(ui, format!("{:.3}", k * q.median));
                         theme::num_cell(ui, format!("{:.3} to {:.3}", k * q.lo68, k * q.hi68));
                         theme::num_cell(ui, format!("{:.3} to {:.3}", k * q.lo95, k * q.hi95));
@@ -1853,7 +2039,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     }
                     row("Sum of yields".into(), &m.sum_y, 1.0);
                     row("Fe deficit (%)".into(), &m.fe_pct, 1.0);
-                });
+                }); theme::row_names(ui); });
                 for n in &m.notes {
                     theme::bullet(ui, theme::sci(ui, &n.to_string()));
                 }
@@ -1868,6 +2054,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
 fn ui_about(ui: &mut egui::Ui) {
     theme::section(ui, theme::APP_NAME);
     ui.label(format!("Version {}. Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in).", env!("CARGO_PKG_VERSION")));
+    ui.label("Free software under the MIT License. To cite it: Tiwari, K. (2026), Modalyx, doi:10.5281/zenodo.24786204 (all versions); the DOI of each version is on the website. When the phase suggestions are used, cite Tiwari & Ghosh (2026) too, named below.");
     #[cfg(not(target_arch = "wasm32"))]
     update::ui(ui);
     // The browser version: say when its files are kept (web/sw.js is in charge of the page).
@@ -1887,7 +2074,7 @@ fn ui_about(ui: &mut egui::Ui) {
     let eq = |ui: &mut egui::Ui, t: &str| {
         ui.horizontal(|ui| {
             ui.add_space(28.0);
-            ui.label(theme::sci_job(t, 15.0, ui.visuals().strong_text_color(), false));
+            ui.add(egui::Label::new(theme::sci_job(t, 15.0, ui.visuals().strong_text_color(), false)).wrap());
         });
     };
     let text = |ui: &mut egui::Ui, t: &str| drop(ui.add(egui::Label::new(theme::sci(ui, t)).wrap()));
@@ -1917,14 +2104,14 @@ fn ui_about(ui: &mut egui::Ui) {
     head(ui, "Phase suggestions and the total rule");
     text(ui, "The cations of each analysis are compared with the sites of each mineral formula first; what is left is ranked by the percentile bands of the RockMin ID mineral reference (rockminid.github.io). When the suggestions are used, cite Tiwari & Ghosh (2026). Nominally anhydrous minerals need a total of 98.5\u{2013}101.5 wt.% inclusive, as reported; hydrous and carbonate minerals, melts and fluids have no total threshold.");
     head(ui, "Monte Carlo");
-    text(ui, "Phase means are resampled from their analyses; the starting bulk is varied with the entered standard deviations of the starting compositions and of the weighed masses. The intervals carry these scatters only, not systematic errors.");
+    text(ui, "Phase means are resampled from their analyses and typed phases varied by their entered standard deviations; the starting bulk is varied with the entered standard deviations of the starting compositions and of the weighed masses. The intervals carry these scatters only, not systematic errors.");
     head(ui, "Sources");
     for r in [
         "Albar\u{e8}de & Provost (1977): petrological mass balance and its error treatment.",
         "Bryan, Finger & Chayes (1969): least-squares mixing.",
         "Droop (1987): ferric iron from stoichiometry.",
         "Iglewicz & Hoaglin (1993): the modified z-score for outliers.",
-        "Prissel, Olive & Krawczynski (2023): mass balance with iron excluded, and its uncertainty.",
+        "Prissel, Olive & Krawczynski (2023): mass balance and its uncertainty; iron loss from a fit without iron (Appendix E5).",
         "Ratajeski & Sisson (1999): iron loss to capsules.",
         "Roeder & Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013): Fe\u{2013}Mg exchange between minerals and melt.",
         "Sisson & Grove (1993): Ca\u{2013}Na exchange between plagioclase and hydrous melt.",
@@ -1968,6 +2155,11 @@ impl App {
             }
             if !p.cols.iter().any(|x| x.1 == "reported total") {
                 ui.label(egui::RichText::new("No Total column: the total is the sum of the oxide columns.").color(c.weak));
+            }
+            let odd: Vec<String> = p.spots.iter().filter(|s| !s.unread.is_empty()).map(|s| format!("{}: {}", s.id(), s.unread.join(", "))).collect();
+            if !odd.is_empty() {
+                let more = if odd.len() > 5 { format!("; and {} more", odd.len() - 5) } else { String::new() };
+                ui.add(egui::Label::new(egui::RichText::new(format!("Cells without a number count as 0, and their analyses are marked to review. {}{more}.", odd[..odd.len().min(5)].join("; "))).color(c.warn)).wrap());
             }
             let ignored: Vec<&str> = p.cols.iter().filter(|x| x.1.is_empty()).map(|x| x.0.as_str()).collect();
             if !ignored.is_empty() {
@@ -2013,7 +2205,11 @@ impl eframe::App for App {
                         self.results = None;
                         self.fresh_view();
                         self.saved = self.snapshot();
-                        self.status = format!("Opened {name}.");
+                        // Results are not stored: work them out again, so a finished project opens on its numbers.
+                        if self.doc.project.phases.iter().any(|e| e.phase.active) && self.doc.project.charge.bulk().is_ok() {
+                            self.calculate(false);
+                        }
+                        self.status = format!("Opened {}.{}", file_name(&name), if self.results.is_some() { " Calculated; Monte Carlo runs on request." } else { "" });
                         // A run opened from the series may have no file of its own (a saved series): Save then asks for one.
                         if std::path::Path::new(&name).is_absolute() {
                             self.opened(&name);
@@ -2024,16 +2220,14 @@ impl eframe::App for App {
                             self.tab = Tab::Phases;
                         }
                     }
-                    Err(e) => self.status = format!("{name} is not a project file: {e}"),
+                    Err(e) => self.status = not_a_project(&name, &e),
                 },
                 Pick::Series => self.add_run(&name, &body),
                 #[cfg(target_arch = "wasm32")]
                 Pick::Folder if name.is_empty() => {
                     let (mut spots, mut images) = (vec![], vec![]);
                     read_files(std::mem::take(&mut self.folder), &mut spots, &mut images);
-                    self.add_spots(spots);
-                    self.add_images(images);
-                    self.tab = Tab::Spots;
+                    self.add_folder(spots, images);
                 }
                 #[cfg(target_arch = "wasm32")]
                 Pick::Folder => self.folder.push((name, body)),
@@ -2067,16 +2261,20 @@ impl eframe::App for App {
         #[cfg(target_arch = "wasm32")]
         for (name, ok) in DOWNLOADED.with(|d| std::mem::take(&mut *d.borrow_mut())) {
             self.status = if ok { format!("Saved {name} to the browser's downloads.") } else { format!("{name} was not saved: the browser did not take the download.") };
-            if ok && name == "project.modalyx" {
-                self.saved = self.snapshot();
-                self.dirty = false;
+            if ok && name.ends_with(PROJECT_EXT) {
+                self.saved = std::mem::take(&mut self.saving);
+                self.dirty = self.snapshot() != self.saved;
+                // Save first was pressed: go on with what was asked for.
+                if let Some(what) = self.confirm.take_if(|_| !self.dirty) {
+                    self.proceed(what, ctx);
+                }
             }
         }
         // Unsaved changes: compared about once a second, and again whenever an action would discard them.
         let now = ctx.input(|i| i.time);
         if now - self.checked > 0.5 && !ctx.input(|i| i.pointer.any_down()) {
             self.checked = now;
-            self.track();
+            self.track(ctx.wants_keyboard_input());
         }
         // Ctrl+Z inside a text field belongs to that field.
         if ctx.memory(|m| m.focused().is_none()) {
@@ -2132,9 +2330,13 @@ impl eframe::App for App {
         self.ui_spot_questions(ctx);
         if let Some(what) = self.confirm.clone() {
             let mut choice = None;
-            egui::Window::new("Unsaved changes").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            egui::Modal::new(egui::Id::new("unsaved changes")).show(ctx, |ui| {
+                ui.set_max_width(380.0_f32.min(ctx.screen_rect().width() - 48.0));
+                ui.label(egui::RichText::new("Unsaved changes").font(theme::bold(16.0)));
+                ui.add_space(4.0);
                 ui.label(match what {
                     Pending::Close => "The project has changes that are not saved. Closing now discards them.",
+                    Pending::New => "The project has changes that are not saved. Starting a new one discards them.",
                     _ => "The project has changes that are not saved. Opening another project discards them.",
                 });
                 ui.add_space(8.0);
@@ -2182,9 +2384,7 @@ impl eframe::App for App {
                 if path.is_dir() {
                     let (mut spots, mut images) = (vec![], vec![]);
                     read_folder(&path, &mut spots, &mut images);
-                    self.add_spots(spots);
-                    self.add_images(images);
-                    self.tab = Tab::Spots;
+                    self.add_folder(spots, images);
                     continue;
                 }
                 let Ok(b) = std::fs::read(&path) else { continue };
@@ -2221,7 +2421,7 @@ impl eframe::App for App {
         let width = if narrow { ctx.screen_rect().width() } else { 236.0 };
         egui::SidePanel::left("nav").exact_width(width).resizable(false).frame(egui::Frame::new().fill(c.panel).inner_margin(egui::Margin::same(14))).show_animated(ctx, !narrow || self.menu, |ui| {
           // Scrolls when the window is too short for the workflow list and the project actions together.
-          let h = ui.available_height().max(760.0);
+          let h = ui.available_height().max(796.0);
           egui::ScrollArea::vertical().show(ui, |ui| ui.allocate_ui(egui::vec2(ui.available_width(), h), |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
@@ -2241,7 +2441,7 @@ impl eframe::App for App {
                 .and_then(|r| r.fits.iter().find(|(m, _)| *m == self.doc.project.source))
                 .and_then(|(_, f)| f.as_ref().ok())
                 .and_then(|f| f.fe_pct)
-                .map_or(String::new(), |v| format!("Fe {v:.1} %"));
+                .map_or(String::new(), |v| if self.stale() { "recalculate".into() } else { if v.abs() < 1000.0 { format!("Fe {v:.1} %") } else { "check".into() } });
             let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };
             let [qa_spots, qa_images, qa_balance] = self.qa(&c);
             for (t, badge, label, note, flag) in [
@@ -2332,6 +2532,9 @@ impl eframe::App for App {
                 if wide(ui, "Open project").on_hover_text("Ctrl+O").clicked() {
                     self.request(Pending::Open, ctx);
                 }
+                if wide(ui, "New project").on_hover_text("Starts the next charge with everything empty and no file name. Keep one project per charge.").clicked() {
+                    self.request(Pending::New, ctx);
+                }
                 ui.label(small("PROJECT"));
             });
           }));
@@ -2381,14 +2584,21 @@ impl eframe::App for App {
             ui.add_space(12.0);
             // Each page keeps its own scroll position.
             ui.push_id(title, |ui| match self.tab {
+                // On a phone the buttons alone fill the screen: the whole page scrolls, the table in it too.
+                Tab::Spots if narrow => {
+                    theme::page(ui, egui::ScrollArea::vertical(), |ui| self.ui_spots(ui));
+                }
                 Tab::Spots => self.ui_spots(ui),
+                Tab::Images if narrow => theme::page(ui, egui::ScrollArea::vertical(), |ui| self.ui_images(ui)),
                 Tab::Images => self.ui_images(ui),
                 Tab::Phases => self.ui_phases(ui),
                 Tab::Charge => self.ui_charge(ui),
                 Tab::Results => self.ui_results(ui),
                 Tab::Series => self.ui_series(ui),
                 Tab::Manual => self.ui_manual(ui),
-                Tab::About => theme::card(ui, "", ui_about),
+                Tab::About => {
+                    theme::page(ui, egui::ScrollArea::vertical(), |ui| theme::card(ui, "", ui_about));
+                }
             });
         });
         theme::focus_ring(ctx);
@@ -2554,6 +2764,33 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_cells_are_reviewed_and_replaced_when_corrected() {
+        let table = |fe: &str| format!("Sample,No,SiO2,Al2O3,FeO,MgO,CaO,Total\nG,1,50,15,9.2,8,11,93.2\nG,2,50,15,{fe},8,11,93.3\n");
+        let mut app = App::default();
+        app.add_spots(table_preview("t.csv", table("n.a.").as_bytes()).unwrap().spots);
+        for r in &mut app.doc.spots {
+            assign(r, "Silicate glass/melt");
+            r.include = true;
+        }
+        assert_eq!(spots::to_review(&app.doc.spots), [1]);
+        app.add_spots(table_preview("t.csv", table("9.3").as_bytes()).unwrap().spots);
+        assert!(app.doc.spots.len() == 2 && spots::to_review(&app.doc.spots).is_empty() && app.doc.spots[1].spot.comp()[comp::FE] == 9.3, "{}", app.status);
+        // A phase without a composition is named, and no fit passes over it.
+        app.build_means();
+        let empty = PhaseEntry { phase: Phase { name: "Phase 2".into(), comp: [0.0; N], active: true, restore: true, k_override: None }, ..app.doc.project.phases[0].clone() };
+        app.doc.project.phases.push(empty);
+        app.doc.project.charge.materials[0].comp[0] = 100.0;
+        app.calculate(false);
+        assert!(app.status.starts_with("Not calculated") && app.results.as_ref().unwrap().fits.iter().all(|f| f.1.is_err()), "{}", app.status);
+        // The same project joins a run series once.
+        let body = serde_json::to_vec(&app.doc).unwrap();
+        for _ in 0..2 {
+            app.add_run("run.modalyx", &body);
+        }
+        assert!(app.status.starts_with("Not added"), "{}", app.status);
+    }
+
+    #[test]
     fn comments_name_the_demo_phases_and_the_two_bad_points_are_caught() {
         let mut app = App::default();
         app.demo();
@@ -2591,14 +2828,27 @@ mod tests {
         // Every mean knows its analyses to review, and that it is out of date once one of them is excluded.
         let state = |app: &App| {
             let review = spots::to_review(&app.doc.spots);
-            app.doc.project.phases.iter().filter(|e| !e.spots.is_empty()).map(|e| spots::mean_state(&app.doc.spots, &e.spot_ids, &review)).map(|(o, c)| (o.len(), c)).collect::<Vec<_>>()
+            app.doc.project.phases.iter().filter(|e| !e.spots.is_empty()).map(|e| spots::mean_state(&app.doc.spots, e, &review)).map(|(o, c)| (o.len(), c)).collect::<Vec<_>>()
         };
         let built = state(&app);
         assert!(built.iter().all(|s| !s.1) && built.iter().map(|s| s.0).sum::<usize>() == spots::to_review(&app.doc.spots).len(), "{built:?}");
         let odd = spots::to_review(&app.doc.spots)[0];
+        // The report names them too.
+        let told = |app: &App| spots::report_rows(&app.doc, &project::run(&app.doc.project, false)).iter().filter(|r| r.first().is_some_and(|c| c == "To review")).count();
+        assert_eq!(told(&app), built.iter().filter(|s| s.0 > 0).count());
         app.doc.spots[odd].include = false;
         assert_eq!(state(&app).iter().filter(|s| s.1).count(), 1);
         app.doc.spots[odd].include = true;
+        // All analyses of a mean named as another phase, or as a standard: the same analyses, but no longer its phase.
+        let glass: Vec<usize> = (0..app.doc.spots.len()).filter(|&i| app.doc.spots[i].phase.starts_with("Silicate glass")).collect();
+        for other in ["Orthopyroxene", qc::STANDARD, "Silicate glass/melt"] {
+            glass.iter().for_each(|&i| app.doc.spots[i].phase = other.into());
+            assert_eq!(state(&app).iter().filter(|s| s.1).count(), usize::from(!other.starts_with("Silicate")), "{other}");
+        }
+        // A mean given a name of its own is still up to date.
+        app.doc.project.phases[0].phase.name = "Cores".into();
+        assert!(state(&app).iter().all(|s| !s.1));
+        app.build_means();
         let p = &mut app.doc.project;
         let before = project::run(p, false);
         p.spec.extra.push(mb_core::balance::Extra { name: "NiO".into(), fit: true, scale: 1.0, bulk: 0.0, phases: vec![], spread: vec![] });
@@ -2614,5 +2864,46 @@ mod tests {
         assert!(project::report_csv(p, &after).contains("Minor-oxide rows"));
         let back: Project = serde_json::from_str(&serde_json::to_string(p).unwrap()).unwrap();
         assert_eq!((back.spec.extra[0].name.as_str(), back.charge.materials[0].minor_of("nio")), ("NiO", 0.0625));
+    }
+
+    #[test]
+    fn a_typed_value_undoes_in_one_step_and_moves_monte_carlo() {
+        let mut app = App::default();
+        app.demo();
+        for r in &mut app.doc.spots {
+            if let Some(h) = r.hint.first().map(|h| h.0.clone()) {
+                assign(r, &h);
+            }
+        }
+        app.track(false);
+        app.build_means();
+        app.track(false);
+        let glass = app.doc.project.phases.iter().position(|e| e.choice.starts_with("Silicate")).unwrap();
+        let fe = app.doc.project.phases[glass].phase.comp[comp::FE];
+        let p = &app.doc.project;
+        assert!(p.phases[glass].total_doubt().is_none() && !p.phases[glass].any_edited());
+        // "6", then "6.5": one undo step, as the box is being typed in.
+        app.doc.project.phases[glass].phase.comp[comp::FE] = 6.0;
+        app.track(true);
+        app.doc.project.phases[glass].phase.comp[comp::FE] = 6.5;
+        app.track(true);
+        app.track(false);
+        // The draws belong to the typed value: the result lies inside its interval.
+        app.calculate(true);
+        let r = app.results.as_ref().unwrap();
+        let (f, m) = (r.fits.iter().find(|f| f.0 == app.doc.project.source).unwrap().1.as_ref().unwrap(), r.mc.as_ref().unwrap().as_ref().unwrap());
+        let fe_pct = f.fe_pct.unwrap();
+        assert!(m.fe_pct.lo95 < fe_pct && fe_pct < m.fe_pct.hi95, "{fe_pct} {:?}", m.fe_pct);
+        let si = std::mem::replace(&mut app.doc.project.phases[glass].phase.comp[0], 500.0);
+        assert!(project::doubt(&app.doc.project, f).unwrap().contains("totals"));
+        app.doc.project.phases[glass].phase.comp[0] = si;
+        app.step(true);
+        assert_eq!(app.doc.project.phases[glass].phase.comp[comp::FE], fe);
+        // Each further step goes back one more: here to no means at all; Redo brings both back.
+        app.step(true);
+        assert!(app.doc.project.phases.is_empty());
+        app.step(false);
+        app.step(false);
+        assert_eq!(app.doc.project.phases[glass].phase.comp[comp::FE], 6.5);
     }
 }

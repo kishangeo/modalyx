@@ -23,7 +23,7 @@ pub enum Export {
 
 /// The "save" buttons under a chart. `drawing` builds its SVG and `data` its CSV when asked for; files are named after `stem`.
 pub fn export_buttons(ui: &mut egui::Ui, stem: &str, drawing: &dyn Fn() -> String, data: Option<&dyn Fn() -> String>, out: &mut Option<Export>) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if crate::theme::link(ui, "Save SVG").on_hover_text("Vector drawing on white at the width of a journal column (90 mm; two panels 180 mm). It is drawn from the plotted values: window size, theme and scrolling do not matter.").clicked() {
             *out = Some(Export::Data(format!("{stem}.svg"), drawing()));
         }
@@ -75,7 +75,7 @@ pub fn rhodes(ui: &mut egui::Ui, p: &mb_core::project::Project, out: &mut Option
         ui.add_space(14.0);
         theme::section(ui, &if mineral == "Olivine" { "Olivine\u{2013}melt equilibrium (Rhodes diagram)".to_string() } else { format!("{mineral}\u{2013}melt equilibrium") });
         ui.label(theme::sci(ui, &format!(
-            "Mg# of {low} (all Fe) against Mg# of the melt {} (Fe2+ only, melt Fe3+/total Fe = {} from Fit settings). The curves are K_D(Fe2+\u{2013}Mg) = {mid:.2} \u{b1} {half:.2} ({source}); points above them have {low} too magnesian for the melt, as when Fe was lost from the melt.",
+            "Mg# of {low} (all Fe) against Mg# of the melt {} (Fe2+ only, melt Fe3+/total Fe = {} from Fit settings). The curves are K_D(Fe2+\u{2013}Mg) = {mid:.2} \u{b1} {half:.2} ({source}); points below them have {low} too rich in Fe for the melt, as when Fe was lost from the melt after the crystals grew; points above them have {low} too magnesian for it, as in relict cores.",
             melt.phase.name, p.cipw_fe3
         )));
         let (lo, hi) = ((x - 15.0).max(1.0), (x + 15.0).min(99.0));
@@ -83,7 +83,7 @@ pub fn rhodes(ui: &mut egui::Ui, p: &mb_core::project::Project, out: &mut Option
         let means: Vec<(String, [f64; 2])> = min.iter().filter_map(|e| Some((e.phase.name.clone(), [x, mb_core::formula::mg_number(&e.phase.comp)?]))).collect();
         // Each analysis with its name, for the hover.
         let spots: Vec<(String, [f64; 2])> = min.iter().flat_map(|e| e.spots.iter().enumerate().filter_map(|(k, s)| Some((e.spot_ids.get(k).cloned().unwrap_or_default(), [x, mb_core::formula::mg_number(s)?])))).collect();
-        plot(id, 260.0).show_x(true).x_axis_label("Mg# melt").y_axis_label(format!("Mg# {low}")).label_formatter(|name, v| if name.is_empty() { format!("Mg# melt {:.1}, mineral {:.1}", v.x, v.y) } else { format!("{name}: Mg# {:.1}", v.y) }).show(ui, |pu| {
+        let shown = plot(id, 260.0).show_x(true).x_axis_label("Mg# melt").y_axis_label(format!("Mg# {low}")).label_formatter(|name, v| if name.is_empty() { format!("Mg# melt {:.1}, mineral {:.1}", v.x, v.y) } else { format!("{name}: Mg# {:.1}", v.y) }).show(ui, |pu| {
             pu.line(egui_plot::Line::new(curve(mid)).color(c.good).width(1.5_f32).name(format!("K_D {mid:.2}")));
             for kd in [mid - half, mid + half] {
                 pu.line(egui_plot::Line::new(curve(kd)).color(c.good).width(1.0_f32).style(egui_plot::LineStyle::dashed_loose()));
@@ -95,6 +95,7 @@ pub fn rhodes(ui: &mut egui::Ui, p: &mb_core::project::Project, out: &mut Option
                 pu.points(Points::new(vec![*pt]).radius(6.0_f32).color(c.iron).name(format!("{name} (mean)")));
             }
         });
+        theme::pan_page(ui, &shown.response);
         // 1 SD of the analyses: of the melt across, of each mineral up.
         let melt_sd = spread(&melt.spots.iter().filter_map(|s| mg2(s, p.cipw_fe3)).collect::<Vec<_>>());
         let sds: Vec<Option<f64>> = min.iter().map(|e| spread(&e.spots.iter().filter_map(mb_core::formula::mg_number).collect::<Vec<_>>())).collect();
@@ -185,6 +186,8 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
     // The axis keeps room for the names but writes blanks; the names are drawn below with their subscripts.
     let axis: Vec<String> = names.iter().map(|n| " ".repeat(n.len())).collect();
     let resp = theme::ink(ui, |ui| plot("residual chart", 190.0)
+        // Labels from 12 pixels apart: a range below 1 wt.% would otherwise show only its zero.
+        .custom_y_axes(vec![egui_plot::AxisHints::new_y().label_spacing(egui::Rangef::new(12.0, 18.0))])
         .show_grid([false, true])
         .x_axis_formatter(move |mark, _| {
             let k = mark.value.round();
@@ -192,9 +195,10 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
         })
         .show(ui, |pu| pu.bar_chart(BarChart::new(bars))));
     let ink = ui.visuals().text_color();
+    let size = if theme::narrow(ui) { 8.5 } else { 12.0 }; // asked for here: inside `ui.fonts` it would lock up
     for (k, n) in names.iter().enumerate() {
         let x = resp.transform.position_from_point(&egui_plot::PlotPoint::new(k as f64, 0.0)).x;
-        let g = ui.fonts(|f| f.layout_job(theme::sci_job(n, 12.0, ink, false)));
+        let g = ui.fonts(|f| f.layout_job(theme::sci_job(n, size, ink, false)));
         ui.painter().galley(egui::pos2(x - g.size().x / 2.0, resp.transform.frame().bottom() + 4.0), g, ink);
     }
     if let Some(at) = resp.response.interact_pointer_pos().filter(|_| resp.response.clicked()) {
@@ -292,7 +296,9 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
     if np > 1 && pair.0 == pair.1 {
         *pair = (0, 1);
     }
-    ui.columns(2, |col| {
+    // Beside each other, or one below the other on a phone.
+    let n = if theme::narrow(ui) { 1 } else { 2 };
+    ui.columns(n, |col| {
         col[0].label(RichText::new("Fe deficit over the draws (%). Solid line: median. Dashed lines: 2.5 % and 97.5 %.").size(13.0).color(c.weak));
         theme::ink(&mut col[0], |ui| plot("mc fe", 200.0).x_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).x_axis_formatter(nice_tick).show(ui, |pu| {
             pu.bar_chart(BarChart::new(histogram(&m.fe_draws, 30, c.iron.gamma_multiply(0.75))));
@@ -303,8 +309,11 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
             }
         }));
         if np > 1 {
-            col[1].horizontal(|ui| {
+            col[n - 1].horizontal_wrapped(|ui| {
                 ui.label(RichText::new("Modes against each other (wt.%):").size(13.0).color(c.weak));
+                if n == 1 {
+                    ui.end_row();
+                }
                 for (salt, v) in [("mc x", &mut pair.0), ("mc y", &mut pair.1)] {
                     crate::theme::combo(salt).selected_text(m.names[*v].clone()).show_ui(ui, |ui| {
                         for (k, n) in m.names.iter().enumerate() {
@@ -315,10 +324,10 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
             });
             // ponytail: at most 3000 points drawn; thin the draws further if a larger run makes this slow.
             let pts: Vec<[f64; 2]> = m.mode_draws[pair.0].iter().zip(&m.mode_draws[pair.1]).take(3000).map(|(a, b)| [100.0 * a, 100.0 * b]).collect();
-            theme::ink(&mut col[1], |ui| plot("mc pair", 200.0).x_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).x_axis_formatter(nice_tick).y_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).y_axis_formatter(nice_tick).x_axis_label(m.names[pair.0].clone()).y_axis_label(m.names[pair.1].clone()).show(ui, |pu| {
+            theme::ink(&mut col[n - 1], |ui| plot("mc pair", 200.0).x_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).x_axis_formatter(nice_tick).y_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).y_axis_formatter(nice_tick).x_axis_label(m.names[pair.0].clone()).y_axis_label(m.names[pair.1].clone()).show(ui, |pu| {
                 pu.points(Points::new(pts).radius(1.5_f32).color(c.teal.gamma_multiply(0.7)));
             }));
-            col[1].label(RichText::new("A narrow diagonal band means the two phases trade off against each other: the fit separates them poorly.").size(13.0).color(c.weak));
+            col[n - 1].label(RichText::new("A narrow diagonal band means the two phases trade off against each other: the fit separates them poorly.").size(13.0).color(c.weak));
         }
     });
     let drawing = || {
