@@ -75,7 +75,7 @@ modalyx-cli run project.json --mc
 ```
 
 prints the full report as CSV from a project saved in the interface. `modalyx-cli` is the console front of the same program, so its output can be redirected or piped. Add `--xlsx out.xlsx` for the
-Excel workbook (sheets Raw data, Final, Inputs, Wet_MB, Dry_MB, Selected_raw, Selected_norm, Closed_Fe,
+Excel workbook (sheets Tables, Raw data, Final, Inputs, Wet_MB, Dry_MB, Selected_raw, Selected_norm, Closed_Fe,
 Fe_restore, Monte_Carlo, CIPW, Manifest); the interface has the same export on the Mass balance tab.
 
 `modalyx <session folder> --images` imports a session and opens the BSE image viewer: analysis points

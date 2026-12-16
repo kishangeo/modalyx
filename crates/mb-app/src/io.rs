@@ -4,7 +4,9 @@
 use crate::*;
 
 pub fn save_text(name: &str, text: String) -> bool {
-    save_bytes(name, text.into_bytes())
+    // Excel reads a CSV with letters beyond ASCII (\u{b5}, \u{b1}) as UTF-8 only when it starts with this mark.
+    let mark = if name.ends_with(".csv") && !text.is_ascii() { "\u{feff}" } else { "" };
+    save_bytes(name, format!("{mark}{text}").into_bytes())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -67,8 +69,11 @@ pub fn read_entries(
     }
     if let (Some(e), Some(w)) = (text("elem.qnt"), text("wt.qnt")) {
         let mut spots = jeol::parse_qnt(&e, &w, text("stg.qnt").as_deref(), text("summary.qnt").as_deref(), dir);
-        for s in spots.iter_mut().filter(|s| s.sample.is_empty()) {
-            s.sample = folder.to_string();
+        for s in &mut spots {
+            if s.sample.is_empty() {
+                s.sample = folder.to_string();
+            }
+            s.beam_um = read(&format!("Pos_{:04}/data001.cnd", s.no)).and_then(|b| jeol::beam_diameter(&String::from_utf8_lossy(&b)));
         }
         out.append(&mut spots);
     }
@@ -90,8 +95,9 @@ pub fn read_folder(dir: &std::path::Path, out: &mut Vec<Spot>, images: &mut Vec<
 /// The files a session folder needs, by extension: the browser reads only these.
 #[cfg(target_arch = "wasm32")]
 pub fn session_file(name: &str) -> bool {
-    let x = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    ["qnt", "txt", "ipr", "xml", "bmp", "tif", "tiff", "jpg", "png"].contains(&x.as_str())
+    let name = name.to_ascii_lowercase();
+    let x = name.rsplit('.').next().unwrap_or("");
+    ["qnt", "txt", "ipr", "xml", "bmp", "tif", "tiff", "jpg", "png"].contains(&x) || name.ends_with("data001.cnd")
 }
 
 /// A session folder chosen in the browser: (path below the chosen folder, content) of every file.
@@ -99,13 +105,14 @@ pub fn session_file(name: &str) -> bool {
 #[cfg(target_arch = "wasm32")]
 pub fn read_files(files: Vec<(String, Vec<u8>)>, out: &mut Vec<Spot>, images: &mut Vec<bse::Image>) {
     let mut dirs: std::collections::BTreeMap<&str, Vec<(String, &Vec<u8>)>> = Default::default();
+    let all: std::collections::HashMap<&str, &Vec<u8>> = files.iter().map(|(p, b)| (p.as_str(), b)).collect();
     for (p, b) in &files {
         let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
         dirs.entry(dir).or_default().push((name.to_string(), b));
     }
     for (dir, list) in &dirs {
         let names: Vec<String> = list.iter().map(|f| f.0.clone()).collect();
-        let read = |n: &str| list.iter().find(|f| f.0 == n).map(|f| f.1.clone());
+        let read = |n: &str| all.get(if dir.is_empty() { n.to_string() } else { format!("{dir}/{n}") }.as_str()).map(|b| b.to_vec());
         let path = |n: &str| format!("{}{dir}/{n}", viewer::KEPT);
         let first = images.len();
         read_entries(dir, &names, &read, &path, out, images);
@@ -142,7 +149,10 @@ pub fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
     if matches!(ext.to_ascii_lowercase().as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods") {
         use calamine::Reader;
         let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes)).map_err(|e| format!("Cannot read {file}: {e}"))?;
-        for sheet in wb.sheet_names() {
+        // A workbook of Modalyx: its other sheets hold means and fits, which are no analyses.
+        let names = wb.sheet_names();
+        let own = ["Raw data", "Manifest"].iter().all(|n| names.iter().any(|s| s == n));
+        for sheet in names.into_iter().filter(|s| !own || s == "Raw data") {
             let Ok(range) = wb.worksheet_range(&sheet) else { continue };
             let text: String = range
                 .rows()

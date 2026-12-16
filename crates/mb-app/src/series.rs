@@ -374,8 +374,18 @@ impl App {
                         crate::theme::pick(ui, &mut self.series_x, k, *name);
                     }
                 });
+                if self.series_x != 0 {
+                    crate::theme::check(ui, &mut self.series_rev, "reverse X").on_hover_text("Draws the x axis from high on the left to low on the right, in the charts and in the saved figures: against melt MgO or temperature, cooling and differentiation then run from left to right.");
+                }
             });
             let (ax, runs) = (self.series_x, &self.series);
+            // Reversed: the charts are drawn against -x and the axis numbers and hover values are turned back.
+            let rev = self.series_rev && ax != 0;
+            let sg = if rev { -1.0 } else { 1.0 };
+            let back = |mut m: egui_plot::GridMark, r: &std::ops::RangeInclusive<f64>| {
+                m.value = 0.0 - m.value;
+                charts::nice_tick(m, r)
+            };
             let pts: Vec<(f64, f64, &str)> =
                 (0..runs.len()).filter_map(|k| Some((x_value(runs, ax, k)?, cols[self.series_y].1[k]?, runs[k].label.as_str()))).collect();
             if pts.len() < runs.len() {
@@ -403,18 +413,20 @@ impl App {
                             let k = mark.value.round();
                             if (mark.value - k).abs() < 1e-6 && k >= 0.0 { labels.get(k as usize).cloned().unwrap_or_default() } else { String::new() }
                         });
+                    } else if rev {
+                        plot = plot.x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(back).label_formatter(|_, v| format!("x = {:.2}\ny = {:.2}", 0.0 - v.x, v.y));
                     } else {
                         plot = plot.x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(charts::nice_tick);
                     }
                     crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
                         for (x, b) in &bands {
-                            pu.line(Line::new(vec![[*x, b[0]], [*x, b[3]]]).color(c.text).width(1.0_f32));
-                            pu.line(Line::new(vec![[*x, b[1]], [*x, b[2]]]).color(c.text).width(3.0_f32));
+                            pu.line(Line::new(vec![[sg * x, b[0]], [sg * x, b[3]]]).color(c.text).width(1.0_f32));
+                            pu.line(Line::new(vec![[sg * x, b[1]], [sg * x, b[2]]]).color(c.text).width(3.0_f32));
                         }
-                        pu.points(Points::new(pts.iter().map(|p| [p.0, p.1]).collect::<Vec<_>>()).radius(5.0_f32).color(c.iron));
+                        pu.points(Points::new(pts.iter().map(|p| [sg * p.0, p.1]).collect::<Vec<_>>()).radius(5.0_f32).color(c.iron));
                         if ax != 0 {
                             for (x, y, label) in &pts {
-                                pu.text(Text::new(PlotPoint::new(*x, *y), format!("  {label}")).anchor(egui::Align2::LEFT_BOTTOM).color(c.text));
+                                pu.text(Text::new(PlotPoint::new(sg * x, *y), format!("  {label}")).anchor(egui::Align2::LEFT_BOTTOM).color(c.text));
                             }
                         }
                     }));
@@ -425,13 +437,24 @@ impl App {
                     x: if ax == 0 { String::new() } else { X_AXES[ax].to_string() },
                     y: cols[self.series_y].0.clone(),
                     cats: if ax == 0 { cats.clone() } else { vec![] },
-                    series: vec![crate::svg::Series { name: String::new(), color: [c.iron.r(), c.iron.g(), c.iron.b()], kind: crate::svg::Kind::Points(5.0), pts: pts.iter().map(|p| [p.0, p.1]).collect() }],
+                    series: vec![crate::svg::Series { name: String::new(), color: crate::svg::PALETTE[1], kind: crate::svg::Kind::Points(4.6), pts: pts.iter().map(|p| [p.0, p.1]).collect() }],
                     bars: bands.iter().flat_map(|(x, b)| [(*x, b[0], b[3], 1.0), (*x, b[1], b[2], 3.0)]).collect(),
                     labels: if ax == 0 { vec![] } else { pts.iter().map(|p| (p.0, p.1, p.2.to_string())).collect() },
+                    flip_x: rev,
                     ..Default::default()
                 }])
             };
-            charts::export_buttons(ui, "run_series", &drawing, None, &mut self.export);
+            let data = || {
+                let y = &cols[self.series_y].0;
+                let head = ["Run", X_AXES[ax], y, &format!("{y} 2.5 %"), &format!("{y} 16 %"), &format!("{y} 84 %"), &format!("{y} 97.5 %")].map(String::from).to_vec();
+                project::csv(std::iter::once(head).chain((0..runs.len()).filter_map(|k| {
+                    let band = cols[self.series_y].2[k];
+                    let mut row = vec![runs[k].label.clone(), x_value(runs, ax, k)?.to_string(), format!("{:.4}", cols[self.series_y].1[k]?)];
+                    row.extend((0..4).map(|i| band.map_or(String::new(), |b| format!("{:.4}", b[i]))));
+                    Some(row)
+                })))
+            };
+            charts::export_buttons(ui, "run_series", &drawing, Some(&data), &mut self.export);
             let (names, stack) = stacked(runs, ax);
             if stack.len() >= 2 {
                 use egui_plot::{Line, Plot};
@@ -447,13 +470,15 @@ impl App {
                 // Hover anywhere in a band gives that phase's own mode at the nearest run, not the top of its band.
                 let (hn, hs, hl) = (names.clone(), stack.clone(), labels.clone());
                 plot = plot.label_formatter(move |_, v| {
-                    let Some((x, top)) = hs.iter().min_by(|a, b| (a.0 - v.x).abs().total_cmp(&(b.0 - v.x).abs())) else { return String::new() };
+                    let Some((x, top)) = hs.iter().min_by(|a, b| (a.0 - sg * v.x).abs().total_cmp(&(b.0 - sg * v.x).abs())) else { return String::new() };
                     let Some(j) = top.iter().position(|t| v.y <= *t).filter(|_| v.y >= 0.0) else { return String::new() };
                     let name = &hn[j];
                     let at = if ax == 0 { hl.get(*x as usize).cloned().unwrap_or_default() } else { format!("{}: {x}", X_AXES[ax]) };
                     format!("{name}: {:.1} wt.%\n{at}", top[j] - if j > 0 { top[j - 1] } else { 0.0 })
                 });
-                if ax != 0 {
+                if rev {
+                    plot = plot.x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(back);
+                } else if ax != 0 {
                     plot = plot.x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(charts::nice_tick);
                 }
                 if ax == 0 {
@@ -465,17 +490,23 @@ impl App {
                 crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
                     // Top band first: each filled area covers the one above it down to zero.
                     for j in (0..names.len()).rev() {
-                        pu.line(Line::new(stack.iter().map(|(x, top)| [*x, top[j]]).collect::<Vec<_>>()).fill(0.0_f32).fill_alpha(1.0_f32).color(cycle[j % cycle.len()]).name(&names[j]));
+                        pu.line(Line::new(stack.iter().map(|(x, top)| [sg * x, top[j]]).collect::<Vec<_>>()).fill(0.0_f32).fill_alpha(1.0_f32).color(cycle[j % cycle.len()]).name(&names[j]));
                     }
                 }));
                 let drawing = || {
                     let series = (0..names.len()).rev().map(|j| {
-                        let k = cycle[j % cycle.len()];
-                        crate::svg::Series { name: names[j].clone(), color: [k.r(), k.g(), k.b()], kind: crate::svg::Kind::Area, pts: stack.iter().map(|(x, top)| [*x, top[j]]).collect() }
+                        crate::svg::Series { name: names[j].clone(), color: crate::svg::PALETTE[(j + 1) % 8], kind: crate::svg::Kind::Area, pts: stack.iter().map(|(x, top)| [*x, top[j]]).collect() }
                     }).collect();
-                    crate::svg::chart(&[crate::svg::Chart { x: if ax == 0 { String::new() } else { X_AXES[ax].to_string() }, y: "Mode (wt.%)".into(), cats: if ax == 0 { cats.clone() } else { vec![] }, series, ..Default::default() }])
+                    crate::svg::chart(&[crate::svg::Chart { x: if ax == 0 { String::new() } else { X_AXES[ax].to_string() }, y: "Mode (wt.%)".into(), cats: if ax == 0 { cats.clone() } else { vec![] }, series, flip_x: rev, ..Default::default() }])
                 };
-                charts::export_buttons(ui, "stacked_modes", &drawing, None, &mut self.export);
+                let data = || {
+                    let head: Vec<String> = std::iter::once(if ax == 0 { "Run" } else { X_AXES[ax] }.to_string()).chain(names.iter().map(|n| format!("{n} (wt.%)"))).collect();
+                    project::csv(std::iter::once(head).chain(stack.iter().map(|(x, top)| {
+                        let at = if ax == 0 { cats.get(*x as usize).cloned().unwrap_or_default() } else { x.to_string() };
+                        std::iter::once(at).chain((0..top.len()).map(|j| format!("{:.3}", top[j] - if j > 0 { top[j - 1] } else { 0.0 }))).collect()
+                    })))
+                };
+                charts::export_buttons(ui, "stacked_modes", &drawing, Some(&data), &mut self.export);
             }
             let pt = assemblages(runs);
             if !pt.is_empty() {
@@ -494,10 +525,11 @@ impl App {
                     }
                 }));
                 let drawing = || {
-                    let series = pt.iter().map(|q| crate::svg::Series { name: String::new(), color: [c.iron.r(), c.iron.g(), c.iron.b()], kind: crate::svg::Kind::Points(3.5 + 9.0 * q.3), pts: vec![[q.0, q.1]] }).collect();
+                    let series = pt.iter().map(|q| crate::svg::Series { name: String::new(), color: crate::svg::PALETTE[1], kind: crate::svg::Kind::Points(4.0 + 8.0 * q.3), pts: vec![[q.0, q.1]] }).collect();
                     crate::svg::chart(&[crate::svg::Chart { x: X_AXES[1].into(), y: X_AXES[2].into(), series, labels: pt.iter().map(|q| (q.0, q.1, q.2.clone())).collect(), ..Default::default() }])
                 };
-                charts::export_buttons(ui, "phase_diagram", &drawing, None, &mut self.export);
+                let data = || project::csv(std::iter::once([X_AXES[1], X_AXES[2], "Assemblage", "Melt (wt.%)"].map(String::from).to_vec()).chain(pt.iter().map(|q| vec![q.0.to_string(), q.1.to_string(), q.2.clone(), format!("{:.2}", 100.0 * q.3)])));
+                charts::export_buttons(ui, "phase_diagram", &drawing, Some(&data), &mut self.export);
             }
         });
         if let Some(k) = remove {

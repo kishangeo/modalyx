@@ -48,6 +48,7 @@
     <button role="tab" aria-selected="false" data-src="img/26-classification-diagrams.png" data-alt="TAS diagram with a glass mean and the starting bulk in the basalt field">Diagrams</button>
     <button role="tab" aria-selected="false" data-src="img/21-run-series.png" data-alt="Run series of several projects">Run series</button>
   </div>
+  <p class="cap" id="shotcap">The mass balance page of Modalyx with five fits side by side</p>
   <img class="shot" src="img/07-results.png" alt="The mass balance page of Modalyx with five fits side by side" width="1600" height="989">
 </div></header>
 
@@ -89,7 +90,7 @@
     <img src="img/26-classification-diagrams.png" alt="TAS diagram with a glass mean and the starting bulk in the basalt field" loading="lazy">
   </div>
   <div class="feature">
-    <div class="text"><h3>Many runs at once</h3><p>Compare several saved projects in one table and chart, follow the phase modes across temperature or pressure, and export everything to CSV and Excel. Charts are saved as SVG or as 300-dpi PNG.</p></div>
+    <div class="text"><h3>Many runs at once</h3><p>Compare several saved projects in one table and chart, follow the phase modes across temperature or pressure, and export everything to CSV and Excel. Charts are saved as SVG or as 600-dpi PNG.</p></div>
     <img src="img/21-run-series.png" alt="Run series of several projects" loading="lazy">
   </div>
 </div></section>
@@ -181,7 +182,7 @@ b4798855a4176ed2c49e3be3287e9d096d07b11f2b1d9519a7eeded62f359f8f  modalyx-linux.
   // The picture tabs above the hero picture.
   const shot = document.querySelector("header .shot"), tabs = document.querySelectorAll(".tabs button");
   for (const t of tabs) t.onclick = () => {
-    shot.src = t.dataset.src; shot.alt = t.dataset.alt;
+    shot.src = t.dataset.src; shot.alt = document.getElementById("shotcap").textContent = t.dataset.alt;
     for (const u of tabs) { u.setAttribute("aria-selected", u === t); u.tabIndex = u === t ? 0 : -1; }
   };
   // Left and right arrows move between the tabs, as in any tab list; Tab leaves it.

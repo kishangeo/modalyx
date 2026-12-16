@@ -24,6 +24,11 @@ pub fn phases(p: &Project) -> Rows {
         );
     }
     rows.push(std::iter::once("Total".to_string()).chain(p.phases.iter().map(|e| format!("{:.2}", comp::total(&e.phase.comp)))).collect());
+    rows.push(std::iter::once("Mg#".to_string()).chain(p.phases.iter().map(|e| mb_core::formula::mg_number(&e.phase.comp).map_or("\u{2013}".into(), |m| format!("{m:.1}")))).collect());
+    let names: Vec<Option<String>> = p.phases.iter().map(|e| mb_core::mineral::name(&e.choice, &e.phase.comp)).collect();
+    if names.iter().any(Option::is_some) {
+        rows.push(std::iter::once("Mineral".to_string()).chain(names.into_iter().map(|n| n.unwrap_or("\u{2013}".into()))).collect());
+    }
     rows
 }
 
@@ -182,8 +187,9 @@ mod tests {
         sd[0] = 0.25;
         p.phases[1].sd = Some(sd);
         let ph = phases(p);
-        // SiO2, FeOT and MgO only, then the total; the olivine column carries its SD.
-        assert_eq!((ph.len(), ph[1][0].as_str(), ph[1][1].as_str(), ph[1][2].as_str()), (5, "SiO2", "60.00", "40.00 \u{b1} 0.25"));
+        // SiO2, FeOT and MgO only, then the total, Mg# and the mineral names; the olivine column carries its SD.
+        assert_eq!((ph.len(), ph[1][0].as_str(), ph[1][1].as_str(), ph[1][2].as_str()), (7, "SiO2", "60.00", "40.00 \u{b1} 0.25"));
+        assert!(ph[6][2].starts_with("forsterite (Fo "), "{:?}", ph[6]);
         let md = markdown(&ph);
         assert!(md.starts_with("| wt.% | Melt | Olivine |\n| --- | --- | --- |\n| SiO2 | 60.00 | 40.00 \u{b1} 0.25 |"));
         assert!(super::latex(&ph).contains("SiO$_{\\mathrm{2}}$ & 60.00 & 40.00 $\\pm$ 0.25 \\\\"));

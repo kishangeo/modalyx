@@ -23,6 +23,14 @@ pub struct Spot {
     pub stage: Option<[f64; 3]>,
     pub time: String,
     pub source: String,
+    /// Diameter of the electron beam in micrometres, when the files give it.
+    #[serde(default)]
+    pub beam_um: Option<f64>,
+}
+
+/// Beam diameter (um) set for one point: `$XM_AP_PROBE_DIAMETER%0` of its `Pos_000N/data001.cnd`.
+pub fn beam_diameter(cnd: &str) -> Option<f64> {
+    cnd.lines().find_map(|l| l.trim().strip_prefix("$XM_AP_PROBE_DIAMETER%0")?.trim().parse().ok()).filter(|d| *d > 0.0)
 }
 
 impl Spot {
@@ -155,6 +163,7 @@ enum Col {
     Time,
     Total,
     Stage(usize),
+    Beam,
     Oxide(String),
     Ignored,
 }
@@ -174,10 +183,11 @@ fn column(header: &str, mass_only: bool) -> Col {
         "dataset/point" | "sample" | "samplename" | "name" => Col::Sample,
         "group" => Col::Group,
         "date" | "time" | "date/time" => Col::Time,
-        "total" => Col::Total,
+        "total" | "total(wt.%)" | "total(wt%)" | "totalwt.%" | "totalwt%" => Col::Total,
         "x" => Col::Stage(0),
         "y" => Col::Stage(1),
         "z" => Col::Stage(2),
+        s if ["beam", "probe", "spot"].iter().any(|b| s.starts_with(b)) && ["diam", "size"].iter().any(|d| s.contains(d)) => Col::Beam,
         _ => analyte(name).map_or(Col::Ignored, |a| Col::Oxide(a.to_string())),
     }
 }
@@ -206,6 +216,7 @@ pub fn table_columns(text: &str) -> Vec<(String, String)> {
                 Col::Time => "date and time".into(),
                 Col::Total => "reported total".into(),
                 Col::Stage(k) => format!("stage {} (mm)", ["X", "Y", "Z"][k]),
+                Col::Beam => "beam diameter (\u{b5}m)".into(),
                 Col::Oxide(a) => format!("{a} (wt.%)"),
                 Col::Ignored => String::new(),
             };
@@ -258,6 +269,7 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
                 Col::Time => s.time = cell.clone(),
                 Col::Total => s.total = num.unwrap_or(f64::NAN),
                 Col::Stage(k) => xyz[k] = num.unwrap_or(f64::NAN),
+                Col::Beam => s.beam_um = num.filter(|d| *d > 0.0),
                 Col::Oxide(a) => {
                     if let Some(v) = num {
                         s.oxides.push((a, v));
@@ -303,6 +315,14 @@ mod tests {
         assert_eq!(s[0].comment, "cpx core");
         assert_eq!(s[0].time, "2024/02/10 04:40:23");
         assert_eq!(s[1].comp()[crate::comp::FE], 2.436);
+    }
+
+    #[test]
+    fn reads_the_beam_diameter() {
+        assert_eq!(beam_diameter("$XM_AP_MODE%0 1\n$XM_AP_PROBE_DIAMETER%0 20.0\n"), Some(20.0));
+        assert_eq!((beam_diameter("$XM_AP_PROBE_DIAMETER%0 0.0"), beam_diameter("")), (None, None));
+        let s = parse_table("Spot,SiO2,MgO,FeO,Beam diameter (um),Beam X\na,40,45,14,5,512\nb,40,45,14,,512\n", "t");
+        assert_eq!((s[0].beam_um, s[1].beam_um), (Some(5.0), None));
     }
 
     #[test]

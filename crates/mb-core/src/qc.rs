@@ -54,7 +54,7 @@ pub fn kd_check(choice: &str, k: f64) -> Option<(&'static str, f64, f64, &'stati
 /// A secondary standard measured with the session: kept out of every phase mean.
 pub const STANDARD: &str = "Standard";
 
-pub const CHOICES: [(&str, Class); 31] = [
+pub const CHOICES: [(&str, Class); 40] = [
     ("Olivine", Class::Nam),
     ("Orthopyroxene", Class::Nam),
     ("Clinopyroxene", Class::Nam),
@@ -69,9 +69,18 @@ pub const CHOICES: [(&str, Class); 31] = [
     ("Rutile", Class::Nam),
     ("Quartz", Class::Nam),
     ("Nepheline", Class::Nam),
+    ("Leucite", Class::Nam),
+    ("Melilite", Class::Nam),
+    ("Al2SiO5 polymorph", Class::Nam),
+    ("Corundum", Class::Nam),
+    ("Ca-perovskite", Class::Nam),
+    ("Titanite", Class::Nam),
+    ("Ferropericlase", Class::Nam),
+    ("Cordierite", Class::Nam),
     ("Amphibole", Class::Hydrous),
     ("Biotite group", Class::Hydrous),
     ("White mica", Class::Hydrous),
+    ("Epidote group", Class::Hydrous),
     ("Apatite", Class::Hydrous),
     ("Calcite", Class::Carbonate),
     ("Dolomite group", Class::Carbonate),

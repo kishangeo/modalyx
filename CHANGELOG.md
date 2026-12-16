@@ -1,3 +1,31 @@
+## 0.4.21
+
+- Phase suggestions start from the mineral formula: the cations must fill the sites of a mineral, and anhydrous minerals are tried before hydrous ones. Tested on about 60 000 published analyses with a known phase; the scores are in the manual. The first suggestion is now right for 90 % of experimental liquids (13 % before) and 99 % of natural glasses (41 % before).
+- Mineral names beside the groups: Clinopyroxene: diopside, Olivine: forsterite, Garnet: pyrope, with the end-members. Phase means are still built on the group.
+- Formula check: an analysis that does not fit the formula of its phase is marked, as a possible quench crystal or beam overlap, with its cation sum beside the ideal one. The Outliers list and the N key include these analyses.
+- Images: points are circles of the beam diameter, to scale, read from the session's condition files or typed in. Full line linked, dashed in the field only, dotted another day.
+- Images: an overview shows only the points that no other image names. Points of other pictures no longer appear on it unasked.
+- Images: the positions are checked against the photo itself (grey level against mean atomic number), with a warning when the other reading of the scan rotation fits better.
+- Saved figures are drawn anew for publication: one journal column wide (90 mm), PNG at 600 dpi, colours that stay apart for colour-blind readers with a symbol for each phase, inward ticks, legend above the frame, labels clear of the data, (a) and (b) on paired charts.
+- Feldspar ternary: every field name stands clear of the boundary lines; Albite and Anorthite, wider than their fields, stand beside the triangle.
+- Rhodes diagram: the mean with 1 SD in both directions, and the K_D values in the legend.
+- Save chart data (CSV) for every chart.
+- Saved annotated image: the calibrated frame without the instrument's label bar, numbers clear of the circles, a clean scale bar, at least 300 dpi at 180 mm.
+- Workbook: a first sheet Tables with the phase compositions and the mass balance ready for a manuscript; one number of decimals per column, ruled headings, print setup on every sheet.
+- A Modalyx workbook opened as a table gives its analyses only. Before, the rows Mean, SD, Min and Max of its Final sheet were read as analyses too.
+- CSV files with symbols such as °C open correctly in Excel.
+- Phase suggestions: an analysis that totals 99 wt.% or more and fits the formula of an anhydrous mineral within 1 % is suggested as that mineral, not as amphibole or mica. A subcalcic clinopyroxene of a high-temperature run was suggested as amphibole before.
+- Phase suggestions: a silica-poor melt with a low total (a carbonated or volatile-rich melt) is suggested as glass/melt; before, amphibole or a carbonate that did not fit came first.
+- Phase suggestions: a phase in the name of the point set ("R12 melt", "cpx rim") decides between the phases the chemistry allows, when the comment names none. A comment with a number after the phase (ol1, cpx2) is read.
+- Images: the folder names of the position file and the analysis file are matched without regard to case.
+- Web version: one visit online is now enough to work offline. Before, the first visit kept no copy (the page had loaded before the offline helper took over), so going offline without a reload gave an empty page.
+- Web version: the Methods page says when the browser keeps a copy for offline use.
+- Run series: reverse X draws the chart and the stacked modes from high to low (melt MgO or temperature falling to the right), also in the saved figures.
+- Images: with linked points only ticked, an image that names no points says that the points shown are those of its session.
+- Mass balance: the save and copy buttons are set apart from the calculation buttons.
+- Every page keeps its own scroll position. Before, Phases, Charge and Mass balance shared one, so a page could open part-way down.
+- Website: the picture tabs show a caption for the picture chosen.
+
 ## 0.4.20
 
 - Images: a linked point is drawn where the instrument drew its mark. The offset that the position file (_PosInfo.xml) records for each point is now applied; before, points sat a few micrometres (in one session up to 100) from their marks, often on the neighbouring grain. Against the instrument's own point screenshots of 34 point sets the median distance fell from 6 to 0.7 micrometres.

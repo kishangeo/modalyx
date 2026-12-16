@@ -39,7 +39,7 @@ mod viewer;
 mod web;
 mod xlsx;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct SpotRow {
     spot: Spot,
     /// Assigned phase: one of `qc::CHOICES`. Identification stays with the user.
@@ -68,6 +68,9 @@ struct Doc {
     /// Distances measured on the images, up to three per image.
     #[serde(default)]
     rulers: Vec<Ruler>,
+    /// Beam diameter (um) of the analyses whose files do not give one; 0 when unknown.
+    #[serde(default)]
+    beam_um: f64,
     /// Reference compositions of the secondary standards among the analyses.
     #[serde(default)]
     standards: Vec<standards::Standard>,
@@ -101,6 +104,12 @@ struct Decision {
 fn rehint(doc: &mut Doc) {
     for r in &mut doc.spots {
         r.hint = hints(&r.spot);
+        // Projects saved before the beam diameter was read get it from the session folder, where that is still there.
+        #[cfg(not(target_arch = "wasm32"))]
+        if r.spot.beam_um.is_none() && r.spot.sample.ends_with("_QNT") {
+            let f = std::path::Path::new(&r.spot.source).join(format!("Pos_{:04}", r.spot.no)).join("data001.cnd");
+            r.spot.beam_um = std::fs::read(f).ok().and_then(|b| jeol::beam_diameter(&String::from_utf8_lossy(&b)));
+        }
     }
     // Projects saved before 0.4.2 took the scan rotation from the .ipr, which writes it with the opposite sign.
     #[cfg(not(target_arch = "wasm32"))]
@@ -133,8 +142,20 @@ fn hints(s: &Spot) -> Vec<(String, String)> {
             None => format!("{c}: named in the point's comment \"{}\"; the chemistry does not point to it, so check the point", s.comment),
         };
         out.insert(0, (c.to_string(), why));
+    } else if let Some(k) = phaseid::from_comment(&s.sample).and_then(|c| out.iter().position(|h| h.0 == c)).filter(|k| *k > 0) {
+        // The name of the point set ("R12 melt", "cpx rim") decides between the phases the chemistry allows.
+        let (c, why) = out.remove(k);
+        out.insert(0, (c.clone(), format!("{c}: named in the sample name \"{}\", and the chemistry allows it. {why}", s.sample)));
     }
     out
+}
+
+/// "Clinopyroxene: diopside": the group, which the phase means are built on, with the mineral of this composition.
+pub(crate) fn with_species(choice: &str, c: &comp::Comp) -> String {
+    match mb_core::mineral::species(choice, c) {
+        Some(s) if !choice.eq_ignore_ascii_case(s) => format!("{choice}: {s}"),
+        _ => choice.to_string(),
+    }
 }
 
 /// Assigning a phase applies the lab total rule to the default inclusion.
@@ -286,6 +307,8 @@ struct App {
     /// Run series: the projects compared, and the chart axes.
     series: Vec<series::Run>,
     series_x: usize,
+    /// The x axis of the Run series charts runs from high to low.
+    series_rev: bool,
     series_y: usize,
     tx: Sender<(Pick, String, Vec<u8>)>,
     rx: Receiver<(Pick, String, Vec<u8>)>,
@@ -366,6 +389,7 @@ impl Default for App {
             drill: None,
             series: vec![],
             series_x: 0,
+            series_rev: false,
             series_y: 0,
             tx,
             rx,
@@ -985,6 +1009,16 @@ impl App {
                     ui.label(s.split(';').next().unwrap_or("").to_string()).on_hover_text(theme::sci(ui, &s));
                 }
                 ui.end_row();
+                ui.strong("Mineral").on_hover_text("The species of the mean composition with its end-members. A note appears when the formula does not close: quench crystals, beam overlap or the wrong phase.");
+                for e in &p.phases {
+                    ui.vertical(|ui| {
+                        ui.label(mb_core::mineral::name(&e.choice, &e.phase.comp).unwrap_or_else(|| "-".into()));
+                        if let Some(w) = mb_core::mineral::warning(&e.choice, &e.phase.comp) {
+                            ui.colored_label(ui.visuals().warn_fg_color, "check formula").on_hover_text(w);
+                        }
+                    });
+                }
+                ui.end_row();
                 if p.phases.iter().any(|e| !e.minor.is_empty()) {
                     ui.strong("Minor analytes").on_hover_text("Analytes without a row of their own, as mean \u{b1} sample SD over the analyses that report them. They are part of Other in the balance, unless a minor oxide is given a row of its own on the Charge page.");
                     for e in &p.phases {
@@ -1327,6 +1361,7 @@ impl App {
                 }
                 // Exports only when a fit came out: a report of errors helps nobody.
                 if let Some(r) = self.results.as_ref().filter(|r| r.fits.iter().any(|f| f.1.is_ok())) {
+                    ui.end_row();
                     if ui.button("Save report (CSV)").clicked()
                         && save_text("mass_balance_report.csv", project::report_csv(&self.doc.project, r)) {
                             self.status = "Report saved.".into();
@@ -1341,6 +1376,7 @@ impl App {
                             Err(e) => self.status = format!("Excel export failed: {e}"),
                         }
                     }
+                    ui.separator();
                     if copy_button(ui, &mut self.copy_fmt, "Copy summary", "Yields, modes, sum of yields, RMSE and Fe deficit of the fit that feeds restoration, ready to paste into a manuscript.") {
                         ui.ctx().copy_text(copy::text(&copy::summary(&self.doc.project, r), self.copy_fmt));
                         self.status = format!("Summary table copied to the clipboard ({}).", copy::FORMATS[self.copy_fmt]);
@@ -1789,6 +1825,14 @@ fn ui_about(ui: &mut egui::Ui) {
     ui.label(format!("Version {}. Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in).", env!("CARGO_PKG_VERSION")));
     #[cfg(not(target_arch = "wasm32"))]
     update::ui(ui);
+    // The browser version: say when its files are kept (web/sw.js is in charge of the page).
+    #[cfg(target_arch = "wasm32")]
+    {
+        let get = |o: &eframe::wasm_bindgen::JsValue, k: &str| js_sys::Reflect::get(o, &k.into()).ok();
+        if web_sys::window().and_then(|w| get(&w, "navigator")).and_then(|n| get(&n, "serviceWorker")).and_then(|s| get(&s, "controller")).is_some_and(|c| c.is_object()) {
+            ui.label("Ready for offline use: this browser keeps a copy of Modalyx, so the page opens without a connection.");
+        }
+    }
     ui.separator();
     // Each method: a heading, its equations on lines of their own, then what the symbols mean.
     let head = |ui: &mut egui::Ui, t: &str| {
@@ -1957,7 +2001,7 @@ impl eframe::App for App {
                     self.status = format!("{name} saved.");
                 }
             }
-            Some(charts::Export::Png(name, drawing, scale)) => match svg::png(&drawing, scale) {
+            Some(charts::Export::Png(name, drawing, scale, mm)) => match svg::png(&drawing, scale, mm) {
                 Ok(bytes) => {
                     if save_bytes(&name, bytes) {
                         self.status = format!("{name} saved.");
@@ -2290,7 +2334,8 @@ impl eframe::App for App {
             ui.label(egui::RichText::new(title).font(theme::bold(24.0)));
             ui.label(egui::RichText::new(sub).color(c.weak));
             ui.add_space(12.0);
-            match self.tab {
+            // Each page keeps its own scroll position.
+            ui.push_id(title, |ui| match self.tab {
                 Tab::Spots => self.ui_spots(ui),
                 Tab::Images => self.ui_images(ui),
                 Tab::Phases => self.ui_phases(ui),
@@ -2299,7 +2344,7 @@ impl eframe::App for App {
                 Tab::Series => self.ui_series(ui),
                 Tab::Manual => self.ui_manual(ui),
                 Tab::About => theme::card(ui, "", ui_about),
-            }
+            });
         });
         theme::focus_ring(ctx);
     }
@@ -2433,9 +2478,9 @@ mod tests {
         let p = table_preview("session.xlsx", &bytes).unwrap();
         // The preview names what each column is read as; a column that is no oxide is listed as not read.
         let role = |h: &str| p.cols.iter().find(|c| c.0 == h).map(|c| c.1.as_str());
-        assert_eq!((role("SiO2"), role("Total"), role("Included")), (Some("SiO2 (wt.%)"), Some("reported total"), Some("")));
+        assert_eq!((role("SiO2 (wt.%)"), role("Total (wt.%)"), role("Included")), (Some("SiO2 (wt.%)"), Some("reported total"), Some("")));
         let spots = p.spots;
-        let raw: Vec<&Spot> = spots.iter().filter(|s| s.source.ends_with("[Raw data]")).collect();
+        let raw: Vec<&Spot> = spots.iter().collect();
         assert_eq!(raw.len(), 25);
         let first = &app.doc.spots[0].spot;
         assert_eq!((raw[0].sample.as_str(), raw[0].no, raw[0].total), (first.sample.as_str(), first.no, first.total));

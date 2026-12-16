@@ -3,7 +3,20 @@
 // Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 const CACHE = "modalyx";
 
-self.addEventListener("install", () => self.skipWaiting());
+// On a first visit the page and the program are downloaded before this file takes over: fetch them
+// again here (from the browser's own cache, mostly), so one visit online is enough to work offline.
+self.addEventListener("install", (e) => {
+  self.skipWaiting();
+  e.waitUntil(
+    (async () => {
+      const c = await caches.open(CACHE), page = await fetch("./");
+      if (!page.ok) return;
+      const html = await page.clone().text();
+      await c.put("./", page);
+      await c.addAll([...new Set(html.match(/modalyx-[0-9a-f]+(_bg)?\.(js|wasm)/g) || []), "manifest.json", "icon-192.png"]);
+    })().catch(() => {})
+  );
+});
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", (e) => {

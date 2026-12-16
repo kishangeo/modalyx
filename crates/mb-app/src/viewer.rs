@@ -74,20 +74,67 @@ fn texture(ctx: &egui::Context, path: &str, size: [usize; 2], rgba: &[u8], brigh
     ctx.load_texture(path, egui::ColorImage::from_rgba_unmultiplied(size, &levels(rgba, bright, contrast)), egui::TextureOptions::LINEAR)
 }
 
-/// Shape as well as colour tells the evidence apart: circle = linked, triangle = in field only, square = other date.
+/// A circle of the beam's size. Line style as well as colour tells the evidence apart: full line = linked,
+/// dashed = in field only, dotted = other date.
 fn marker(painter: &egui::Painter, pos: egui::Pos2, r: f32, stroke: egui::Stroke, st: Status) {
-    let at = |dx: f32, dy: f32| pos + r * egui::vec2(dx, dy);
-    match st {
-        Status::InField => {
-            painter.add(egui::Shape::closed_line(vec![at(0.0, -1.25), at(1.1, 0.85), at(-1.1, 0.85)], stroke));
-        }
-        Status::OtherDate => {
-            painter.add(egui::Shape::closed_line(vec![at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)], stroke));
-        }
+    let (dash, gap) = match st {
+        Status::InField => (4.0, 3.0),
+        Status::OtherDate => (1.5, 3.0),
         _ => {
             painter.circle_stroke(pos, r, stroke);
+            return;
+        }
+    };
+    let ring: Vec<egui::Pos2> = (0..=64).map(|k| pos + r * egui::Vec2::angled(k as f32 * std::f32::consts::TAU / 64.0)).collect();
+    painter.extend(egui::Shape::dashed_line(&ring, stroke, dash, gap));
+}
+
+/// Beam diameter of an analysis in micrometres: from its files, else the one given for the project (0 when neither is known).
+fn beam(doc: &Doc, i: usize) -> f64 {
+    doc.spots[i].spot.beam_um.unwrap_or(doc.beam_um)
+}
+
+/// Ranks from 0, equal values sharing their mean rank.
+fn ranks(v: &[f64]) -> Vec<f64> {
+    v.iter().map(|x| v.iter().filter(|y| *y < x).count() as f64 + 0.5 * (v.iter().filter(|y| *y == x).count() as f64 - 1.0)).collect()
+}
+
+/// How well the photo agrees with the points drawn on it: the rank correlation between its grey level under each
+/// point and the mean atomic number of the analysis, with the number of points. None with fewer than six points
+/// or compositions too alike to tell. Melts are left out: quenched, they are a mesh of dark and bright crystals
+/// finer than the spot. It needs nothing from the instrument's files, so it tests any session.
+fn photo_check(doc: &Doc, im: &Image, size: [usize; 2], rgba: &[u8]) -> Option<(usize, f64)> {
+    let (w, h) = (size[0] as f64, size[1] as f64);
+    let frame_h = (w * im.full[1] / im.full[0]).min(h);
+    let (mut grey, mut z) = (vec![], vec![]);
+    for (i, [u, v], st, _) in visible(doc, im, true, None) {
+        let row = &doc.spots[i];
+        let melt = qc::is_melt(&row.phase) || (row.phase == "Unidentified" && row.hint.first().is_some_and(|h| qc::is_melt(&h.0)));
+        if melt || !matches!(st, Status::LinkedInField | Status::InField) {
+            continue;
+        }
+        let r = (w / 400.0).max(0.5 * beam(doc, i) / um_per_pixel(im, w)).min(w / 20.0);
+        let (x, y) = (u * w, v * frame_h);
+        let (mut sum, mut n) = (0.0, 0.0);
+        for py in (y - r).max(0.0) as usize..=((y + r) as usize).min(size[1] - 1) {
+            for px in (x - r).max(0.0) as usize..=((x + r) as usize).min(size[0] - 1) {
+                (sum, n) = (sum + rgba[4 * (py * size[0] + px)] as f64, n + 1.0);
+            }
+        }
+        if n > 0.0 {
+            grey.push(sum / n);
+            z.push(mb_core::bse::mean_z(&doc.spots[i].spot.comp()));
         }
     }
+    let spread = z.iter().fold(f64::MIN, |a, b| a.max(*b)) - z.iter().fold(f64::MAX, |a, b| a.min(*b));
+    if z.len() < 6 || spread < 0.5 {
+        return None;
+    }
+    let (a, b) = (ranks(&grey), ranks(&z));
+    let mid = (z.len() as f64 - 1.0) / 2.0;
+    let dot = |p: &[f64], q: &[f64]| p.iter().zip(q).map(|(x, y)| (x - mid) * (y - mid)).sum::<f64>();
+    let r = dot(&a, &b) / (dot(&a, &a) * dot(&b, &b)).sqrt();
+    r.is_finite().then_some((z.len(), r))
 }
 
 /// A 1-2-5 length near `target` micrometres, and its label.
@@ -175,10 +222,12 @@ fn set_removed(decisions: &mut Vec<crate::Decision>, ids: impl IntoIterator<Item
 
 /// The analyses drawn on `im`: index, place as fractions of the calibrated frame, evidence and the user's verdict.
 /// Rejected points are left out (unless selected). With `linked_only` so are unlinked ones the user has not confirmed,
-/// except on an image no position file names points for: it shows the points of its own session.
+/// except on an image no position file names points for (an overview): it shows the points of its own session
+/// that no other image claims. A point with its own image is not scattered over every picture it happens to fall on.
 fn visible(doc: &Doc, im: &Image, linked_only: bool, sel: Option<usize>) -> Vec<(usize, [f64; 2], Status, Option<bool>)> {
     let status: Vec<Status> = doc.spots.iter().map(|r| im.status(&r.spot)).collect();
-    let session = !linked_only || !status.contains(&Status::LinkedInField);
+    let overview = linked_only && !status.contains(&Status::LinkedInField);
+    let claimed = |i: usize| doc.images.iter().any(|o| o.status(&doc.spots[i].spot) == Status::LinkedInField);
     doc.spots
         .iter()
         .enumerate()
@@ -189,7 +238,7 @@ fn visible(doc: &Doc, im: &Image, linked_only: bool, sel: Option<usize>) -> Vec<
             let show = match st {
                 _ if verdict == Some(false) && sel != Some(i) => false,
                 Status::LinkedInField => true,
-                Status::InField => session || verdict == Some(true),
+                Status::InField => !linked_only || verdict == Some(true) || sel == Some(i) || (overview && !claimed(i)),
                 Status::OtherDate => !linked_only || verdict == Some(true),
                 _ => false,
             };
@@ -215,8 +264,12 @@ fn um_per_pixel(im: &Image, picture_width: f64) -> f64 {
 /// analysis points and numbers, scale bar, measured distances and a legend strip under the photo.
 /// Vector marks stay sharp at any size; the photo keeps its own pixels. With `by_phase` the marks take the
 /// colour of their phase, as on screen, and the legend names the phases.
-fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only: bool, by_phase: bool) -> Result<String, String> {
+fn annotated(doc: &Doc, im: &Image, size: [usize; 2], mut rgba: Vec<u8>, linked_only: bool, by_phase: bool) -> Result<String, String> {
     use std::fmt::Write as _;
+    // The calibrated frame only: the instrument's label bar under some photos would repeat the scale bar.
+    let rows = ((size[0] as f64 * im.full[1] / im.full[0]).round() as usize).min(size[1]);
+    rgba.truncate(4 * size[0] * rows);
+    let size = [size[0], rows];
     let (w, h) = (size[0] as f64, size[1] as f64);
     let mut png = std::io::Cursor::new(Vec::new());
     image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, rgba).ok_or("picture size")?.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
@@ -227,14 +280,26 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
     // Legend: only the phases and the kinds of point that are on the picture, in as many rows as the width needs.
     let grey = egui::Color32::from_rgb(0x55, 0x55, 0x55);
     let mut items: Vec<(Option<Status>, egui::Color32, String)> = phases.iter().flatten().filter(|q| shown.iter().any(|p| doc.spots[p.0].phase == q.0)).map(|q| (None, q.1, q.0.clone())).collect();
-    for (st, text) in [(Status::LinkedInField, "linked by the position file"), (Status::InField, "inside the field only"), (Status::OtherDate, "in the field, other session")] {
+    for (st, text) in [(Status::LinkedInField, "placed by the position file"), (Status::InField, "placed by stage position"), (Status::OtherDate, "stage position, other session")] {
         if shown.iter().any(|p| p.2 == st) {
             items.push((Some(st), if by_phase { grey } else { colour(st) }, text.into()));
         }
     }
-    let caption = format!("{}  x{}", crate::file_name(&im.name), im.mag);
-    let widths: Vec<f64> = items.iter().map(|i| (if i.0.is_some() { 24.0 } else { 22.0 } + 7.6 * i.2.len() as f64) * u).collect();
-    let rows = legend_rows(&widths, 20.0 * u, w - (30.0 + 7.6 * caption.len() as f64) * u, w - 20.0 * u);
+    // The beam sizes on the picture, as circles drawn to scale.
+    let mut beams: Vec<f64> = shown.iter().map(|p| beam(doc, p.0)).filter(|d| *d > 0.0).collect();
+    beams.sort_by(f64::total_cmp);
+    beams.dedup();
+    let um = um_per_pixel(im, w);
+    let smallest = 4.5 * u;
+    if !beams.is_empty() && um > 0.0 {
+        let list: Vec<String> = beams.iter().map(|d| format!("{d}")).collect();
+        let small = beams[0] / 2.0 / um < smallest;
+        items.push((None, egui::Color32::TRANSPARENT, format!("circles: beam diameter {} \u{b5}m{}", list.join(", "), if small { " (small ones enlarged)" } else { "" })));
+    }
+    let caption = format!("{}  \u{d7}{}", crate::file_name(&im.name), im.mag);
+    let text_w = |t: &str| svg::width(t, 15.0 * u);
+    let widths: Vec<f64> = items.iter().map(|i| 30.0 * u + text_w(&i.2)).collect();
+    let rows = legend_rows(&widths, 20.0 * u, w - 30.0 * u - text_w(&caption), w - 20.0 * u);
     let strip = 58.0 * u + 26.0 * u * (rows.len() - 1) as f64;
     let frame_h = (w * im.full[1] / im.full[0]).min(h);
     let font = "font-family=\"Arial, Helvetica, sans-serif\"";
@@ -246,28 +311,39 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
     let hexc = |c: egui::Color32| svg::hex([c.r(), c.g(), c.b()]);
     let colour_of = |i: usize, st: Status| phases.as_ref().and_then(|p| p.iter().find(|q| q.0 == doc.spots[i].phase)).map_or(colour(st), |q| q.1);
     let mark = |s: &mut String, x: f64, y: f64, r: f64, st: Status, col: egui::Color32| {
-        let style = format!("fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"", hexc(col), 1.8 * u);
-        let _ = match st {
-            Status::InField => write!(s, "<polygon points=\"{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" {style}/>", x, y - 1.25 * r, x + 1.1 * r, y + 0.85 * r, x - 1.1 * r, y + 0.85 * r),
-            Status::OtherDate => write!(s, "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" {style}/>", x - r, y - r, 2.0 * r, 2.0 * r),
-            _ => write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" {style}/>"),
+        let dash = match st {
+            Status::InField => format!(" stroke-dasharray=\"{:.1} {:.1}\"", 4.0 * u, 2.6 * u),
+            Status::OtherDate => format!(" stroke-dasharray=\"{:.1} {:.1}\"", 1.6 * u, 2.4 * u),
+            _ => String::new(),
         };
+        // A dark edge keeps a pale circle visible on bright grains.
+        for (c, wd, d) in [("#000000".to_string(), 3.4, ""), (hexc(col), 1.8, dash.as_str())] {
+            let _ = write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" fill=\"none\" stroke=\"{c}\" stroke-width=\"{:.2}\"{}{d}/>", wd * u, if wd > 2.0 { " stroke-opacity=\"0.55\"" } else { "" });
+        }
     };
-    for (i, [fu, fv], st, verdict) in &shown {
+    let radius = |i: usize| (beam(doc, i) / 2.0 / um).clamp(smallest, w / 4.0);
+    // Numbers stand clear of the circles, of each other and of the scale bar. Placed in units where their size is svg::SMALL.
+    let k = 15.0 * u / svg::SMALL;
+    let at: Vec<(f64, f64, f64, f64)> = shown.iter().map(|(i, [fu, fv], ..)| (fu * w / k, fv * frame_h / k, svg::width(&doc.spots[*i].spot.no.to_string(), svg::SMALL), radius(*i) / k)).collect();
+    let mut taken: Vec<[f64; 4]> = at.iter().map(|q| [q.0 - q.3, q.1 - q.3, q.0 + q.3, q.1 + q.3]).collect();
+    taken.push([0.0, (frame_h - 60.0 * u) / k, 0.22 * w / k, frame_h / k]);
+    let places = svg::place_labels(&at, &taken, [0.0, w / k, 0.0, frame_h / k]);
+    for ((i, [fu, fv], st, verdict), (tx, ty)) in shown.iter().zip(&places) {
         let (x, y) = (fu * w, fv * frame_h);
         if *verdict == Some(true) {
-            let _ = write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"{:.2}\"/>", 11.0 * u, 1.5 * u);
+            let _ = write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"{:.2}\"/>", radius(*i) + 4.0 * u, 1.3 * u);
         }
-        mark(&mut s, x, y, 6.0 * u, *st, colour_of(*i, *st));
-        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"{}\" stroke=\"#000000\" stroke-width=\"{:.2}\" paint-order=\"stroke\">{}</text>", x + 8.0 * u, y - 6.0 * u, 15.0 * u, hexc(colour_of(*i, *st)), 2.5 * u, doc.spots[*i].spot.no);
+        mark(&mut s, x, y, radius(*i), *st, colour_of(*i, *st));
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" font-weight=\"bold\" fill=\"{}\" stroke=\"#000000\" stroke-width=\"{:.2}\" stroke-linejoin=\"round\" paint-order=\"stroke\">{}</text>", tx * k, ty * k, 15.0 * u, hexc(colour_of(*i, *st)), 2.8 * u, doc.spots[*i].spot.no);
     }
-    let um = um_per_pixel(im, w);
     if um.is_finite() && um > 0.0 {
         let (len, label) = scale_length(0.16 * w * um);
         let (bar, x, y) = (len / um, 22.0 * u, frame_h - 20.0 * u);
-        let _ = write!(s, "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"{:.1}\" fill=\"#000000\" fill-opacity=\"0.67\"/>", x - 10.0 * u, y - 30.0 * u, bar + 20.0 * u, 40.0 * u, 4.0 * u);
-        let _ = write!(s, "<line x1=\"{x:.1}\" x2=\"{:.1}\" y1=\"{y:.1}\" y2=\"{y:.1}\" stroke=\"#ffffff\" stroke-width=\"{:.1}\"/>", x + bar, 4.0 * u);
-        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#ffffff\" text-anchor=\"middle\">{}</text>", x + bar / 2.0, y - 8.0 * u, 16.0 * u, svg::esc(&label));
+        // White with a dark edge: readable on any photo without a box over it.
+        for (col, o) in [("#000000", 1.5 * u), ("#ffffff", 0.0)] {
+            let _ = write!(s, "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{col}\"/>", x - o, y - 4.0 * u - o, bar + 2.0 * o, 5.0 * u + 2.0 * o);
+        }
+        let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" font-weight=\"bold\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"{:.2}\" stroke-linejoin=\"round\" paint-order=\"stroke\" text-anchor=\"middle\">{}</text>", x + bar / 2.0, y - 11.0 * u, 18.0 * u, 3.2 * u, svg::esc(&label));
         for (k, r) in doc.rulers.iter().filter(|r| r.image == im.name).enumerate() {
             let len = ((r.b[0] - r.a[0]).hypot(r.b[1] - r.a[1])) as f64 * um;
             for (col, wd) in [("#000000", 5.0), ("#ffffff", 2.4)] {
@@ -282,9 +358,10 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], rgba: Vec<u8>, linked_only
             let (st, col, text) = &items[k];
             match st {
                 Some(st) => mark(&mut s, x, y, 6.0 * u, *st, *col),
+                None if *col == egui::Color32::TRANSPARENT => {}
                 None => drop(write!(s, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill=\"{}\"/>", 5.0 * u, hexc(*col))),
             }
-            let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{}</text>", x + if st.is_some() { 12.0 } else { 10.0 } * u, y + 5.0 * u, 15.0 * u, svg::esc(text));
+            let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\">{}</text>", x + if *col == egui::Color32::TRANSPARENT { -6.0 } else { 12.5 } * u, y + 5.0 * u, 15.0 * u, svg::esc(text));
         }
     }
     let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" fill=\"#111111\" text-anchor=\"end\">{}</text>", w - 16.0 * u, h + 34.0 * u, 15.0 * u, svg::esc(&caption));
@@ -356,12 +433,27 @@ impl App {
                     }
                 }
             }
-            crate::theme::check(ui, &mut self.linked_only, "linked points only").on_hover_text("Shows the points this image's position file names, where the instrument marked them. An image that names none shows the points of its own session that fall in its field. Untick to see every analysis whose stage position falls in the field, other sessions included.");
-            crate::theme::check(ui, &mut self.by_phase, "colour by phase").on_hover_text("Colours the points by the phase they are named as, so a point named olivine that sits on glass stands out. The shape still tells how the point was placed: circle linked, triangle in the field, square another day.");
+            crate::theme::check(ui, &mut self.linked_only, "linked points only").on_hover_text("Shows the points this image's position file names, where the instrument marked them. An image that names none (an overview) shows the points of its own session that no other image names. Untick to see every analysis whose stage position falls in the field, other sessions included.");
+            crate::theme::check(ui, &mut self.by_phase, "colour by phase").on_hover_text("Colours the points by the phase they are named as, so a point named olivine that sits on glass stands out. The line still tells how the point was placed: full linked, dashed in the field, dotted another day.");
+            if self.doc.spots.iter().any(|r| r.spot.beam_um.is_none()) {
+                ui.label("  beam");
+                crate::theme::num(ui, None, egui::DragValue::new(&mut self.doc.beam_um).range(0.0..=200.0).speed(0.2).max_decimals(1).suffix(" \u{b5}m")).on_hover_text("Beam diameter of the analyses whose files do not give it. Each point is drawn as a circle of this size, to scale; 0 draws small circles of one size.");
+            }
             // Stray points: yellow and grey ones you have not judged. Removing hides them on this image only.
             let here = self.doc.images[self.img].name.clone();
             let im = &self.doc.images[self.img];
-            let stray: Vec<String> = visible(&self.doc, im, self.linked_only, None).iter().filter(|p| matches!(p.2, Status::InField | Status::OtherDate) && p.3.is_none()).map(|p| self.doc.spots[p.0].spot.id()).collect();
+            let shown = visible(&self.doc, im, self.linked_only, None);
+            // Yellow points with the box ticked need a word: this image names no points of its own.
+            if self.linked_only && shown.iter().any(|p| p.2 == Status::InField && p.3.is_none()) && !shown.iter().any(|p| p.2 == Status::LinkedInField) {
+                ui.weak("no linked points on this image: showing the points of its session that no other image names");
+            }
+            if self.linked_only && shown.is_empty() {
+                let n = count(im, &self.doc, Status::InField);
+                if n > 0 {
+                    ui.weak(format!("no points of its own: the {n} analyses in this field are marked on their own images (untick \"linked points only\" to see them here)"));
+                }
+            }
+            let stray: Vec<String> = shown.iter().filter(|p| matches!(p.2, Status::InField | Status::OtherDate) && p.3.is_none()).map(|p| self.doc.spots[p.0].spot.id()).collect();
             let removed: Vec<String> = self.doc.decisions.iter().filter(|d| d.image == here && !d.confirmed).map(|d| d.spot.clone()).collect();
             if !stray.is_empty()
                 && ui
@@ -420,14 +512,18 @@ impl App {
                     self.status = format!("Outlier {} of {n}: {} ({} {z:+.1} modified z).{place}", k + 1, spot.id(), mb_core::comp::NAMES[oxide]);
                 }
             }
-            ui.label("Save annotated image:");
+            ui.label("Save\u{a0}annotated\u{a0}image:");
             for (label, vector) in [("SVG", true), ("PNG", false)] {
-                if ui.button(label).on_hover_text("The whole image as shown here, whatever the zoom: points and numbers, scale bar, measured distances and a legend. SVG keeps the marks as vectors over the photo; PNG has the photo's own resolution.").clicked() {
+                if ui.button(label).on_hover_text("The whole image as shown here, whatever the zoom, without the instrument's label bar: points and numbers, scale bar, measured distances and a legend. SVG keeps the marks as vectors over the photo; PNG has at least the photo's own resolution and prints 180 mm wide at 300 dpi or better.").clicked() {
                     let im = &self.doc.images[self.img];
                     let stem = crate::file_name(&im.name).rsplit_once('.').map_or(crate::file_name(&im.name), |x| x.0).to_string();
                     match self.pix.as_ref().ok_or("The picture is not loaded.".to_string()).and_then(|(size, rgba)| annotated(&self.doc, im, *size, levels(rgba, self.bright, self.contrast), self.linked_only, self.by_phase)) {
                         Ok(drawing) if vector => self.export = Some(charts::Export::Data(format!("{stem}_annotated.svg"), drawing)),
-                        Ok(drawing) => self.export = Some(charts::Export::Png(format!("{stem}_annotated.png"), drawing, 1.0)),
+                        Ok(drawing) => {
+                            // A journal page is 180 mm wide: 2126 pixels at 300 dpi.
+                            let w = self.pix.as_ref().map_or(2126, |p| p.0[0]).max(1) as f32;
+                            self.export = Some(charts::Export::Png(format!("{stem}_annotated.png"), drawing, (2126.0 / w).ceil().clamp(1.0, 4.0), Some(180.0)));
+                        }
                         Err(e) => self.status = e,
                     }
                 }
@@ -471,13 +567,14 @@ impl App {
                 for (name, c) in crate::spots::phase_colors(&self.doc.spots, true) {
                     ui.colored_label(key(c), format!("\u{25cf} {name}"));
                 }
-                ui.label("circle: linked by the position file; triangle: in the field only; square: another day; white ring: confirmed by you");
+                ui.label("full line: linked by the position file; dashed: in the field only; dotted: another day; white ring: confirmed by you");
             } else {
-                ui.colored_label(key(LINKED), "green circle: named by this image's position file and inside the field");
-                ui.colored_label(key(IN_FIELD), "yellow triangle: inside the calibrated field only (no acquisition link)");
-                ui.colored_label(key(OTHER), "grey square: in the field by coordinates but analysed more than 12 h from the image");
+                ui.colored_label(key(LINKED), "green, full line: named by this image's position file and inside the field");
+                ui.colored_label(key(IN_FIELD), "yellow, dashed: inside the calibrated field only (no acquisition link)");
+                ui.colored_label(key(OTHER), "grey, dotted: in the field by coordinates but analysed more than 12 h from the image");
                 ui.label("white ring: confirmed by you");
             }
+            ui.label("circle size: the beam diameter to scale, never smaller than it can be seen");
         });
         let warn = ui.visuals().warn_fg_color;
         let conflicts = count(&im, &self.doc, Status::LinkedOutside);
@@ -495,6 +592,25 @@ impl App {
             self.pix = loaded.ok();
             self.fit = true;
             self.lasso.clear();
+        }
+        // The photo itself as witness: grey levels under the points against their mean atomic numbers.
+        if let Some((size, rgba)) = &self.pix {
+            let now = photo_check(&self.doc, &im, *size, rgba);
+            // For a rotated scan, what the other reading of the rotation would give.
+            let other = (im.rotation % 360.0 != 0.0).then(|| Image { ignore_rotation: !im.ignore_rotation, reverse_rotation: false, ..im.clone() }).and_then(|o| photo_check(&self.doc, &o, *size, rgba));
+            if let Some((n, r)) = now {
+                let mut text = format!("Photo check: the grey level under the {n} mineral points follows their mean atomic number with a rank correlation of {r:.2}");
+                if let Some((_, q)) = other {
+                    text += &format!(" ({q:.2} with the rotation {})", if im.ignore_rotation { "as recorded" } else { "\"not applied\"" });
+                }
+                let better = other.is_some_and(|o| o.1 > r + 0.3 && o.1 > 0.5);
+                let tip = "Backscattered electrons are brighter where the mean atomic number is higher, so points in their right places give a correlation well above 0. The check uses only the photo and the analyses. Melts are left out, because quench crystals are finer than the spot. Expect a lower value when the points lie on one mineral only or when the contrast was set to saturate.";
+                if better || r < 0.5 {
+                    ui.colored_label(warn, format!("{text}. Check the placement{}.", if better { ": the other rotation setting fits the photo better" } else { ": the points may sit a few micrometres off their grains on this frame" })).on_hover_text(tip);
+                } else {
+                    ui.weak(format!("{text}.")).on_hover_text(tip);
+                }
+            }
         }
         if self.tool == 2 || self.picked.len() > 1 {
             self.bulk_bar(ui, "Lasso: drag around points to select their analyses, then name, include, exclude or remove them together.");
@@ -526,6 +642,9 @@ impl App {
             crate::theme::section(ui, &r.spot.id());
             ui.label(format!("{}\n{}\n{}", r.spot.comment, r.spot.time, r.spot.source));
             ui.label(format!("Total {:.2} wt.% ({})", r.spot.total, qc::total_flag(&r.phase, r.spot.total).label()));
+            if let Some(d) = r.spot.beam_um {
+                ui.label(format!("Beam diameter {d} \u{b5}m"));
+            }
             crate::theme::combo("viewer phase").selected_text(r.phase.clone()).width(200.0).show_ui(ui, |ui| {
                 for (name, _) in qc::CHOICES {
                     if crate::theme::item(ui, r.phase == name, name).clicked() {
@@ -533,9 +652,15 @@ impl App {
                     }
                 }
             });
+            if let Some(m) = mb_core::mineral::name(&r.phase, &r.spot.comp()) {
+                ui.label(format!("Mineral: {m}"));
+            }
+            if let Some(w) = mb_core::mineral::warning(&r.phase, &r.spot.comp()) {
+                ui.colored_label(ui.visuals().warn_fg_color, format!("The analysis {w}."));
+            }
             if let Some((choice, why)) = r.hint.first().cloned() {
                 ui.horizontal(|ui| {
-                    ui.label(format!("Suggested: {choice}")).on_hover_text(why);
+                    ui.label(format!("Suggested: {}", crate::with_species(&choice, &r.spot.comp()))).on_hover_text(why);
                     if r.phase != choice && crate::theme::link(ui, "use").clicked() {
                         assign(r, &choice);
                     }
@@ -635,11 +760,13 @@ impl App {
                 let pos = rect.min + egui::vec2(u as f32 * rect.width(), v as f32 * frame_h);
                 let chosen = sel == Some(i) || self.picked.contains(&i);
                 drawn.push((i, pos));
+                let ring = (beam(&self.doc, i) / 2.0 / um_per_pixel(&im, rect.width() as f64)) as f32;
+                let ring = ring.clamp(5.0, rect.width() / 4.0);
                 if verdict == Some(true) {
-                    painter.circle_stroke(pos, 10.0, egui::Stroke::new(1.5_f32, egui::Color32::WHITE));
+                    painter.circle_stroke(pos, ring + 5.0, egui::Stroke::new(1.5_f32, egui::Color32::WHITE));
                 }
-                marker(&painter, pos, if chosen { 8.0 } else { 5.0 }, egui::Stroke::new(if chosen { 2.5_f32 } else { 1.5 }, col), st);
-                painter.text(pos + egui::vec2(7.0, -5.0), egui::Align2::LEFT_BOTTOM, r.spot.no.to_string(), egui::FontId::proportional(13.0), col);
+                marker(&painter, pos, if chosen { ring + 3.0 } else { ring }, egui::Stroke::new(if chosen { 2.5_f32 } else { 1.5 }, col), st);
+                painter.text(pos + egui::vec2(2.0 + 0.8 * ring, -0.8 * ring - 1.0), egui::Align2::LEFT_BOTTOM, r.spot.no.to_string(), egui::FontId::proportional(13.0), col);
                 if resp.hover_pos().is_some_and(|h| h.distance(pos) < 9.0) {
                     hit = Some((i, st));
                 }
@@ -722,7 +849,8 @@ impl App {
                 let c = r.spot.comp();
                 let mg = mb_core::formula::mg_number(&c).map_or(String::new(), |m| format!(", Mg# {m:.1}"));
                 let ox = [0, comp::MG, comp::FE].map(|k| format!("{} {:.2}", comp::NAMES[k], c[k])).join(", ");
-                let text = format!("{}\n{}\ntotal {:.2} wt.%{mg}\n{ox}\n{}", r.spot.id(), r.phase, r.spot.total, st.label());
+                let phase = crate::with_species(&r.phase, &c);
+                let text = format!("{}\n{phase}\ntotal {:.2} wt.%{mg}\n{ox}\n{}", r.spot.id(), r.spot.total, st.label());
                 resp.on_hover_text(crate::theme::sci(ui, &text));
             }
         });
@@ -796,15 +924,42 @@ mod tests {
         assert!(n > 0);
         let s = annotated(&app.doc, &im, size, rgba.clone(), false, false).unwrap();
         assert!(s.contains("data:image/png;base64,iVBOR") && s.contains("\u{b5}m") && s.contains(">3: "));
-        assert_eq!(s.matches("paint-order").count(), n + 3);
+        // A number per point, the scale bar and three distances have the dark edge.
+        assert_eq!(s.matches("paint-order").count(), n + 4);
+        // The beam circle is to scale: a 100 um beam is as wide as 100 um on the picture, and the legend names it.
+        app.doc.beam_um = 100.0;
+        let b = annotated(&app.doc, &im, size, rgba.clone(), false, false).unwrap();
+        let r = 50.0 / um_per_pixel(&im, size[0] as f64);
+        assert!(b.contains(&format!("r=\"{r:.1}\"")) && b.contains("beam diameter 100 \u{b5}m"), "{r}");
+        app.doc.beam_um = 0.0;
         // Coloured by phase: the legend names the phase of a point on the picture.
         let first = &app.doc.spots[visible(&app.doc, &im, false, None)[0].0].phase;
         let t = annotated(&app.doc, &im, size, rgba.clone(), false, true).unwrap();
         assert!(t.contains(&format!(">{}</text>", svg::esc(first))) && !s.contains(&format!(">{}</text>", svg::esc(first))), "{first}");
-        let png = svg::png(&s, 1.0).unwrap();
+        let png = svg::png(&s, 1.0, Some(180.0)).unwrap();
         let out = image::load_from_memory(&png).unwrap();
         assert_eq!(out.width() as usize, size[0]);
         assert!(out.height() as usize > size[1]);
+    }
+
+    #[test]
+    fn overviews_show_only_unclaimed_points_and_the_photo_confirms_places() {
+        use mb_core::bse::Link;
+        let image = |name: &str, links| Image { name: name.into(), mag: 100.0, pixel_um: 10.0, full: [100.0, 100.0], time: "2024/02/10 05:00:00".into(), links, ..Default::default() };
+        // Eight points down the diagonal: olivine from Fo-rich (dark) to Fe-rich (bright).
+        let spots = (0..8u32).map(|k| {
+            let fe = 7.0 * k as f64;
+            let spot = crate::Spot { group: "G".into(), sample: "S".into(), no: k + 1, oxides: vec![("SiO2".into(), 40.0), ("MgO".into(), 60.0 - fe), ("FeO".into(), fe)], total: 100.0, stage: Some([-(0.1 * k as f64 - 0.35), 0.1 * k as f64 - 0.35, 0.0]), time: "2024/02/10 06:00:00".into(), ..Default::default() };
+            crate::SpotRow { spot, phase: "Olivine".into(), ..Default::default() }
+        }).collect::<Vec<_>>();
+        let links = (1..=6).map(|no| Link { group: "G".into(), sample: "S".into(), no, offset: [0.0; 2] }).collect();
+        let doc = Doc { spots, images: vec![image("close-up", links), image("overview", vec![])], ..Default::default() };
+        let ids = |k: usize, only| visible(&doc, &doc.images[k], only, None).iter().map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!((ids(0, true).len(), ids(1, true), ids(1, false).len()), (6, vec![6, 7], 8));
+        // A photo that brightens from left to right agrees with the points; its mirror image contradicts them.
+        let photo = |flip: bool| (0..100 * 100).flat_map(|p| { let x = (p % 100) as u8; let g = 2 * if flip { 99 - x } else { x }; [g, g, g, 255] }).collect::<Vec<u8>>();
+        let r = |flip| photo_check(&doc, &doc.images[0], [100, 100], &photo(flip)).unwrap();
+        assert!(r(false) == (6, 1.0) && r(true).1 == -1.0, "{:?} {:?}", r(false), r(true));
     }
 
     #[test]

@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.20_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.21_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -46,7 +46,7 @@ modalyx.exe is a single file. Copy it anywhere and double-click it. A session fo
 
 The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, reads JEOL session folders with their BSE images through Import JEOL session folder (the browser asks to confirm the folder; the files are read in the page, not sent anywhere), does the full calculation, and loads the built-in demo session with its image. A session folder cannot be dropped on the page: use the button. The pictures of a folder stay in the page until it is closed, so a saved project shows them again only after the folder is imported once more. The screenshots in this manual were taken in the Windows application; in the web version the sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
 
-While a project has unsaved changes, the web version keeps a copy of it in the browser (local storage, on your computer), and the next visit in the same browser opens it again; saving the project, or returning it to its saved state, removes the copy. A very large project (more than about 5 MB) is not kept. The address app/?demo=1 opens the demo session straight away; the website's Try the demo button uses it. The sidebar's Modalyx website leads back to the downloads and the manual. Once the web version has been opened, it also works without a network connection, in the same browser: it keeps a copy of its files, and while online it always uses the server's, so a new version is never hidden behind the copy. Browsers that support it (Chrome, Edge) offer to install it from their menu (Install Modalyx, or Add to home screen on a phone); it then opens in a window of its own. If the browser cannot run the program (it needs WebGL, which a browser with hardware acceleration turned off may lack), the page says so instead of staying blank.
+While a project has unsaved changes, the web version keeps a copy of it in the browser (local storage, on your computer), and the next visit in the same browser opens it again; saving the project, or returning it to its saved state, removes the copy. A very large project (more than about 5 MB) is not kept. The address app/?demo=1 opens the demo session straight away; the website's Try the demo button uses it. The sidebar's Modalyx website leads back to the downloads and the manual. Once the web version has been opened, it also works without a network connection, in the same browser: it keeps a copy of its files, and while online it always uses the server's, so a new version is never hidden behind the copy. Browsers that support it (Chrome, Edge) offer to install it from their menu (Install Modalyx, or Add to home screen on a phone); it then opens in a window of its own. If the browser cannot run the program (it needs WebGL, which a browser with hardware acceleration turned off may lack), the page says so instead of staying blank. One visit online is enough, and the Methods page says when the copy is ready.
 
 ### Building from source
 
@@ -124,7 +124,7 @@ Modalyx carries a synthetic session made for practice. It holds 25 invented anal
 
 1. Start Modalyx and press Load demo session in the sidebar. The Analyses page lists 25 analyses, and the sidebar shows one image. The starting composition of the run is entered for you on the Charge page.
 2. Press Accept suggestions for unassigned. Every analysis is named from the comment the operator typed at the probe (ol, cpx, glass), and the chemistry is checked against it; without a comment, the glass analyses would stay unnamed, because their chemistry also fits amphibole. Point 8, commented "ol crack", is named olivine but left unticked: its total of 95.6 wt.% is too low for olivine.
-3. Choose Outliers in the list beside the filter box. Point 25, commented "ol rim?", remains: an olivine with far less MgO than the others. Press its image button: it lies on a grain edge and mixes olivine and glass.
+3. Choose Outliers in the list beside the filter box. Point 25, commented "ol rim?", remains: an olivine with far less MgO than the others. Press its image button: it lies on a grain edge and mixes olivine and glass. The panel beside the image says the same from the chemistry: 2.80 cations per 4 O, where olivine has 3.
 4. Click its row and press Exclude. Write the reason in Reason / note. Set the list back to All analyses.
 5. Press Build phase means. The Phases page opens with three columns: olivine, clinopyroxene and glass. (Had you skipped steps 3 and 4, Build phase means would stop and name the outlier first: with it in the olivine mean the balance shifts, and still reports Solved.)
 6. Open Mass balance and press Calculate with Monte Carlo. The apparent Fe deficit is close to 20 %, and the modes are close to 55, 25 and 20 wt.%.
@@ -166,6 +166,7 @@ Press Import JEOL session folder and choose the folder of the session, or drop t
 | summary.qnt | The comment typed at the instrument and the date and time. |
 | A picture with a .txt file of the same name | A BSE image with its magnification and stage position. |
 | .ipr and _PosInfo.xml next to the picture | The pixel size and scan rotation, and the list of points placed on that image. |
+| Pos_0001/data001.cnd and the like | The beam diameter of each point. |
 
 Only quantified oxide mass percentages are read. Files that hold counts only are skipped: concentrations are never inferred from counts.
 
@@ -186,7 +187,7 @@ Before anything is imported, the window Check the columns before import lists ea
 
 ![The columns of a table, checked before the import](img/24-import-preview.png)
 
-Only oxide columns are read as analyses: a formula such as SiO2 or Al2O3, with or without a wt% unit. Columns of element percentages, atomic proportions and beam conditions are ignored. These column names are recognised besides the oxides.
+Only oxide columns are read as analyses: a formula such as SiO2 or Al2O3, with or without a wt% unit. Columns of element percentages, atomic proportions and beam conditions are ignored, except the beam (or probe) diameter, which gives the size of the circles on the Images page. These column names are recognised besides the oxides.
 
 | Column name | Meaning |
 |---|---|
@@ -210,8 +211,8 @@ Iron may be given as FeO, FeOT or Fe2O3; it is carried once as total FeO (Fe2O3 
 | Spot | The image button opens the best image for this point; it is missing when no image contains the point. Then the sample name and point number. Hover to see the source folder, the time and the comment. |
 | Total | The total as reported by the instrument, not normalised. |
 | Total rule | Whether the total passes the rule for the chosen phase (see below). |
-| Outlier | The oxide in which this analysis stands apart from the other analyses of the same phase, and by how much (see Outliers below). Empty for most rows. |
-| Suggested (RockMin ID) | The phase named in the comment, if any, otherwise the best chemical match. Hover to read the evidence for every candidate. Press use to take it. |
+| Outlier | The oxide in which this analysis stands apart from the other analyses of the same phase, and by how much (see Outliers below), or "formula" when the analysis does not fit the mineral formula of its phase (see Mineral names and the formula check). Empty for most rows. |
+| Suggested (RockMin ID) | The phase group with the mineral of this composition, for example Clinopyroxene: diopside. The group is the phase named in the comment, if any (ol, cpx2, glass), otherwise the best chemical match; a phase in the sample name ("R12 melt", "cpx rim") decides between the phases the chemistry allows. Hover to read the evidence for every candidate. Press use to take it. |
 | Phase | The name you give the analysis, chosen from a list. |
 | Population | An optional label that splits one phase into groups, for example core and rim. |
 | Reason / note | Why an analysis was excluded or kept. Saved with the project and written to the Excel file. |
@@ -275,11 +276,11 @@ Chart shows a scatter plot of the rows currently in the table, coloured by phase
 
 Click a point to select its row in the table; the point gets a white ring. Drag to move the view, hold Ctrl and scroll to zoom, and double-click to see all points again. Press Chart again to hide the plot.
 
-Save SVG and Save PNG (300 dpi) write the chart as a figure (section 12). Save chart data writes the plotted points as a CSV table, one row per analysis with its phase and the two plotted values.
+Save SVG and Save PNG (600 dpi) write the chart as a figure (section 12). Save chart data writes the plotted points as a CSV table, one row per analysis with its phase and the two plotted values.
 
 ### Naming the phases
 
-Suggestions come from the RockMin ID mineral reference (Tiwari and Ghosh, 2026). For each mineral, the analysis is compared with the range that holds the middle 80 % of reference analyses of that mineral, oxide by oxide, and the mineral formula is checked. The suggestion is evidence to review, not a decision. When the comment of an analysis names a phase in the usual short forms (ol, opx, cpx, grt, pl, kfs, sp, chr, mt, ilm, rt, qz, amp or hbl, bt, ap, cal, gl or glass, std) or in full, that phase is suggested first, because the operator saw the texture at the probe: the evidence then says whether the chemistry agrees, or asks you to check the point when it does not. The first word that names a phase counts, so "ol rim?" and "core ol" both read as olivine.
+Suggestions are made in two steps. First the cations per formula unit are calculated and compared with the sites of each mineral; an analysis that fills them is that mineral, and anhydrous minerals are tried before hydrous ones. Then the RockMin ID mineral reference (Tiwari and Ghosh, 2026) ranks what is left: the analysis is compared, oxide by oxide, with the range that holds the middle 80 % of reference analyses of each mineral. The suggestion is evidence to review, not a decision. When the comment of an analysis names a phase in the usual short forms (ol, opx, cpx, grt, pl, kfs, sp, chr, mt, ilm, rt, qz, amp or hbl, bt, ap, cal, gl or glass, std) or in full, that phase is suggested first, because the operator saw the texture at the probe: the evidence then says whether the chemistry agrees, or asks you to check the point when it does not. The first word that names a phase counts, so "ol rim?" and "core ol" both read as olivine.
 
 There are three ways to name an analysis.
 
@@ -291,6 +292,46 @@ There are three ways to name an analysis.
 A basaltic or andesitic glass has nearly the chemistry of an amphibole. When the first suggestion is a hydrous mineral and the second is glass, Accept suggestions leaves the analysis unnamed and the status bar counts these ambiguous analyses. Texture decides between the two: look at the point on the Images page. If they are glass, press Name ambiguous as glass, or press glass in a single row.
 
 ![Analyses after naming](img/03-analyses-assigned.png)
+
+### Mineral names and the formula check
+
+Beside the group, Modalyx names the mineral from its formula: diopside, augite or pigeonite; enstatite; forsterite; pyrope; bytownite; pargasite and so on, with the end-members (for example En 52 Fs 5 Wo 43). Means are still built on the group, because one phase of a charge can straddle a name boundary: a clinopyroxene that is diopside at one point and augite at the next is one phase.
+
+The formula also tells a crystal from quench growth. A quench crystal or a spot that overlaps two phases does not fill the sites of the mineral it is named as. Such an analysis carries the word "formula" in the Outlier column; hover to read the cation sum beside the ideal one. The Outliers list beside the filter box and the N key include these analyses. The check needs no reference data, so it holds for any composition. It cannot find a quench crystal that is itself stoichiometric: a quench olivine is an olivine, and only its texture and composition set it apart. The warning never excludes an analysis.
+
+### How far the suggestions can be trusted
+
+The suggestions were tested on published analyses with a known phase. The figures give the percentage for which the first suggestion was the published phase, and for which it was anywhere in the list.
+
+| Published analyses | Number | First suggestion right | In the list |
+|---|---|---|---|
+| Experiments (LEPR): olivine | 2632 | 95.8 | 96.2 |
+| Experiments: orthopyroxene | 1766 | 97.6 | 98.7 |
+| Experiments: clinopyroxene | 3269 | 88.6 | 95.7 |
+| Experiments: garnet | 1824 | 86.7 | 89.3 |
+| Experiments: plagioclase | 1882 | 97.6 | 98.8 |
+| Experiments: amphibole | 517 | 89.7 | 94.6 |
+| Experiments: biotite | 200 | 93.5 | 97.0 |
+| Experiments: alkali feldspar | 390 | 55.1 | 57.4 |
+| Experiments: liquids | 2079 | 90.0 | 98.6 |
+| Natural (PetDB): olivine | 3965 | 97.6 | 97.8 |
+| Natural: orthopyroxene | 3946 | 96.2 | 97.6 |
+| Natural: clinopyroxene | 3908 | 94.8 | 96.2 |
+| Natural: garnet | 3943 | 99.1 | 99.1 |
+| Natural: plagioclase | 3938 | 97.9 | 98.2 |
+| Natural: amphibole | 3934 | 88.6 | 94.5 |
+| Natural: spinel | 3664 | 95.6 | 95.6 |
+| Natural: magnetite | 3463 | 98.4 | 98.4 |
+| Natural: ilmenite | 2504 | 92.6 | 92.8 |
+| Natural glasses | 8000 | 99.0 | 100.0 |
+
+The experiments are the independent test; some of the natural analyses may also be in the RockMin ID reference. The tables were used as published, errors included: many of the alkali feldspars, for example, are listed without Al2O3. So roughly one suggestion in ten to twenty is wrong, and some always will be, because chemistry alone cannot tell everything:
+
+- A melt can have the composition of a pyroxene or an amphibole. The glass is then in the list, not always first.
+- Polymorphs share one composition: coesite is suggested as quartz, ringwoodite as olivine, bridgmanite mostly as orthopyroxene.
+- Minerals without a group of their own in the list take the name of the nearest one.
+
+Read the suggestion together with the formula check, the operator's comment and the texture on the image.
 
 ### The total rule
 
@@ -341,6 +382,8 @@ The Images page shows where each analysis sits on the BSE images, so that a name
 
 A picture (bmp, tif, jpg or png) is used when a JEOL text file of the same name lies next to it and gives the magnification and the stage position of the image centre. Two more files refine it when present: the .ipr file gives the pixel size and the scan rotation, and the _PosInfo.xml file names the points that the operator placed on that image, each with the small offset between its stage position and the mark the instrument drew.
 
+Each analysis is drawn as a circle of the beam diameter, to scale, so that the circle covers the area that was measured. The diameter is read from the condition files of the session folder (Pos_0001/data001.cnd), or from a beam or probe diameter column of a table. Where neither gives it, type it in the beam box above the picture. A beam too small to be seen at the zoom shown is drawn at the smallest visible size.
+
 A linked point is drawn where the instrument drew its mark: the stage position plus that offset. Measured against the instrument's own point screenshots of 34 point sets, the points lie a median of 0.6 micrometres from the marks (6 micrometres when the offset is left out).
 
 The instrument often saves the same frame twice, for example as ZTR_1.tif and as image003.bmp, and writes the position file beside only one of them. Modalyx recognises the two as one frame (same centre, magnification, rotation and session) and shows the linked points on both.
@@ -356,14 +399,22 @@ Modalyx keeps two questions apart for every point and image.
 
 | Marker | Meaning |
 |---|---|
-| Green circle | Named by the position file of this image and inside the field. The strongest evidence. |
-| Yellow triangle | Inside the calibrated field, but not named by the position file. |
-| Grey square | Inside the field by coordinates, but analysed more than 12 hours before or after the image was taken. Probably another mount at the same stage position. A run through midnight counts as one session. |
+| Green circle, full line | Named by the position file of this image and inside the field. The strongest evidence. |
+| Yellow circle, dashed | Inside the calibrated field, but not named by the position file. |
+| Grey circle, dotted | Inside the field by coordinates, but analysed more than 12 hours before or after the image was taken. Probably another mount at the same stage position. A run through midnight counts as one session. |
 | White ring | You confirmed that the point belongs to this image. |
 
-The three kinds differ in shape as well as colour, so they can be told apart without colour vision and on a grey printout.
+The three kinds differ in line as well as colour, so they can be told apart without colour vision and on a grey printout.
 
 A warning appears above the image when points are named by the position file but fall outside the field. That means the stage calibration or the link needs a look.
+
+### Checking the positions against the photo
+
+A BSE image is brighter where the mean atomic number is higher. Modalyx uses this to check the positions: it calculates the mean atomic number of each analysed mineral and compares it with the grey level of the photo under its circle. The line above the picture gives the rank correlation, 1 when the brighter spots are always the heavier ones. Where a scan rotation is recorded, the same number for the other reading of the rotation is given too, and a warning appears when that one fits better.
+
+The check needs nothing but the photo and the analyses, so it works on data from any session. On the mineral images of five experiments of one laboratory it gave 0.71 to 1.00 in all but one case. The exception, 0.35, was one of two photos of the same field; the other gave 0.86. With the wrong rotation it fell to between -0.05 and 0.12 on the images where the rotation moves the points to other grains.
+
+Read it with care. Melts are left out, because quench crystals are finer than the spot. No number is given when there are too few minerals or their compositions are too alike. A shift of a few micrometres inside one large grain changes nothing in the number, so the check finds points on the wrong grain, not small offsets.
 
 ### The controls
 
@@ -373,8 +424,9 @@ A warning appears above the image when points are named by the position file but
 | zoom and fit | Enlarges or reduces the picture; fit shows the whole image again. Scroll to move around an enlarged image. |
 | mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
 | rotation: as recorded, reversed, not applied | Shown for rotated scans. Some sessions record a scan rotation that the microscope did not apply; Modalyx finds these itself (see the note below) and sets not applied for them. Change the setting only when the points of a rotated image still sit turned about its centre, for example in the resin beside the charge. The choice is made for every image of the same day with the same recorded rotation, and is kept. |
-| linked points only | Ticked at the start. Shows the points that the image's position file names, and hides the yellow and grey ones. An image with no linked points (an overview, say) shows the points of its own session that fall in its field. Untick it to see every analysis whose stage position falls in the field, other sessions included. |
-| colour by phase | Colours the points by the phase they are named as, with the names and colours listed under the picture. A point named olivine that sits on glass then stands out. The shape still shows how the point was placed: circle linked, triangle in the field only, square another day. |
+| linked points only | Ticked at the start. Shows the points that the image's position file names, and hides the yellow and grey ones. An image with no linked points (an overview, say) shows the points of its own session that fall in its field and that no other image names, and a note beside the box says so: a point that the position files place on another image is not drawn on a picture that has nothing to do with it. Untick it to see every analysis whose stage position falls in the field, other sessions included. |
+| colour by phase | Colours the points by the phase they are named as, with the names and colours listed under the picture. A point named olivine that sits on glass then stands out. The line still shows how the point was placed: full linked, dashed in the field only, dotted another day. |
+| beam | Shown when the files do not give the beam diameter. Type it in micrometres; 0 draws small circles. |
 | remove stray points, restore removed | Takes the yellow and grey points now shown that you have not confirmed off this image, or puts them back. The analyses stay in the project and on the other images, and Undo brings the points back as well. |
 | tool: pick, ruler, lasso | What the mouse does on the picture. pick selects a point and drags an enlarged picture; ruler and lasso are described under Measuring and selecting below. |
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
@@ -403,12 +455,12 @@ Switch back to pick to click single points.
 
 ### Saving the annotated image
 
-Save annotated image writes the whole image, whatever the zoom, with the analysis points and their numbers, the scale bar, the measured distances and a legend strip under the picture. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected. With colour by phase ticked, the points take their phase colours and the legend names the phases. A legend too long for one line continues on a second, and the strip grows to hold it.
+Save annotated image writes the calibrated frame, whatever the zoom, with the analysis points as circles of the beam diameter, their numbers, the scale bar, the measured distances and a legend strip under the picture that also states the beam diameter. The label bar of the instrument is left out, because its scale and magnification are given again. Numbers are placed clear of the circles and of each other. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected. With colour by phase ticked, the points take their phase colours and the legend names the phases. A legend too long for one line continues on a second, and the strip grows to hold it.
 
 | Format | Use |
 |---|---|
 | SVG | The marks stay vector drawings over the photo, so they can be moved, recoloured or relabelled in a drawing program. |
-| PNG | One picture at the resolution of the photo. |
+| PNG | One picture of the photo at its own resolution or finer, at least 300 dots per inch at 180 mm, the width of a journal page. |
 
 ### Working with a point
 
@@ -447,6 +499,7 @@ The Phases page holds one column per phase. These compositions are what the mass
 | NiO (own row), and others | One row for every minor oxide that has its own balance row (section 8). Build phase means fills it from the analyses; for a phase entered by hand, type the value. The amount is part of Other. |
 | SiO2 ... CO2 | The composition in wt.%. Hover over a value to see its standard deviation. |
 | Total | The sum of the column. |
+| Mineral | The mineral name of the mean composition, with "check formula" when it does not fit the formula of its type (section 5). |
 | Formula | The mineral formula on the usual oxygen basis. Hover for the full line, which for pyroxenes, garnets and spinels ends with the Fe3+/total Fe estimated from stoichiometry. |
 | Remove | Deletes the phase. |
 
@@ -615,7 +668,7 @@ A large blue bar in one oxide points at a missing phase, a wrong phase compositi
 
 Click a bar to see where that oxide sits: a table under the chart lists, for each phase, its content of the oxide, its yield and the product of the two, which is what the phase contributes to the calculated bulk. Show on the Analyses chart opens the scatter of the Analyses page with that oxide on the vertical axis.
 
-Save SVG and Save PNG (300 dpi), under the chart, write it as a figure (section 12).
+Save SVG and Save PNG (600 dpi), under the chart, write it as a figure (section 12). Save chart data writes the loaded, calculated and residual values of every oxide. An oxide that neither the charge nor the phases hold is left off the figure.
 
 Oxide residuals as a table, under the chart, opens the same numbers for all five fits. An asterisk marks the oxides that were fitted.
 
@@ -711,7 +764,7 @@ Two charts under the table show the draws themselves.
 - The histogram on the left is the Fe deficit of every draw. The three vertical lines are the 2.5 %, 50 % and 97.5 % points, the same numbers as in the table. A histogram that stays clear of zero is a resolved deficit.
 - The scatter on the right plots the mode of one phase against the mode of another, one dot per draw. Choose the two phases above the chart. A round cloud means the two modes are determined independently. A narrow diagonal band means the balance trades one phase for the other: their sum is known better than either one. Report such a pair with that caveat.
 
-Save SVG and Save PNG (300 dpi) write the two charts as one figure. Save chart data writes every draw as a CSV table: the Fe deficit and the mode of each phase, one row per draw.
+Save SVG and Save PNG (600 dpi) write the two charts as one figure. Save chart data writes every draw as a CSV table: the Fe deficit and the mode of each phase, one row per draw.
 
 ### Uncertainty of the means, or heterogeneity
 
@@ -779,10 +832,9 @@ The two should roughly agree in a closed capsule. A by-difference value well bel
 |---|---|---|
 | Save, Save as | A .modalyx file of your choice | The whole project. Open it later with Open project or Open recent, or with a double-click when Modalyx was installed with the installer. |
 | Save report (CSV) | mass_balance_report.csv | Inputs, every fit, residuals, restoration, Monte Carlo and CIPW as one table. |
-| Save workbook (Excel) | mass_balance.xlsx | The same on separate sheets, plus the raw data and the image evidence. |
-
+| Save workbook (Excel) | mass_balance.xlsx | The same on separate sheets, with tables ready for a manuscript in front, plus the raw data and the image evidence. |
 | Save SVG | A .svg file | The chart above the button as a vector drawing on white. |
-| Save PNG (300 dpi) | A .png file | The same drawing as a picture at 300 dots per inch. The text is set in Liberation Sans, a free font that comes with Modalyx, so the picture is the same on Windows, macOS, Linux and in the web version. |
+| Save PNG (600 dpi) | A .png file | The same drawing as a picture at 600 dots per inch. The text is set in Liberation Sans, a free font that comes with Modalyx, so the picture is the same on Windows, macOS, Linux and in the web version. |
 | Save chart data | A .csv file | The numbers behind the chart. |
 | Save annotated image on Images | A .svg or .png file | The BSE image with points, scale bar, distances and legend (section 6). |
 | Copy table, Copy summary | The clipboard | Phase compositions (Phases page) or the mass-balance summary (Mass balance page) as a Markdown, LaTeX or tab-separated (Excel, Word) table. |
@@ -792,6 +844,8 @@ The two should roughly agree in a closed capsule. A by-difference value well bel
 | Save series on Run series | runs.modalyx-series | The whole series: a copy of every project in the table. |
 
 Chart figures are drawn from the plotted numbers, not copied from the screen. They look the same whatever the window size, the theme or the scroll position, with dark text on a white background. The SVG can be edited in a drawing program and placed in a manuscript at any size.
+
+A figure is 90 mm wide, one column of most journals, and a pair of charts 180 mm. The axes are ticked inwards on all four sides, the legend stands above the frame, and charts side by side are lettered (a) and (b). The colours are those of Okabe and Ito, which stay apart for readers with colour-vision deficiency, and each phase also has its own symbol. There is no title in the figure: that belongs in the caption. An error bar longer than the axis is cut at the frame and has no cap there.
 
 Copy summary gives the yields and modes of the fit that feeds restoration, the sum of yields, the RMSE and the Fe deficit; after a Monte Carlo calculation the modes and the deficit carry their 68 % intervals.
 
@@ -805,7 +859,8 @@ Save writes to the file the project was opened from or last saved to. Save as as
 
 | Sheet of the workbook | Content |
 |---|---|
-| Raw data | Every imported analysis with its name, tick, reason and position. |
+| Tables | Two tables ready for a manuscript: the phase compositions (mean and 1 SD, total, Mg#, mineral name, number of analyses) and the mass balance (yields, modes with their 68 % intervals, RMSE and Fe deficit). |
+| Raw data | Every imported analysis with its name, mineral, formula check, beam diameter, tick, reason and position. |
 | Final | Mean, standard deviation, minimum and maximum of each phase, with the minor analytes below. |
 | Standards | Recovery and first-to-last change of each secondary standard; only when analyses are named Standard. |
 | Mineral formulae | Cations per formula unit, end-members, and Fe3+/total Fe from stoichiometry for pyroxenes, garnets and spinels. |
@@ -816,7 +871,9 @@ Save writes to the file the project was opened from or last saved to. Save as as
 | Monte_Carlo | The intervals. |
 | Audit | The fit that feeds restoration with live formulas (see below). |
 | CIPW | Weight norm, volume norm and density of each melt. |
-| Manifest | Software version, settings and seed, so the result can be reproduced. |
+| Manifest | What each sheet holds, with the software version, settings and seed, so the result can be reproduced. |
+
+Numbers are shown with a fixed number of decimals per column and keep their full value in the cell. Sheets are set up to print in landscape on A4. When a workbook of Modalyx is opened as a table, only its Raw data sheet is read: the means on the other sheets are not analyses.
 
 The Audit sheet holds the yields, the phase compositions and the starting bulk of the fit that feeds restoration as plain numbers, and calculates from them with Excel formulas: the calculated bulk of each oxide (SUMPRODUCT of the yields and the phase row), its residual, the totals, the sum of yields and the three forms of the Fe deficit. A reviewer can follow every number, and changing a yield or a composition in Excel updates the rest. The other sheets hold values only.
 
@@ -844,7 +901,7 @@ Sort by run name orders the rows, remove takes one out, and open loads that run'
 
 Save for Thermobar (CSV) writes one row per run for the Python package Thermobar (Wieser et al., 2022): the run, P in kbar and T in K from the run details, the melt as _Liq columns with Fe3Fet_Liq, and the first phase of each mineral Thermobar knows as _Ol, _Opx, _Cpx, _Gt, _Plag, _Kspar, _Amp and _Sp columns, with FeOt for total Fe. Read it with Thermobar's import_excel to pair the phases for thermometry and barometry. The Phases page has the same button for the open project.
 
-Under the table, the chart plots any column against the order in the table, against temperature, pressure or duration, or against the melt's MgO or the melt fraction of the fit. For the run details, Modalyx takes the first number in their text and brings it to one unit. A melt oxide against melt MgO is a Harker diagram of the liquid line of descent; against the melt fraction, how the melt changes as it is consumed.
+Under the table, the chart plots any column against the order in the table, against temperature, pressure or duration, or against the melt's MgO or the melt fraction of the fit. For the run details, Modalyx takes the first number in their text and brings it to one unit. A melt oxide against melt MgO is a Harker diagram of the liquid line of descent; against the melt fraction, how the melt changes as it is consumed. Tick reverse X to draw the axis from high to low, so that cooling and differentiation run from left to right; the stacked modes and the saved figures follow.
 
 | Axis | Unit | Also understood |
 |---|---|---|
@@ -875,7 +932,7 @@ The desktop program also works without its window.
 | modalyx-cli run project.json | Prints the full report as CSV. |
 | modalyx-cli run project.json --mc | The same with the Monte Carlo calculation. |
 | modalyx-cli run project.json --xlsx out.xlsx | Also writes the Excel workbook. |
-| modalyx-cli import folder | Lists every analysis with its suggested phase, total rule and Mg number. |
+| modalyx-cli import folder | Lists every analysis with its suggested phase, mineral name, formula check, beam diameter, total rule and Mg number. |
 | modalyx-cli import folder --xlsx out.xlsx | Accepts every first suggestion, builds the means and writes the workbook. |
 | modalyx-cli series run1.json run2.json ... [--xlsx out.xlsx] | Prints the Run series table as CSV, as Save table (CSV) on the Run series page writes it. Saved series (.modalyx-series) can be given too. --xlsx also writes the workbook of Save workbook (Excel). |
 | modalyx-cli --help | Lists these commands. |
@@ -949,6 +1006,8 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Fe deficit | D = FeOT loaded − sum of (yield × FeOT). Percent = 100 D / FeOT loaded. Elemental Fe = D × 55.845 / 71.844. |
 | Total iron | FeOT = FeO + 0.89981 × Fe2O3. |
 | Fe restoration | k = (FeOT/MgO) phase / (FeOT/MgO) melt. Restored FeOT of a phase = k x z x MgO, with z, the melt FeOT/MgO, solved so that the phases hold the loaded iron. |
+| Formula check | Cations from the oxide ratios, so that the total has no influence, compared with the sites of the mineral; Fe3+ taken from the cation sum where the mineral holds it. |
+| Photo check | Spearman rank correlation between the grey level under each mineral point and its mean atomic number by mass. |
 | Total rule | 98.5 to 101.5 wt.% inclusive, nominally anhydrous minerals only. |
 | Outlier flag | Modified z-score 0.6745 x (value - median) / MAD above 3.5 in any oxide with a median of at least 0.5 wt.%, within one phase and population of five or more analyses. |
 | Monte Carlo | Default: each draw resamples the analyses of a phase with replacement and averages them. Single-analysis draws: each draw takes one analysis per phase. With entered uncertainties, each draw also varies the starting compositions and the weighed masses. Intervals are percentiles of the draws. |
@@ -958,7 +1017,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Melt volatile budget | 100 V / (M + V), with V the H2O + CO2 of the charge and M the volatile-free mass of melt, compared with 100 minus the analysed total of the melt. |
 | CIPW norm | Standard norm calculation (steps after Johannsen, 1931, as set out by K. Hollocher), volatile-free. |
 
-Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers. Whitney and Evans (2010), mineral abbreviations of the P-T diagram. Le Bas et al. (1986, 1992), the TAS diagram; Morimoto (1988), pyroxene names; Deer, Howie and Zussman (1992), feldspar names. Wieser et al. (2022), the column names of Save for Thermobar.
+Sources: Albarede and Provost (1977), petrological mass balance and its error treatment. Bryan, Finger and Chayes (1969), least-squares mixing. Prissel, Olive and Krawczynski (2023), mass balance with iron excluded and its uncertainty. Ratajeski and Sisson (1999), iron loss to capsules. Roeder and Emslie (1970), Putirka (2008), Walter (1998) and Grove et al. (2013), Fe-Mg exchange between minerals and melt. Sisson and Grove (1993), Ca-Na exchange between plagioclase and hydrous melt. Droop (1987), ferric iron from stoichiometry. Iglewicz and Hoaglin (1993), the modified z-score for outliers. Whitney and Evans (2010), mineral abbreviations of the P-T diagram. Le Bas et al. (1986, 1992), the TAS diagram; Morimoto (1988), pyroxene names; Deer, Howie and Zussman (1992), feldspar names. Wieser et al. (2022), the column names of Save for Thermobar. The LEPR compilation of experiments (Hirschmann et al., 2008) and PetDB, the analyses on which the suggestions were tested.
 
 Phase suggestions use the mineral reference of RockMin ID (rockminid.github.io). When you use the suggestions, cite its paper: Tiwari and Ghosh (2026), SoftwareX 36, 103264, https://doi.org/10.1016/j.softx.2026.103264.
 

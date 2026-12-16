@@ -8,7 +8,7 @@
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 
 use crate::comp::{self, Comp, NDRY};
-use crate::formula;
+use crate::{formula, mineral};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -107,11 +107,11 @@ fn total_window(choice: &str) -> (f64, f64) {
 /// Rank the mineral choices for one analysis. The first entry may be
 /// "Silicate glass/melt" when no mineral fits both chemistry and formula.
 /// The phase an operator wrote in a point's comment ("ol", "cpx core", "glass", "ol rim?"), when it is one of
-/// the choices of `qc::CHOICES`. The first word that names one counts. The operator saw the texture; the
-/// chemistry cannot always separate glass from amphibole or mica.
+/// the choices of `qc::CHOICES`. The first word that names one counts, with or without a number after it
+/// ("ol1", "cpx2"). The operator saw the texture; the chemistry cannot always separate glass from amphibole or mica.
 pub fn from_comment(comment: &str) -> Option<&'static str> {
     comment.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).find_map(|w| {
-        Some(match w {
+        Some(match w.trim_end_matches(|c: char| c.is_ascii_digit()) {
             "gl" | "glass" | "melt" | "liq" | "liquid" => "Silicate glass/melt",
             "ol" | "olivine" => "Olivine",
             "opx" | "orthopyroxene" | "enstatite" => "Orthopyroxene",
@@ -181,44 +181,41 @@ pub fn suggest(c: &Comp) -> Vec<Suggestion> {
             best.insert(choice, s);
         }
     }
-    let mut out: Vec<Suggestion> = best.into_values().collect();
-    // A formula that misses the ideal cation sum by more than 2 % counts against the match.
-    let rank = |s: &Suggestion| {
-        s.distance + s.stoich.map_or(0.0, |e| (e.abs() / 0.02).powi(2)) + if s.total_ok { 0.0 } else { 10.0 }
-    };
-    out.sort_by(|a, b| rank(a).total_cmp(&rank(b)));
-    out.truncate(3);
-    let good = out.first().is_some_and(|s| rank(s) < 2.5);
-    // Amphibole and mica have no fixed anhydrous cation sum to test, and their chemistry
-    // overlaps mafic glass: glass is then offered as the alternative, not ruled out.
-    let untested = out.first().is_some_and(|s| s.stoich.is_none());
-    if (!good || untested) && c[0] > 30.0 {
-        let mut reason = if good {
-            format!(
-                "{} has no fixed formula to test, so chemistry alone cannot separate it from glass: check the texture",
-                out[0].choice
-            )
+    // The first suggestion is the mineral whose formula and sites the analysis fills. The reference bands only
+    // add evidence and alternatives: distance to a band alone calls a basaltic glass an amphibole.
+    let rank = |s: &Suggestion| s.distance + s.stoich.map_or(0.0, |e| (e.abs() / 0.02).powi(2)) + if s.total_ok { 0.0 } else { 10.0 };
+    let plain = |choice: &'static str, reason: String| Suggestion { choice, group: String::new(), n: 0, distance: f64::NAN, stoich: None, total_ok: true, reason };
+    let mut out: Vec<Suggestion> = vec![];
+    for (choice, _) in mineral::fits(c) {
+        let mut s = best.remove(choice).unwrap_or_else(|| plain(choice, String::new()));
+        let sum = formula::ideal(choice).and_then(|(o, t)| formula::apfu(c, o).map(|(_, n)| format!(" ({n:.2} cations per {o:.0} O, ideal {t:.0}, all Fe as Fe2+)"))).unwrap_or_default();
+        s.reason = format!("Fits the formula and sites of {}{sum}{}{}", mineral::species(choice, c).unwrap_or(choice), if s.reason.is_empty() { "" } else { "; " }, s.reason);
+        out.push(s);
+    }
+    let fitted = out.len();
+    let mut rest: Vec<Suggestion> = best.into_values().filter(|s| rank(s) < 2.5 && mineral::misfit(s.choice, c).is_none_or(|m| m < 4.0)).collect();
+    rest.sort_by(|a, b| rank(a).total_cmp(&rank(b)));
+    out.extend(rest);
+    // Amphibole and mica overlap melts in chemistry even when their sites add up: glass stays an option there.
+    let hydrous = out.first().is_some_and(|s| matches!(s.choice, "Amphibole" | "Biotite group" | "White mica" | "Epidote group"));
+    // So do aluminous low-Ca augites: a komatiitic or picritic melt can close the pyroxene formula by chance.
+    let meltlike = out.first().is_some_and(|s| matches!(s.choice, "Clinopyroxene" | "Garnet")) && c[2] > 5.0 && c[2] < 19.0 && (5.0..15.0).contains(&c[7]);
+    if c[0] > 10.0 && (fitted == 0 || hydrous || meltlike) {
+        let mut reason = if fitted > 0 {
+            format!("The chemistry of {} overlaps that of melts: check the texture", out[0].choice.to_lowercase())
         } else {
-            "No mineral in the RockMin ID reference fits both the chemistry and its formula".to_string()
+            "The analysis fills the formula of none of the tested minerals: glass, quench or a mixed spot".to_string()
         };
         if total < 97.0 {
-            reason += &format!(
-                "; the total is {total:.1} wt.%, which may reflect volatiles, but a low total alone does not establish that"
-            );
+            reason += &format!("; the total is {total:.1} wt.%, which may reflect volatiles, but a low total alone does not establish that");
         }
-        out.insert(
-            good as usize,
-            Suggestion {
-                choice: "Silicate glass/melt",
-                group: String::new(),
-                n: 0,
-                distance: f64::NAN,
-                stoich: None,
-                total_ok: true,
-                reason,
-            },
-        );
+        out.insert(fitted.min(1), plain("Silicate glass/melt", reason));
+    } else if fitted == 0 && total < 80.0 && c[7] > 4.0 && c[comp::MG] + c[comp::FE] + c[7] > 0.5 * total {
+        out.insert(0, plain("Carbonate melt", format!("Ca, Mg and Fe oxides with a total of {total:.1} wt.% and little silica, in the proportions of no single carbonate")));
+    } else if fitted == 0 && total >= 80.0 {
+        out.insert(0, plain("Mixed spot", "The analysis fills the formula of none of the tested minerals and holds too little silica for a silicate melt".into()));
     }
+    out.truncate(3);
     out
 }
 
@@ -229,7 +226,7 @@ mod tests {
 
     #[test]
     fn phase_named_in_the_comment() {
-        for (c, want) in [("ol", Some("Olivine")), ("ol crack", Some("Olivine")), ("cpx core", Some("Clinopyroxene")), ("Glass", Some("Silicate glass/melt")), ("rim 2", None), ("", None), ("core/ol?", Some("Olivine"))] {
+        for (c, want) in [("ol1", Some("Olivine")), ("cpx2 rim", Some("Clinopyroxene")), ("gl3", Some("Silicate glass/melt")), ("A482", None), ("ol", Some("Olivine")), ("ol crack", Some("Olivine")), ("cpx core", Some("Clinopyroxene")), ("Glass", Some("Silicate glass/melt")), ("rim 2", None), ("", None), ("core/ol?", Some("Olivine"))] {
             assert_eq!(from_comment(c), want, "{c}");
         }
         // Every name is one of the choices.
@@ -257,9 +254,23 @@ mod tests {
             top(&[("SiO2", 40.5), ("MgO", 49.0), ("FeO", 9.8), ("MnO", 0.15), ("CaO", 0.2), ("NiO", 0.3)]),
             "Olivine"
         );
-        // A basaltic glass overlaps amphibole chemically: glass must be among the options.
+        // A subcalcic clinopyroxene (made-up numbers): the oxides of tremolite, a full total and a pyroxene formula.
+        let px = [("SiO2", 55.9), ("Al2O3", 2.7), ("Cr2O3", 0.5), ("FeO", 2.4), ("MgO", 23.6), ("CaO", 15.1), ("Na2O", 0.5)];
+        assert_eq!(top(&px), "Clinopyroxene");
+        // The ratios decide, not the total: at 98 wt.% it is the same pyroxene.
+        let low: Vec<(&str, f64)> = px.iter().map(|(k, v)| (*k, v * 0.975)).collect();
+        assert_eq!(top(&low), "Clinopyroxene");
+        // A calcic amphibole (made-up) and a Ti-bearing magnetite, which distance to a band alone called mica.
+        assert_eq!(top(&[("SiO2", 42.5), ("TiO2", 1.8), ("Al2O3", 12.5), ("FeO", 12.0), ("MgO", 13.5), ("CaO", 11.3), ("Na2O", 2.4), ("K2O", 0.6)]), "Amphibole");
+        assert_eq!(top(&[("TiO2", 8.0), ("Al2O3", 3.0), ("FeO", 79.0), ("MgO", 3.0)]), "Magnetite series");
+        // A silica-poor melt with a low total (made-up) is offered as melt, not as a mineral that does not fit.
+        assert_eq!(top(&[("SiO2", 16.0), ("TiO2", 1.0), ("Al2O3", 5.5), ("FeO", 7.0), ("MgO", 10.0), ("CaO", 21.0), ("Na2O", 0.5), ("K2O", 1.4)]), "Silicate glass/melt");
+        // A basaltic glass overlaps amphibole chemically, but does not fill its sites.
         let glass = suggest(&from_pairs([("SiO2", 46.0), ("TiO2", 1.5), ("Al2O3", 15.0), ("FeO", 9.0),
             ("MgO", 9.0), ("CaO", 11.0), ("Na2O", 3.0), ("K2O", 1.0)]));
-        assert!(glass[..2].iter().any(|s| s.choice == "Silicate glass/melt"));
+        assert_eq!(glass[0].choice, "Silicate glass/melt");
+        // A komatiitic melt closes the pyroxene formula by chance: glass is the second option.
+        let k = suggest(&from_pairs([("SiO2", 47.0), ("TiO2", 0.5), ("Al2O3", 8.0), ("FeO", 11.0), ("MgO", 23.0), ("CaO", 8.5), ("Na2O", 0.8), ("K2O", 0.1)]));
+        assert!(k[..2].iter().any(|s| s.choice == "Silicate glass/melt"));
     }
 }

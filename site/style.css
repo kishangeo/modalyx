@@ -25,7 +25,8 @@ header p.lead { font-size: 20px; color: #b4bfcf; max-width: 700px; margin: 0 0 2
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .tabs button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 16px; border: 1px solid #45526a; background: none; color: #c9d2df; cursor: pointer; }
 .tabs button[aria-selected="true"] { background: #e8edf4; color: var(--dark); border-color: #e8edf4; }
-.shot { display: block; border-radius: 10px 10px 0 0; box-shadow: 0 -4px 40px rgba(0,0,0,.35); }
+.cap { font-size: 14px; color: #c9d2df; margin: 0 0 10px; }
+.shot { display: block; aspect-ratio: 1600 / 989; border-radius: 10px 10px 0 0; box-shadow: 0 -4px 40px rgba(0,0,0,.35); }
 section { padding: 64px 0; border-bottom: 1px solid var(--line); }
 section h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.3px; }
 section > .wrap > p.sub { color: var(--muted); margin: 0 0 36px; max-width: 720px; }

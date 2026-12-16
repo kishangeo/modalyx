@@ -59,6 +59,13 @@ const FELDSPAR: [(&str, &[[f64; 3]]); 8] = [
     ("Anorthite", &[[90.0, 10.0, 0.0], [47.3684, 5.2632, 47.3684], [50.0, 0.0, 50.0], [100.0, 0.0, 0.0]]),
 ];
 
+/// Where the feldspar names stand, [An, Ab, Or]: the plagioclases in one row clear of their boundaries.
+/// Albite and Anorthite are wider than their fields and stand beside the triangle, with a leader.
+const FELDSPAR_NAMES: [[f64; 3]; 8] = [
+    [17.0, 32.0, 51.0], [11.5, 62.5, 26.0], [-8.5, 103.5, 5.0], [19.0, 74.0, 7.0],
+    [37.2, 55.8, 7.0], [55.8, 37.2, 7.0], [74.4, 18.6, 7.0], [81.8, -11.8, 30.0],
+];
+
 /// Plane position of [top, left, right] in %: left corner at (0, 0), right at (100, 0), top at (50, 86.6).
 fn tri(top: f64, right: f64) -> [f64; 2] {
     [right + top / 2.0, top * 3f64.sqrt() / 2.0]
@@ -100,6 +107,9 @@ fn centre(f: &[[f64; 2]]) -> [f64; 2] {
     f.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / f.len() as f64, a[1] + p[1] / f.len() as f64])
 }
 
+/// Size of a field name on the saved ternary, in % of the triangle's side.
+const FIELD_SIZE: f64 = 3.15;
+
 /// One plotted analysis or phase mean.
 struct Pt {
     phase: String,
@@ -122,6 +132,8 @@ struct Diagram {
     ternary: bool,
     /// Name, label on the drawing, corners.
     fields: Vec<(&'static str, &'static str, Vec<[f64; 2]>)>,
+    /// Where each field's name stands.
+    names: Vec<[f64; 2]>,
     corners: Vec<([f64; 2], &'static str)>,
     spots: Vec<Pt>,
     means: Vec<Pt>,
@@ -135,6 +147,17 @@ fn lower(name: &str) -> String {
 }
 
 impl Diagram {
+    /// From inside a field to its name, for a name that stands outside it.
+    fn leaders(&self) -> Vec<Vec<[f64; 2]>> {
+        self.fields.iter().zip(&self.names).filter(|(f, at)| !inside(**at, &f.2)).map(|(f, at)| {
+            let half = svg::width(f.1, FIELD_SIZE) / 2.0 + 0.8;
+            // Level with the name, to the middle of the field at that height.
+            let xs: Vec<f64> = (0..400).map(|i| i as f64 / 4.0).filter(|x| inside([*x, at[1]], &f.2)).collect();
+            let mid = xs.iter().sum::<f64>() / xs.len().max(1) as f64;
+            vec![[mid, at[1]], [if mid > at[0] { at[0] + half } else { at[0] - half }, at[1]]]
+        }).collect()
+    }
+
     fn field_of(&self, p: &Pt) -> String {
         p.outside.clone().unwrap_or_else(|| self.fields.iter().find(|f| inside(p.xy, &f.2)).map_or("outside the fields".into(), |f| lower(f.0)))
     }
@@ -160,9 +183,12 @@ impl Diagram {
         plot = plot.label_formatter(move |name, v| if !name.is_empty() || ternary { name.to_string() } else { format!("SiO\u{2082} {:.1}, Na\u{2082}O + K\u{2082}O {:.1} wt.%", v.x, v.y) });
         plot = if self.ternary { plot.show_axes(false).show_grid(false).data_aspect(1.0).show_x(false).cursor_color(egui::Color32::TRANSPARENT) } else { plot.include_x(34.0).include_x(91.0).x_axis_label(theme::sci(ui, self.x)).y_axis_label(theme::sci(ui, self.y)).x_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps)).y_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps)).x_axis_formatter(crate::charts::nice_tick).y_axis_formatter(crate::charts::nice_tick) };
         plot.show(ui, |pu| {
-            for (_, label, f) in &self.fields {
+            for pts in self.leaders() {
+                pu.line(Line::new(pts).color(c.weak.gamma_multiply(0.6)).width(1.0_f32));
+            }
+            for ((_, label, f), at) in self.fields.iter().zip(&self.names) {
                 pu.line(Line::new(closed(f)).color(c.weak.gamma_multiply(0.6)).width(1.0_f32));
-                pu.text(Text::new(PlotPoint::from(centre(f)), egui::RichText::new(*label).size(10.0)).color(c.weak));
+                pu.text(Text::new(PlotPoint::from(*at), egui::RichText::new(*label).size(10.0)).color(c.weak));
             }
             for (p, name) in &self.corners {
                 pu.text(Text::new(PlotPoint::from(*p), egui::RichText::new(*name).size(12.0).strong()).color(c.text));
@@ -181,7 +207,7 @@ impl Diagram {
                 pu.text(Text::new(PlotPoint::from(p.xy), tag("starting bulk")).anchor(egui::Align2::LEFT_TOP).color(c.text));
             }
         });
-        let drawing = || self.svg(&c);
+        let drawing = || self.svg();
         let data = || self.csv();
         crate::charts::export_buttons(ui, self.id, &drawing, Some(&data), out);
     }
@@ -199,22 +225,35 @@ impl Diagram {
     }
 
     /// The diagram as a vector drawing on white; the ternaries without axes, at equal scales.
-    fn svg(&self, c: &theme::Palette) -> String {
-        let rgb = |k: egui::Color32| [k.r(), k.g(), k.b()];
+    fn svg(&self) -> String {
         let closed = |f: &[[f64; 2]]| f.iter().chain(f.first()).copied().collect::<Vec<_>>();
-        let mut series: Vec<Series> = self.fields.iter().map(|f| Series { name: String::new(), color: [150, 150, 150], kind: Kind::Line(0.8, false), pts: closed(&f.2) }).collect();
-        series.push(Series { name: "analyses".into(), color: rgb(c.teal), kind: Kind::Points(2.5), pts: self.spots.iter().map(|p| p.xy).collect() });
-        series.push(Series { name: "phase means".into(), color: rgb(c.iron), kind: Kind::Points(5.0), pts: self.means.iter().map(|p| p.xy).collect() });
-        if let Some(b) = &self.bulk {
-            series.push(Series { name: "starting bulk".into(), color: [34, 34, 34], kind: Kind::Points(5.5), pts: vec![b.xy] });
+        let mut series: Vec<Series> = self.fields.iter().map(|f| Series { name: String::new(), color: [130, 130, 130], kind: Kind::Line(0.8, false), pts: closed(&f.2) }).collect();
+        series.extend(self.leaders().into_iter().map(|pts| Series { name: String::new(), color: [130, 130, 130], kind: Kind::Line(0.6, false), pts }));
+        // Each phase has its own symbol: its analyses small and pale, its mean large with an outline.
+        let mut order: Vec<&str> = vec![];
+        for p in &self.means {
+            if !order.contains(&p.phase.as_str()) {
+                order.push(&p.phase);
+            }
         }
-        let names = self.fields.iter().map(|f| {
-            let m = centre(&f.2);
-            (m[0], m[1], f.1.to_string())
-        }).collect();
+        for (big, list) in [(false, &self.spots), (true, &self.means)] {
+            for (k, name) in order.iter().enumerate() {
+                let pts: Vec<[f64; 2]> = list.iter().filter(|p| p.phase == *name).map(|p| p.xy).collect();
+                if !pts.is_empty() {
+                    series.push(Series { name: if big { name.to_string() } else { String::new() }, color: svg::PALETTE[k % 7], kind: Kind::Marks(if big { 4.6 } else { 2.2 }, k), pts });
+                }
+            }
+        }
+        if let Some(b) = &self.bulk {
+            series.push(Series { name: "starting bulk".into(), color: [255, 255, 255], kind: Kind::Marks(4.8, 3), pts: vec![b.xy] });
+        }
+        // TAS keeps its usual frame, SiO2 35 to 80 and alkalis 0 to 16, and grows for a point outside it.
+        let range = (!self.ternary).then(|| {
+            self.spots.iter().chain(&self.means).chain(&self.bulk).fold([35.0, 80.0, 0.0, 16.0], |r: [f64; 4], p| [r[0].min(p.xy[0] - 2.0), r[1].max(p.xy[0] + 2.0), 0.0, r[3].max(p.xy[1] + 1.0)])
+        });
+        let names = self.fields.iter().zip(&self.names).map(|(f, m)| (m[0], m[1], f.1.to_string())).collect();
         let corners = self.corners.iter().map(|(p, n)| (p[0], p[1], n.to_string())).collect();
-        let labels = self.means.iter().map(|m| (m.xy[0], m.xy[1], m.phase.clone())).chain(self.bulk.iter().map(|b| (b.xy[0], b.xy[1], "starting bulk".into()))).collect();
-        svg::chart(&[svg::Chart { title: self.title.into(), x: self.x.into(), y: self.y.into(), series, labels, names, corners, plain: self.ternary, ..Default::default() }])
+        svg::chart(&[svg::Chart { title: self.title.into(), x: self.x.into(), y: self.y.into(), series, names, corners, range, plain: self.ternary, ..Default::default() }])
     }
 }
 
@@ -242,6 +281,7 @@ fn diagrams(p: &Project) -> Vec<Diagram> {
             y: "Na2O + K2O (wt.%)",
             cols: &["SiO2", "Na2O + K2O"],
             ternary: false,
+            names: TAS.iter().map(|f| centre(f.2)).collect(),
             fields: TAS.iter().map(|f| (f.0, f.1, f.2.to_vec())).collect(),
             corners: vec![],
             spots,
@@ -264,6 +304,7 @@ fn diagrams(p: &Project) -> Vec<Diagram> {
             y: "",
             cols: &["Wo", "En", "Fs"],
             ternary: true,
+            names: PYROXENE.iter().map(|f| centre(&f.1.iter().map(|v| px(*v)).collect::<Vec<_>>())).collect(),
             fields: PYROXENE.iter().map(|f| (f.0, f.0, f.1.iter().map(|v| px(*v)).collect())).collect(),
             corners: vec![([-4.0, -3.0], "En"), ([104.0, -3.0], "Fs"), ([25.0, 47.0], "Di"), ([75.0, 47.0], "Hd")],
             spots,
@@ -281,6 +322,7 @@ fn diagrams(p: &Project) -> Vec<Diagram> {
             y: "",
             cols: &["An", "Ab", "Or"],
             ternary: true,
+            names: FELDSPAR_NAMES.iter().map(|v| fsp(*v)).collect(),
             fields: FELDSPAR.iter().map(|f| (f.0, f.0, f.1.iter().map(|v| fsp(*v)).collect())).collect(),
             corners: vec![([-4.0, -3.0], "Ab"), ([104.0, -3.0], "An"), ([50.0, 90.0], "Or")],
             spots,
@@ -339,7 +381,7 @@ mod tests {
         app.example();
         let ex = diagrams(&app.doc.project);
         let bulk = ex.iter().find(|d| d.id == "tas_diagram").and_then(|d| d.bulk.as_ref()).expect("starting bulk on TAS");
-        assert!(ex[0].csv().contains("charge,starting bulk,") && ex[0].svg(&theme::palette(false)).contains(">starting bulk<"), "{:?}", bulk.vals);
+        assert!(ex[0].csv().contains("charge,starting bulk,") && ex[0].svg().contains(">starting bulk<"), "{:?}", bulk.vals);
         // A melt composition reaches the diagram volatile-free.
         let melt = comp::from_pairs([("SiO2", 47.0), ("Na2O", 2.0), ("K2O", 0.5), ("MgO", 45.5), ("H2O", 5.0)]);
         let p = tas(&melt).unwrap();
@@ -363,6 +405,12 @@ mod tests {
         assert_eq!(d.iter().map(|d| d.id).collect::<Vec<_>>(), ["tas_diagram", "feldspar_ternary"]);
         assert_eq!((d[0].means.len(), d[0].field_of(&d[0].means[0])), (1, "basalt".to_string()));
         assert_eq!(d[1].field_of(&d[1].means[0]), "labradorite");
+        // A feldspar name lies wholly inside its field, or beside the triangle with a leader.
+        assert_eq!(d[1].leaders().len(), 2);
+        for (f, at) in d[1].fields.iter().zip(&d[1].names).filter(|(f, at)| inside(**at, &f.2)) {
+            let (w, h) = (svg::width(f.1, FIELD_SIZE) / 2.0, FIELD_SIZE * 0.4);
+            assert!([[-w, -h], [w, -h], [-w, h], [w, h]].iter().all(|q| inside([at[0] + q[0], at[1] + q[1]], &f.2)), "{} crosses its boundary", f.0);
+        }
         assert_eq!(d[1].csv().lines().next(), Some("phase,analysis,An,Ab,Or,field"));
         assert!(d[1].csv().lines().nth(2).unwrap().starts_with("Plag,mean,64.") && d[1].csv().ends_with(",labradorite\n"));
         // Omphacite is not named in the quadrilateral.
@@ -373,9 +421,9 @@ mod tests {
         assert!(d[0].field_of(&d[0].means[0]).starts_with("Na-rich, Q/(Q + J) = 0."), "{}", d[0].field_of(&d[0].means[0]));
         // Both kinds of drawing render: the ternary has no axis numbers or frame.
         for x in &d {
-            let s = x.svg(&theme::palette(false));
+            let s = x.svg();
             assert_eq!(s.contains("<rect x="), !x.ternary, "{}", x.id);
-            assert!(svg::png(&s, 1.5).is_ok(), "{}", x.id);
+            assert!(svg::png(&s, 1.5, None).is_ok(), "{}", x.id);
         }
     }
 }

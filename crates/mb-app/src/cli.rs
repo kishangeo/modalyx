@@ -14,8 +14,8 @@ Usage:
                                             prints the full report as CSV (--mc adds the Monte Carlo
                                             calculation; --xlsx also writes the Excel workbook)
   modalyx-cli import <folder> [--xlsx out.xlsx]
-                                            lists every analysis with its suggested phase, total rule
-                                            and Mg number (--xlsx accepts every first suggestion, builds
+                                            lists every analysis with its suggested phase, mineral name,
+                                            formula check, beam diameter, total rule and Mg number (--xlsx accepts every first suggestion, builds
                                             the means and writes the workbook)
   modalyx-cli series <project.json | runs.modalyx-series> ... [--xlsx out.xlsx]
                                             prints the run series table as CSV: one row per run with
@@ -103,16 +103,19 @@ fn import(args: &[String]) -> Result<(), String> {
         app.build_means();
         write_xlsx(out, &app.doc, &project::run(&app.doc.project, false))?;
     }
-    println!("sample,no,total,suggested,total_rule,mg_number,evidence");
+    println!("sample,no,total,suggested,mineral,formula_check,beam_um,total_rule,mg_number,evidence");
     for s in &spots {
         let h = hints(s);
         let (choice, why) = h.first().cloned().unwrap_or_default();
         println!(
-            "{},{},{:.3},{},{},{},\"{}\"",
+            "{},{},{:.3},{},{},\"{}\",{},{},{},\"{}\"",
             s.sample,
             s.no,
             s.total,
             choice,
+            mb_core::mineral::name(&choice, &s.comp()).unwrap_or_default(),
+            mb_core::mineral::warning(&choice, &s.comp()).unwrap_or_default(),
+            s.beam_um.map_or(String::new(), |b| b.to_string()),
             qc::total_flag(&choice, s.total).label(),
             formula::mg_number(&s.comp()).map_or(String::new(), |m| format!("{m:.1}")),
             why

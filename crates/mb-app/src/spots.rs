@@ -32,6 +32,11 @@ pub(crate) fn unreviewed_outliers(spots: &[SpotRow]) -> Vec<usize> {
     outlier_flags(spots).iter().enumerate().filter(|(i, f)| f.is_some() && spots[*i].include && spots[*i].reason.trim().is_empty()).map(|(i, _)| i).collect()
 }
 
+/// The analysis does not fit the mineral formula of the phase it is named as.
+fn misfit(r: &SpotRow) -> bool {
+    mb_core::mineral::warning(&r.phase, &r.spot.comp()).is_some()
+}
+
 pub(crate) fn ambiguous(r: &SpotRow) -> bool {
     // A phase named in the comment settles it.
     r.phase == "Unidentified" && r.hint.len() > 1 && r.hint[1].0 == "Silicate glass/melt" && mb_core::phaseid::from_comment(&r.spot.comment).is_none()
@@ -361,7 +366,7 @@ impl App {
                     1 => r.phase == "Unidentified",
                     2 => ambiguous(r),
                     3 => rule(r) == TotalFlag::OutsideLabRange,
-                    4 => flags[i].is_some(),
+                    4 => flags[i].is_some() || misfit(r),
                     5 => r.include,
                     6 => !r.include,
                     _ => true,
@@ -423,11 +428,11 @@ impl App {
             }
             if key(egui::Key::N) {
                 let spots = &self.doc.spots;
-                let review = |i: usize| ambiguous(&spots[i]) || spots[i].phase == "Unidentified" || (spots[i].include && spots[i].reason.trim().is_empty() && flags[i].is_some());
+                let review = |i: usize| ambiguous(&spots[i]) || spots[i].phase == "Unidentified" || (spots[i].include && spots[i].reason.trim().is_empty() && (flags[i].is_some() || misfit(&spots[i])));
                 let from = at.map_or(0, |p| p + 1);
                 go = (from..view.len()).chain(0..from).find(|&p| review(view[p]));
                 if go.is_none() {
-                    self.status = "No analysis to review among the rows shown: none unnamed, ambiguous, or an outlier without Reason / note.".into();
+                    self.status = "No analysis to review among the rows shown: none unnamed, ambiguous, or an outlier or formula misfit without Reason / note.".into();
                 }
             }
             if let Some(p) = go {
@@ -492,8 +497,8 @@ impl App {
             ("Use", Key::Use, 40.0),
             ("Spot", Key::Spot, 240.0),
             ("Total", Key::Total, 60.0),
-            ("Total rule", Key::Rule, 165.0),
-            ("Outlier", Key::Outlier, 105.0),
+            ("Total rule", Key::Rule, 152.0),
+            ("Outlier", Key::Outlier, 150.0),
             ("Suggested (RockMin ID)", Key::Suggested, 200.0),
             ("Phase", Key::Phase, 185.0),
             ("Population", Key::Population, 85.0),
@@ -534,7 +539,7 @@ impl App {
                             match key {
                                 Some(key) => {
                                     let tip = if label == "Outlier" {
-                                        "The oxide that sets the analysis apart from the others of its phase, and by how much (modified z-score; beyond 3.5 is an outlier; \"far high\" or \"far low\" is off the scale). Exclude it, or write in Reason / note why it stays.\nClick to sort; click again to reverse."
+                                        "The oxide that sets the analysis apart from the others of its phase, and by how much (modified z-score; beyond 3.5 is an outlier; \"far high\" or \"far low\" is off the scale), and \"formula\" when the analysis does not fit the mineral formula of its phase. Exclude it, or write in Reason / note why it stays.\nClick to sort; click again to reverse."
                                     } else {
                                         "Click to sort; click again to reverse."
                                     };
@@ -595,11 +600,14 @@ impl App {
                                     r.phase
                                 )));
                             }
+                            if let Some(w) = mb_core::mineral::warning(&r.phase, &r.spot.comp()) {
+                                ui.colored_label(ui.visuals().warn_fg_color, "formula").on_hover_text(format!("The analysis {w}."));
+                            }
                         });
                         row.col(|ui| match r.hint.first().cloned() {
                             Some((choice, _)) => {
                                 let all: Vec<&str> = r.hint.iter().map(|h| h.1.as_str()).collect();
-                                ui.label(&choice).on_hover_text(all.join("\n\n"));
+                                ui.label(crate::with_species(&choice, &r.spot.comp())).on_hover_text(all.join("\n\n"));
                                 if r.phase != choice && crate::theme::link(ui, "use").clicked() {
                                     assign(r, &choice);
                                 }
@@ -727,18 +735,20 @@ impl App {
             }
             s
         };
+        let unit = |a: &str| if a == "Mg#" { a.to_string() } else { format!("{a} (wt.%)") };
         let drawing = || {
             let series = colors
                 .iter()
-                .map(|(name, col)| crate::svg::Series {
+                .enumerate()
+                .map(|(k, (name, _))| crate::svg::Series {
                     name: name.clone(),
-                    color: [col.r(), col.g(), col.b()],
-                    kind: crate::svg::Kind::Points(3.5),
+                    color: if name == "Unidentified" { crate::svg::PALETTE[7] } else { crate::svg::PALETTE[k % 7] },
+                    kind: crate::svg::Kind::Marks(3.0, k),
                     pts: view.iter().filter(|&&i| &spots[i].phase == name).filter_map(|&i| xy(i)).collect(),
                 })
                 .filter(|s| !s.pts.is_empty())
                 .collect();
-            crate::svg::chart(&[crate::svg::Chart { x: format!("{} (wt.%)", self.chart_x), y: format!("{} (wt.%)", self.chart_y), series, ..Default::default() }])
+            crate::svg::chart(&[crate::svg::Chart { x: unit(&self.chart_x), y: unit(&self.chart_y), series, ..Default::default() }])
         };
         crate::charts::export_buttons(ui, "analyses_chart", &drawing, Some(&table), &mut export);
         ui.add_space(4.0);

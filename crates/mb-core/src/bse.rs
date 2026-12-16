@@ -23,6 +23,14 @@
 use crate::jeol::Spot;
 use serde::{Deserialize, Serialize};
 
+/// Mean atomic number of a composition in wt.%, by mass; what is missing from 100 % counts as oxygen (volatiles).
+/// The grey level of a BSE image follows it, which lets a photo confirm where points were placed.
+pub fn mean_z(c: &crate::comp::Comp) -> f64 {
+    const Z: [f64; crate::comp::N] = [10.80, 16.39, 10.65, 18.95, 21.99, 21.17, 10.41, 16.58, 10.23, 17.13, 11.06, 14.0, 7.22, 7.45];
+    let total: f64 = c.iter().sum();
+    (c.iter().zip(Z).map(|(v, z)| v * z).sum::<f64>() + 8.0 * (100.0 - total).max(0.0)) / total.max(100.0)
+}
+
 /// A point named by an image's `*_PosInfo.xml`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Link {
@@ -220,7 +228,8 @@ impl Image {
     }
 
     fn link(&self, s: &Spot) -> Option<&Link> {
-        self.links.iter().find(|l| l.no == s.no && l.sample == s.sample && (l.group.is_empty() || s.group.is_empty() || l.group == s.group))
+        // Folder names as the position file and the analysis file write them: the case can differ.
+        self.links.iter().find(|l| l.no == s.no && l.sample.eq_ignore_ascii_case(&s.sample) && (l.group.is_empty() || s.group.is_empty() || l.group.eq_ignore_ascii_case(&s.group)))
     }
 
     pub fn linked(&self, s: &Spot) -> bool {

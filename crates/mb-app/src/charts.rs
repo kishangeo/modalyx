@@ -1,5 +1,5 @@
 //! Charts of the Mass balance page: oxide residuals, and the Monte Carlo draws.
-//! Every chart can be saved as a vector drawing (SVG) or a 300-dpi picture, both drawn from
+//! Every chart can be saved as a vector drawing (SVG) or a 600-dpi picture, both drawn from
 //! the numbers and not from the screen; those with many points also as a table.
 //!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
@@ -16,18 +16,19 @@ use mb_core::mc::McOut;
 pub enum Export {
     /// A text file (SVG drawing or CSV table): file name and content.
     Data(String, String),
-    /// A PNG picture drawn from this SVG: file name, drawing, pixels per drawing unit.
-    Png(String, String, f32),
+    /// A PNG picture drawn from this SVG: file name, drawing, pixels per drawing unit, printed width in mm
+    /// (None: 96 drawing units per inch).
+    Png(String, String, f32, Option<f64>),
 }
 
 /// The "save" buttons under a chart. `drawing` builds its SVG and `data` its CSV when asked for; files are named after `stem`.
 pub fn export_buttons(ui: &mut egui::Ui, stem: &str, drawing: &dyn Fn() -> String, data: Option<&dyn Fn() -> String>, out: &mut Option<Export>) {
     ui.horizontal(|ui| {
-        if crate::theme::link(ui, "Save SVG").on_hover_text("Vector drawing on white, for a manuscript figure. It is drawn from the plotted values: window size, theme and scrolling do not matter.").clicked() {
+        if crate::theme::link(ui, "Save SVG").on_hover_text("Vector drawing on white at the width of a journal column (90 mm; two panels 180 mm). It is drawn from the plotted values: window size, theme and scrolling do not matter.").clicked() {
             *out = Some(Export::Data(format!("{stem}.svg"), drawing()));
         }
-        if crate::theme::link(ui, "Save PNG (300 dpi)").on_hover_text("The same drawing as a picture at 300 dots per inch.").clicked() {
-            *out = Some(Export::Png(format!("{stem}.png"), drawing(), 3.125));
+        if crate::theme::link(ui, "Save PNG (600 dpi)").on_hover_text("The same drawing as a picture at 600 dots per inch, the usual minimum of journals for line drawings.").clicked() {
+            *out = Some(Export::Png(format!("{stem}.png"), drawing(), svg::DPI600, None));
         }
         if let Some(build) = data {
             if crate::theme::link(ui, "Save chart data").on_hover_text("CSV table of the plotted values, for your own plotting program.").clicked() {
@@ -47,6 +48,13 @@ fn mg2(c: &mb_core::comp::Comp, fe3: f64) -> Option<f64> {
 /// Mg# of olivine in Fe-Mg equilibrium with a melt of Mg# `melt` (both in %): K_D = (Fe/Mg)ol / (Fe/Mg)melt.
 fn mg_ol(melt: f64, kd: f64) -> f64 {
     100.0 / (1.0 + kd * (100.0 / melt - 1.0))
+}
+
+/// Mean and sample SD of two values or more.
+fn spread(v: &[f64]) -> Option<f64> {
+    let n = v.len() as f64;
+    let mean = v.iter().sum::<f64>() / n;
+    (v.len() > 1).then(|| (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt())
 }
 
 /// Rhodes diagram: Mg# of olivine against Mg# of the melt (Fe2+ of the melt from Fe3+/total Fe of Fit
@@ -87,22 +95,50 @@ pub fn rhodes(ui: &mut egui::Ui, p: &mb_core::project::Project, out: &mut Option
                 pu.points(Points::new(vec![*pt]).radius(6.0_f32).color(c.iron).name(format!("{name} (mean)")));
             }
         });
+        // 1 SD of the analyses: of the melt across, of each mineral up.
+        let melt_sd = spread(&melt.spots.iter().filter_map(|s| mg2(s, p.cipw_fe3)).collect::<Vec<_>>());
+        let sds: Vec<Option<f64>> = min.iter().map(|e| spread(&e.spots.iter().filter_map(mb_core::formula::mg_number).collect::<Vec<_>>())).collect();
         let drawing = || {
-            let green = rgb(c.good);
-            let mut series = vec![Series { name: format!("K_D {mid:.2} \u{b1} {half:.2}"), color: green, kind: Kind::Line(1.5, false), pts: curve(mid) }];
-            for kd in [mid - half, mid + half] {
-                series.push(Series { name: String::new(), color: green, kind: Kind::Line(1.0, true), pts: curve(kd) });
+            let line = [70, 70, 70];
+            let mut series = vec![Series { name: format!("K_D {mid:.2}"), color: line, kind: Kind::Line(1.3, false), pts: curve(mid) }];
+            for (kd, name) in [(mid - half, format!("\u{b1}{half:.2}")), (mid + half, String::new())] {
+                series.push(Series { name, color: line, kind: Kind::Line(0.9, true), pts: curve(kd) });
             }
-            series.push(Series { name: "analyses".into(), color: rgb(c.teal), kind: Kind::Points(2.5), pts: spots.iter().map(|s| s.1).collect() });
-            series.push(Series { name: "phase means".into(), color: rgb(c.iron), kind: Kind::Points(5.0), pts: means.iter().map(|m| m.1).collect() });
-            svg::chart(&[svg::Chart { x: "Mg# melt".into(), y: format!("Mg# {low}"), series, labels: means.iter().map(|m| (m.1[0], m.1[1], m.0.clone())).collect(), ..Default::default() }])
+            series.push(Series { name: "analyses".into(), color: svg::PALETTE[5], kind: Kind::Points(2.4), pts: spots.iter().map(|s| s.1).collect() });
+            series.push(Series { name: "mean \u{b1} 1 SD".into(), color: svg::PALETTE[1], kind: Kind::Points(4.6), pts: means.iter().map(|m| m.1).collect() });
+            // The frame holds the points and the curves within 10 units of the melt's Mg#, with a little room.
+            let ys: Vec<f64> = spots.iter().chain(&means).map(|s| s.1[1]).chain([mg_ol((x - 10.0).max(lo), mid), mg_ol((x + 10.0).min(hi), mid)]).collect();
+            let (yl, yh) = ys.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+            svg::chart(&[svg::Chart {
+                title: format!("Fe-Mg exchange between {low} and melt. K_D(Fe2+-Mg) = {mid:.2} \u{b1} {half:.2} ({source}); melt Fe3+/total Fe = {}", p.cipw_fe3),
+                x: "Mg# of melt".into(),
+                y: format!("Mg# of {low}"),
+                series,
+                range: Some([lo, hi, yl - 1.5, (yh + 1.5).min(100.0)]),
+                bars: means.iter().zip(&sds).filter_map(|(m, sd)| sd.map(|s| (m.1[0], m.1[1] - s, m.1[1] + s, 1.0))).collect(),
+                hbars: means.iter().filter_map(|m| melt_sd.map(|s| (m.1[1], x - s, x + s, 1.0))).collect(),
+                labels: means.iter().map(|m| (m.1[0], m.1[1], m.0.clone())).collect(),
+                ..Default::default()
+            }])
         };
-        export_buttons(ui, id, &drawing, None, out);
+        let data = || {
+            let mut rows = vec![["phase", "analysis", "Mg# of melt", "Mg# of mineral", "1 SD of melt", "1 SD of mineral"].map(String::from).to_vec()];
+            let opt = |v: Option<f64>| v.map_or(String::new(), |v| format!("{v:.3}"));
+            for (m, sd) in means.iter().zip(&sds) {
+                rows.push(vec![m.0.clone(), "mean".into(), format!("{x:.3}"), format!("{:.3}", m.1[1]), opt(melt_sd), opt(*sd)]);
+            }
+            for e in &min {
+                for (k, s) in e.spots.iter().enumerate() {
+                    rows.push(vec![e.phase.name.clone(), e.spot_ids.get(k).cloned().unwrap_or_default(), format!("{x:.3}"), opt(mb_core::formula::mg_number(s)), String::new(), String::new()]);
+                }
+            }
+            for kd in [mid, mid - half, mid + half] {
+                rows.extend(curve(kd).iter().map(|q| vec![format!("equilibrium, K_D = {kd:.3}"), String::new(), format!("{:.3}", q[0]), format!("{:.3}", q[1]), String::new(), String::new()]));
+            }
+            mb_core::project::csv(rows)
+        };
+        export_buttons(ui, id, &drawing, Some(&data), out);
     }
-}
-
-fn rgb(c: egui::Color32) -> svg::Rgb {
-    [c.r(), c.g(), c.b()]
 }
 
 /// Grid steps of 1, 2 or 5 times a power of ten, about six across the axis. The default steps are
@@ -136,6 +172,8 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
     let c = theme::pal(ui);
     // The dry components, then the minor oxides that have rows of their own.
     let rows: Vec<(&str, f64, bool)> = (0..NDRY)
+        // An oxide that nothing holds says nothing here.
+        .filter(|&i| f.bulk[i] > 0.0 || f.calc[i].abs() > 1e-9)
         .map(|i| (NAMES[i], f.resid[i], f.fitted[i]))
         .chain(f.extra.iter().map(|e| (e.name.as_str(), e.resid, e.fitted)))
         .filter(|r| r.2 || r.1.abs() > 1e-9)
@@ -164,21 +202,25 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
         *drill = names.get(k as usize).filter(|_| k >= 0.0).cloned();
     }
     let drawing = || {
-        let bars = |fitted: bool, col| Series {
+        let bars = |fitted: bool, color| Series {
             name: if fitted { "fitted" } else { "not fitted" }.into(),
-            color: rgb(col),
+            color,
             kind: Kind::Bars(0.6),
             pts: rows.iter().enumerate().filter(|(_, r)| r.2 == fitted).map(|(k, r)| [k as f64, r.1]).collect(),
         };
         svg::chart(&[svg::Chart {
             title: format!("Oxide residuals ({})", f.mode.label()),
-            y: "Calculated - loaded (wt.%)".into(),
+            y: "Calculated \u{2212} loaded (wt.%)".into(),
             cats: names.clone(),
-            series: vec![bars(true, c.blue), bars(false, c.iron)],
+            series: vec![bars(true, svg::PALETTE[0]), bars(false, svg::PALETTE[1])].into_iter().filter(|s| !s.pts.is_empty()).collect(),
             ..Default::default()
         }])
     };
-    export_buttons(ui, "oxide_residuals", &drawing, None, out);
+    let data = || {
+        let head = ["oxide", "loaded (wt.%)", "calculated (wt.%)", "calculated - loaded (wt.%)", "fitted"].map(String::from).to_vec();
+        mb_core::project::csv(std::iter::once(head).chain(mb_core::balance::residual_rows(f).into_iter().map(|(n, b, c, r, fit)| vec![n, format!("{b:.4}"), format!("{c:.4}"), format!("{r:.4}"), if fit { "yes" } else { "no" }.into()])))
+    };
+    export_buttons(ui, "oxide_residuals", &drawing, Some(&data), out);
 }
 
 /// What each phase contributes to one of the fourteen components: yield times its content.
@@ -223,9 +265,12 @@ fn draws_csv(m: &McOut) -> String {
 
 fn histogram(values: &[f64], bins: usize, color: egui::Color32) -> Vec<Bar> {
     let (lo, hi) = values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(*v), b.max(*v)));
-    if !lo.is_finite() || hi <= lo {
+    if !lo.is_finite() {
         return vec![];
     }
+    // Draws that all agree are one narrow bar, not an empty chart.
+    let widen = if hi - lo <= 1e-9 * hi.abs().max(lo.abs()) { 0.01 * lo.abs().max(1.0) } else { 0.0 };
+    let (lo, hi) = (lo - widen, hi + widen);
     let w = (hi - lo) / bins as f64;
     let mut count = vec![0usize; bins];
     for v in values {
@@ -281,10 +326,14 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
         let w = if hist.len() > 1 { hist[1].argument - hist[0].argument } else { 1.0 };
         let mut panels = vec![svg::Chart {
             title: "Fe deficit over the Monte Carlo draws".into(),
-            x: "Fe deficit (% of initial Fe); lines: 2.5 %, median, 97.5 %".into(),
-            y: "Draws".into(),
-            series: vec![Series { name: String::new(), color: rgb(c.iron), kind: Kind::Bars(w), pts: hist.iter().map(|b| [b.argument, b.value]).collect() }],
-            vlines: vec![m.fe_pct.lo95, m.fe_pct.median, m.fe_pct.hi95],
+            x: "Fe deficit (% of initial Fe)".into(),
+            y: "Number of draws".into(),
+            series: vec![
+                Series { name: String::new(), color: svg::PALETTE[5], kind: Kind::Bars(w), pts: hist.iter().map(|b| [b.argument, b.value]).collect() },
+                Series { name: "median".into(), color: [17; 3], kind: Kind::Line(1.1, false), pts: vec![] },
+                Series { name: "95 % interval".into(), color: [17; 3], kind: Kind::Line(1.1, true), pts: vec![] },
+            ],
+            vlines: vec![(m.fe_pct.lo95, true), (m.fe_pct.median, false), (m.fe_pct.hi95, true)],
             ..Default::default()
         }];
         if np > 1 {
@@ -292,7 +341,7 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
                 title: "Phase modes against each other".into(),
                 x: format!("{} (wt.%)", m.names[pair.0]),
                 y: format!("{} (wt.%)", m.names[pair.1]),
-                series: vec![Series { name: String::new(), color: rgb(c.teal), kind: Kind::Points(1.6), pts: m.mode_draws[pair.0].iter().zip(&m.mode_draws[pair.1]).take(3000).map(|(a, b)| [100.0 * a, 100.0 * b]).collect() }],
+                series: vec![Series { name: String::new(), color: svg::PALETTE[0], kind: Kind::Points(1.6), pts: m.mode_draws[pair.0].iter().zip(&m.mode_draws[pair.1]).take(3000).map(|(a, b)| [100.0 * a, 100.0 * b]).collect() }],
                 ..Default::default()
             });
         }

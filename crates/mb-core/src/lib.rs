@@ -11,6 +11,7 @@ pub mod comp;
 pub mod formula;
 pub mod jeol;
 pub mod mc;
+pub mod mineral;
 pub mod phaseid;
 pub mod project;
 pub mod qc;
