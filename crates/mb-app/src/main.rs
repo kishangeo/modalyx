@@ -279,6 +279,8 @@ struct App {
     bright: f32,
     contrast: f32,
     pix: Option<([usize; 2], Vec<u8>)>,
+    /// The last photo check: image path, its points (as set, and with the other rotation) and the two results.
+    photo: Option<(String, [Vec<[f64; 4]>; 2], [Option<(usize, f64)>; 2])>,
     /// The project as last saved or opened, to detect unsaved changes; checked about once a second.
     saved: String,
     dirty: bool,
@@ -364,6 +366,7 @@ impl Default for App {
             bright: 0.0,
             contrast: 1.0,
             pix: None,
+            photo: None,
             saved: serde_json::to_string(&Doc::default()).unwrap_or_default(),
             dirty: false,
             checked: 0.0,
@@ -527,9 +530,9 @@ impl App {
 
     /// What needs a look, for the dots in the sidebar: Analyses, Images, Mass balance. Each is a colour and the reason.
     fn qa(&self, c: &theme::Palette) -> [Option<(egui::Color32, String)>; 3] {
-        let odd = spots::unreviewed_outliers(&self.doc.spots).len();
+        let odd = spots::to_review(&self.doc.spots).len();
         let unsure = self.doc.spots.iter().filter(|r| spots::ambiguous(r)).count();
-        let analyses = (odd + unsure > 0).then(|| (c.warn, format!("{odd} included outliers without a note, {unsure} analyses that could be mineral or glass. The quick filter of the page lists them.")));
+        let analyses = (odd + unsure > 0).then(|| (c.warn, format!("{odd} included analyses that are outliers or do not fit their formula, without a note, {unsure} analyses that could be mineral or glass. The quick filter of the page lists them.")));
         let conflicts: usize = self.doc.images.iter().map(|im| self.doc.spots.iter().filter(|r| im.status(&r.spot) == bse::Status::LinkedOutside).count()).sum();
         let images = (conflicts > 0).then(|| (c.bad, format!("{conflicts} points are named by a position file but fall outside the calibrated field of that image.")));
         let p = &self.doc.project;
@@ -918,6 +921,7 @@ impl App {
         ui.label(theme::sci_job("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 \u{d7} Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.", 13.0, theme::pal(ui).weak, false));
         ui.add_space(4.0);
         let mut remove = None;
+        let mut list = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             theme::card(ui, "", |ui| { egui::Grid::new("phases").striped(true).show(ui, |ui| {
                 ui.strong("Name");
@@ -969,8 +973,11 @@ impl App {
                 ui.end_row();
                 ui.strong("Analyses (n)");
                 for e in &p.phases {
-                    ui.label(if e.spots.is_empty() { "entered".to_string() } else { e.spots.len().to_string() })
-                        .on_hover_text(e.spot_ids.join(", "));
+                    if e.spots.is_empty() {
+                        ui.label("entered");
+                    } else if theme::link(ui, e.spots.len().to_string()).on_hover_text(format!("Click to list them on the Analyses page.\n{}", e.spot_ids.join(", "))).clicked() {
+                        list = e.spot_ids.first().cloned();
+                    }
                 }
                 ui.end_row();
                 for i in 0..N {
@@ -1054,6 +1061,10 @@ impl App {
                 Some(m) if m > j => Some(m - 1),
                 m => m,
             };
+        }
+        // By the name the analyses carry: the type of the mean may have been changed since.
+        if let Some(r) = list.and_then(|id| self.doc.spots.iter().find(|r| r.spot.id() == id)) {
+            (self.filter, self.quick, self.tab) = (r.phase.clone(), 0, Tab::Spots);
         }
     }
 

@@ -206,7 +206,8 @@ pub fn fits(c: &Comp) -> Vec<(&'static str, f64)> {
     let mut v: Vec<(&'static str, f64)> = TESTED.iter().filter_map(|k| misfit(k, c).filter(|m| *m <= 1.0).map(|m| (*k, m))).collect();
     v.sort_by(|a, b| a.1.total_cmp(&b.1));
     // An amphibole also closes a pyroxene formula within a percent or two: the alkalis or the Ca content, with a
-    // total that leaves room for water, decide.
+    // total that leaves room for water, decide. Measured on the published analyses: a lower limit of the total (98.5)
+    // loses some 200 amphiboles to save 10 pyroxenes, and asking for a competitive misfit loses 7 to save 10.
     if let Some(k) = v.iter().position(|f| f.0 == "Amphibole") {
         let water = comp::dry_total(c) < 98.9 && (c[NA] + c[K] >= 0.9 || (8.0..13.5).contains(&c[CA]));
         let amp = v.remove(k);

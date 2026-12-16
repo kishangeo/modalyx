@@ -10,7 +10,7 @@ use mb_core::comp::NAMES;
 use mb_core::qc::{self, TotalFlag};
 use mb_core::{bse, formula};
 
-pub(crate) const QUICK: [&str; 7] = ["All analyses", "Unassigned", "Ambiguous (mineral or glass)", "Outside the total rule", "Outliers", "Included", "Excluded"];
+pub(crate) const QUICK: [&str; 7] = ["All analyses", "Unassigned", "Ambiguous (mineral or glass)", "Outside the total rule", "Outliers and formula", "Included", "Excluded"];
 
 /// What a column sorts by.
 #[derive(Clone, PartialEq)]
@@ -27,13 +27,13 @@ pub(crate) enum Key {
     Oxide(String),
 }
 
-/// Included outliers with no note: they go into the phase means unless someone looks at them.
-pub(crate) fn unreviewed_outliers(spots: &[SpotRow]) -> Vec<usize> {
-    outlier_flags(spots).iter().enumerate().filter(|(i, f)| f.is_some() && spots[*i].include && spots[*i].reason.trim().is_empty()).map(|(i, _)| i).collect()
+/// Included outliers and formula misfits with no note: they go into the phase means unless someone looks at them.
+pub(crate) fn to_review(spots: &[SpotRow]) -> Vec<usize> {
+    outlier_flags(spots).iter().enumerate().filter(|(i, f)| (f.is_some() || misfit(&spots[*i])) && spots[*i].include && spots[*i].reason.trim().is_empty()).map(|(i, _)| i).collect()
 }
 
 /// The analysis does not fit the mineral formula of the phase it is named as.
-fn misfit(r: &SpotRow) -> bool {
+pub(crate) fn misfit(r: &SpotRow) -> bool {
     mb_core::mineral::warning(&r.phase, &r.spot.comp()).is_some()
 }
 
@@ -193,16 +193,17 @@ impl App {
             }
         }
         if self.ask_build {
-            let odd = unreviewed_outliers(&self.doc.spots);
+            let odd = to_review(&self.doc.spots);
             let ids: Vec<String> = odd.iter().take(8).map(|&i| self.doc.spots[i].spot.id()).collect();
             let mut answer = None;
-            if window("Outliers in the phase means", ctx, &mut |ui| {
+            if window("Analyses to check in the phase means", ctx, &mut |ui| {
                 let one = odd.len() == 1;
                 ui.label(format!(
-                    "{} included {} apart from the other analyses of {} phase: {}{}. {} would go into the phase means as {} {}, and the balance would still report Solved.",
+                    "{} included {} apart from the other analyses of {} phase or {} not fit its formula: {}{}. {} would go into the phase means as {} {}, and the balance would still report Solved.",
                     odd.len(),
                     if one { "analysis stands" } else { "analyses stand" },
                     if one { "its" } else { "their" },
+                    if one { "does" } else { "do" },
                     ids.join(", "),
                     if odd.len() > ids.len() { ", ..." } else { "" },
                     if one { "It" } else { "They" },
@@ -276,20 +277,20 @@ impl App {
             // Glass and hydrous minerals overlap chemically; texture decides. One click for the common case.
             if ui
                 .add_enabled(self.doc.spots.iter().any(ambiguous), egui::Button::new("Name ambiguous as glass"))
-                .on_hover_text("Assigns Silicate glass/melt to every unassigned analysis whose chemistry fits a hydrous mineral or a glass. Some may be mineral grains or mixed spots: check the Outliers filter afterwards.")
+                .on_hover_text("Assigns Silicate glass/melt to every unassigned analysis whose chemistry fits a hydrous mineral or a glass. Some may be mineral grains or mixed spots: check the Outliers and formula filter afterwards.")
                 .on_disabled_hover_text("No unassigned analysis is ambiguous between a mineral and glass.")
                 .clicked()
             {
                 for r in self.doc.spots.iter_mut().filter(|r| ambiguous(r)) {
                     assign(r, "Silicate glass/melt");
                 }
-                let n = unreviewed_outliers(&self.doc.spots).len();
+                let n = to_review(&self.doc.spots).len();
                 let check = if self.doc.images.is_empty() { "" } else { " and on the Images page" };
-                self.status = format!("Ambiguous analyses named Silicate glass/melt. Check them with the Outliers filter{check}: {n} included outliers.");
+                self.status = format!("Ambiguous analyses named Silicate glass/melt. Check them with the Outliers and formula filter{check}: {n} to review.");
             }
             let build = if any { theme::primary(ui, "Build phase means") } else { ui.add_enabled(false, egui::Button::new("Build phase means")) };
             if build.clicked() {
-                if unreviewed_outliers(&self.doc.spots).is_empty() {
+                if to_review(&self.doc.spots).is_empty() {
                     self.build_means();
                 } else {
                     self.ask_build = true;
@@ -337,7 +338,7 @@ impl App {
         let rule = |r: &SpotRow| qc::total_flag(&r.phase, r.spot.total);
         let n_in = self.doc.spots.iter().filter(|r| r.include).count();
         let n_rule = self.doc.spots.iter().filter(|r| rule(r) == TotalFlag::OutsideLabRange).count();
-        let n_out = unreviewed_outliers(&self.doc.spots).len();
+        let n_out = to_review(&self.doc.spots).len();
         ui.horizontal_wrapped(|ui| {
             theme::pill(ui, &format!("{n} analyses"), c.blue);
             theme::pill(ui, &format!("{n_in} included"), c.good);
@@ -345,7 +346,7 @@ impl App {
                 theme::pill(ui, &format!("{n_rule} outside 98.5-101.5 wt.%"), c.bad);
             }
             if n_out > 0 {
-                theme::pill(ui, &format!("{n_out} {} to review", if n_out == 1 { "outlier" } else { "outliers" }), c.warn).on_hover_text("Included analyses that stand apart from the others of their phase and have no Reason / note. Exclude them, or write why they stay; the Outliers list shows every flagged analysis, reviewed or not.");
+                theme::pill(ui, &format!("{n_out} to review"), c.warn).on_hover_text("Included analyses that stand apart from the others of their phase, or do not fit its formula, and have no Reason / note. Exclude them, or write why they stay; the Outliers and formula list shows every flagged analysis, reviewed or not.");
             }
             let n_std = self.doc.spots.iter().filter(|r| r.phase == qc::STANDARD).count();
             if n_std > 0 {
@@ -386,7 +387,7 @@ impl App {
                 match &key {
                     Key::Use => r.include as u8 as f64,
                     Key::Total => r.spot.total,
-                    Key::Outlier => flags[i].map_or(0.0, |f| f.1.abs()),
+                    Key::Outlier => flags[i].map_or(if misfit(r) { 3.5 } else { 0.0 }, |f| f.1.abs()),
                     Key::Mg => formula::mg_number(&r.spot.comp()).unwrap_or(f64::NEG_INFINITY),
                     Key::Oxide(o) => oxide(r, o).unwrap_or(f64::NEG_INFINITY),
                     _ => 0.0,
@@ -470,6 +471,9 @@ impl App {
                 }
             });
             ui.label(RichText::new(format!("showing {} of {n}", view.len())).color(c.weak));
+            if n_out > 0 && self.quick != 4 && theme::link(ui, format!("show the {n_out} to review")).clicked() {
+                (self.quick, self.filter) = (4, String::new());
+            }
         });
         self.bulk_bar(ui, "Click a row to select it; Ctrl-click adds, Shift-click selects a range. Keys: Up/Down move, Space includes or excludes, A takes the suggestion, N goes to the next to review, I opens the image.");
 
@@ -498,7 +502,7 @@ impl App {
             ("Spot", Key::Spot, 240.0),
             ("Total", Key::Total, 60.0),
             ("Total rule", Key::Rule, 152.0),
-            ("Outlier", Key::Outlier, 150.0),
+            ("Outlier / formula", Key::Outlier, 150.0),
             ("Suggested (RockMin ID)", Key::Suggested, 200.0),
             ("Phase", Key::Phase, 185.0),
             ("Population", Key::Population, 85.0),
@@ -538,7 +542,7 @@ impl App {
                             let text = RichText::new(format!("{label}{arrow}")).font(theme::bold(14.0));
                             match key {
                                 Some(key) => {
-                                    let tip = if label == "Outlier" {
+                                    let tip = if key == Key::Outlier {
                                         "The oxide that sets the analysis apart from the others of its phase, and by how much (modified z-score; beyond 3.5 is an outlier; \"far high\" or \"far low\" is off the scale), and \"formula\" when the analysis does not fit the mineral formula of its phase. Exclude it, or write in Reason / note why it stays.\nClick to sort; click again to reverse."
                                     } else {
                                         "Click to sort; click again to reverse."

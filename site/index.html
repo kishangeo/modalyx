@@ -41,7 +41,7 @@
     <a class="btn ghost" href="manual.html">Read the manual</a>
     <a class="btn ghost" href="modalyx-manual.pdf" download>Manual as PDF</a>
   </div>
-  <p class="note">Version <!--version-->0.4.21<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.21<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer and works offline after the first visit; no data are uploaded.</p>
   <div class="tabs" role="tablist" aria-label="Pages of Modalyx">
     <button role="tab" aria-selected="true" data-src="img/07-results.png" data-alt="The mass balance page of Modalyx with five fits side by side">Mass balance</button>
     <button role="tab" aria-selected="false" data-src="img/04-images.png" data-alt="BSE image with the analysis points and their phases">BSE images</button>
@@ -56,7 +56,7 @@
   <h2>Six steps, in the order of the sidebar</h2>
   <p class="sub">Every choice you make is saved with the project, so a result can be traced back to the analyses that produced it.</p>
   <div class="steps">
-    <div><h3>Analyses</h3><p>Import a JEOL session folder, or a CSV or Excel table from any microprobe (JEOL, Cameca or any table whose header names the oxides). Check totals, flag outliers, name the phases.</p></div>
+    <div><h3>Analyses</h3><p>Import a JEOL session folder, or a CSV or Excel table from any microprobe (JEOL, Cameca or any table whose header names the oxides). Check totals, flag outliers and poor formulas, name the phases.</p></div>
     <div><h3>Images</h3><p>See every analysis point on the calibrated BSE image, measure with the ruler, select points with a lasso.</p></div>
     <div><h3>Phases</h3><p>Average the named analyses into one composition per phase, with suggestions from the RockMin ID mineral reference.</p></div>
     <div><h3>Charge</h3><p>Enter the starting material: one bulk, two layers (A | B) or a sandwich (A | B | A, A | B | C), with or without volatiles.</p></div>
@@ -74,11 +74,11 @@
     <img src="img/08-comparison.png" alt="Five mass-balance fits compared" loading="lazy">
   </div>
   <div class="feature">
-    <div class="text"><h3>Analyses you can trust</h3><p>Sort, filter and select analyses, flag outliers, see the chemistry on a chart, and keep secondary standards out of the phase means while their recovery and drift are reported.</p></div>
+    <div class="text"><h3>Analyses you can trust</h3><p>Sort, filter and select analyses, flag outliers and see the chemistry on a chart. Each analysis is named as a mineral from its formula (diopside, forsterite, pyrope) and marked when it does not fit the formula of its phase, often the sign of a mixed spot or a quench crystal. Secondary standards stay out of the phase means, and their recovery and drift are reported.</p></div>
     <img src="img/14-analyses-outliers.png" alt="Analyses table filtered to its outliers, one selected" loading="lazy">
   </div>
   <div class="feature">
-    <div class="text"><h3>Points on the BSE image</h3><p>Analysis points are drawn on every calibrated image, with scale bar, ruler, brightness and contrast, so a stray spot on a grain boundary is easy to find.</p></div>
+    <div class="text"><h3>Points on the BSE image</h3><p>Each analysis is drawn on the calibrated image as a circle of its beam diameter, to scale, so a stray spot on a grain boundary is easy to find. A check compares the grey levels of the photo with the compositions and warns when the points do not sit on their grains. Scale bar, ruler, brightness and contrast are at hand.</p></div>
     <img src="img/04-images.png" alt="BSE image with analysis points" loading="lazy">
   </div>
   <div class="feature">

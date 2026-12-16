@@ -1,3 +1,13 @@
+## 0.4.22
+
+- Images: when the other rotation setting fits the photo better, a button beside the warning switches to it, for every image of that day with the same rotation.
+- Images: an analysis answers to the pointer anywhere on its circle, not only near the centre. Where circles overlap, the nearest centre counts.
+- Images: the beam diameters read from the files are stated above the picture.
+- Images: the photo check reads the picture again only when the image or a point has changed, not on every redraw, so large photos stay quick.
+- Analyses: the column and the filter are now called Outlier / formula and Outliers and formula, after what they show. The number to review, the question before Build phase means and the stepping on the Images page also count analyses that do not fit the formula of their phase. A link beside the filter lists them.
+- Phases: click the number of analyses in a mean to see them on the Analyses page.
+- Browser version: a failed icon no longer stops the copy for offline use.
+
 ## 0.4.21
 
 - Phase suggestions start from the mineral formula: the cations must fill the sites of a mineral, and anhydrous minerals are tried before hydrous ones. Tested on about 60 000 published analyses with a known phase; the scores are in the manual. The first suggestion is now right for 90 % of experimental liquids (13 % before) and 99 % of natural glasses (41 % before).

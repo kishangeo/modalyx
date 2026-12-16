@@ -94,27 +94,42 @@ fn beam(doc: &Doc, i: usize) -> f64 {
     doc.spots[i].spot.beam_um.unwrap_or(doc.beam_um)
 }
 
+/// Scan rotation as recorded (0), reversed (1) or not applied (2), for every image of the day of `im` with its rotation.
+fn set_rotation(images: &mut [Image], im: &Image, mode: u8) {
+    let day = |o: &Image| o.time.get(..10).unwrap_or("").to_string();
+    for o in images.iter_mut().filter(|o| o.rotation == im.rotation && day(o) == day(im)) {
+        (o.reverse_rotation, o.ignore_rotation, o.settled) = (mode == 1, mode == 2, true);
+    }
+}
+
 /// Ranks from 0, equal values sharing their mean rank.
 fn ranks(v: &[f64]) -> Vec<f64> {
     v.iter().map(|x| v.iter().filter(|y| *y < x).count() as f64 + 0.5 * (v.iter().filter(|y| *y == x).count() as f64 - 1.0)).collect()
+}
+
+/// What the photo check compares: per mineral point the pixel position, the radius to average over and the mean
+/// atomic number. It holds every input of `photo_check` but the photo, so an unchanged list means an unchanged result.
+fn check_points(doc: &Doc, im: &Image, size: [usize; 2]) -> Vec<[f64; 4]> {
+    let w = size[0] as f64;
+    let frame_h = (w * im.full[1] / im.full[0]).min(size[1] as f64);
+    visible(doc, im, true, None)
+        .into_iter()
+        .filter(|(i, _, st, _)| {
+            let row = &doc.spots[*i];
+            let melt = qc::is_melt(&row.phase) || (row.phase == "Unidentified" && row.hint.first().is_some_and(|h| qc::is_melt(&h.0)));
+            !melt && matches!(st, Status::LinkedInField | Status::InField)
+        })
+        .map(|(i, [u, v], ..)| [u * w, v * frame_h, (w / 400.0).max(0.5 * beam(doc, i) / um_per_pixel(im, w)).min(w / 20.0), mb_core::bse::mean_z(&doc.spots[i].spot.comp())])
+        .collect()
 }
 
 /// How well the photo agrees with the points drawn on it: the rank correlation between its grey level under each
 /// point and the mean atomic number of the analysis, with the number of points. None with fewer than six points
 /// or compositions too alike to tell. Melts are left out: quenched, they are a mesh of dark and bright crystals
 /// finer than the spot. It needs nothing from the instrument's files, so it tests any session.
-fn photo_check(doc: &Doc, im: &Image, size: [usize; 2], rgba: &[u8]) -> Option<(usize, f64)> {
-    let (w, h) = (size[0] as f64, size[1] as f64);
-    let frame_h = (w * im.full[1] / im.full[0]).min(h);
+fn photo_check(points: &[[f64; 4]], size: [usize; 2], rgba: &[u8]) -> Option<(usize, f64)> {
     let (mut grey, mut z) = (vec![], vec![]);
-    for (i, [u, v], st, _) in visible(doc, im, true, None) {
-        let row = &doc.spots[i];
-        let melt = qc::is_melt(&row.phase) || (row.phase == "Unidentified" && row.hint.first().is_some_and(|h| qc::is_melt(&h.0)));
-        if melt || !matches!(st, Status::LinkedInField | Status::InField) {
-            continue;
-        }
-        let r = (w / 400.0).max(0.5 * beam(doc, i) / um_per_pixel(im, w)).min(w / 20.0);
-        let (x, y) = (u * w, v * frame_h);
+    for &[x, y, r, mean_z] in points {
         let (mut sum, mut n) = (0.0, 0.0);
         for py in (y - r).max(0.0) as usize..=((y + r) as usize).min(size[1] - 1) {
             for px in (x - r).max(0.0) as usize..=((x + r) as usize).min(size[0] - 1) {
@@ -123,7 +138,7 @@ fn photo_check(doc: &Doc, im: &Image, size: [usize; 2], rgba: &[u8]) -> Option<(
         }
         if n > 0.0 {
             grey.push(sum / n);
-            z.push(mb_core::bse::mean_z(&doc.spots[i].spot.comp()));
+            z.push(mean_z);
         }
     }
     let spread = z.iter().fold(f64::MIN, |a, b| a.max(*b)) - z.iter().fold(f64::MAX, |a, b| a.min(*b));
@@ -427,10 +442,8 @@ impl App {
                      this is the switch for one it missed (points that sit turned about the image centre). The choice is made for every image of the same day with the same recorded rotation."),
                 ]);
                 if mode != before {
-                    let (rot, day) = (im.rotation, im.time.get(..10).unwrap_or("").to_string());
-                    for o in self.doc.images.iter_mut().filter(|o| o.rotation == rot && o.time.get(..10).unwrap_or("") == day) {
-                        (o.reverse_rotation, o.ignore_rotation, o.settled) = (mode == 1, mode == 2, true);
-                    }
+                    let im = im.clone();
+                    set_rotation(&mut self.doc.images, &im, mode);
                 }
             }
             crate::theme::check(ui, &mut self.linked_only, "linked points only").on_hover_text("Shows the points this image's position file names, where the instrument marked them. An image that names none (an overview) shows the points of its own session that no other image names. Untick to see every analysis whose stage position falls in the field, other sessions included.");
@@ -479,11 +492,11 @@ impl App {
             }
             // Step through the analyses that stand apart from the others of their phase, on whichever image shows them.
             let flags = crate::spots::outlier_flags(&self.doc.spots);
-            let odd: Vec<usize> = (0..flags.len()).filter(|&i| flags[i].is_some()).collect();
+            let odd: Vec<usize> = (0..flags.len()).filter(|&i| flags[i].is_some() || crate::spots::misfit(&self.doc.spots[i])).collect();
             if !odd.is_empty() {
                 let open = odd.iter().filter(|&&i| self.doc.spots[i].include && self.doc.spots[i].reason.trim().is_empty()).count();
-                ui.label(if open == odd.len() { format!("  outliers ({open})") } else { format!("  outliers ({}, {open} to review)", odd.len()) })
-                    .on_hover_text("Analyses that stand apart from the others of their phase. To review: still included and without a Reason / note, as counted on the Analyses page.");
+                ui.label(if open == odd.len() { format!("  to check ({open})") } else { format!("  to check ({}, {open} to review)", odd.len()) })
+                    .on_hover_text("Analyses that stand apart from the others of their phase or do not fit its formula. To review: still included and without a Reason / note, as counted on the Analyses page.");
                 let mut step = None;
                 if crate::theme::link(ui, "\u{25c0} previous").clicked() {
                     step = Some(false);
@@ -501,7 +514,7 @@ impl App {
                     let i = odd[k];
                     (self.sel, self.anchor, self.picked) = (Some(i), Some(i), [i].into());
                     let spot = &self.doc.spots[i].spot;
-                    let (oxide, z) = flags[i].unwrap_or_default();
+                    let why = flags[i].map_or("does not fit the formula of its phase".to_string(), |(ox, z)| format!("{} {z:+.1} modified z", mb_core::comp::NAMES[ox]));
                     let place = match mb_core::bse::best(&self.doc.images, spot) {
                         Some(im) => {
                             self.img = im;
@@ -509,7 +522,7 @@ impl App {
                         }
                         None => " It is on none of the images.",
                     };
-                    self.status = format!("Outlier {} of {n}: {} ({} {z:+.1} modified z).{place}", k + 1, spot.id(), mb_core::comp::NAMES[oxide]);
+                    self.status = format!("To check, {} of {n}: {} ({why}).{place}", k + 1, spot.id());
                 }
             }
             ui.label("Save\u{a0}annotated\u{a0}image:");
@@ -574,7 +587,10 @@ impl App {
                 ui.colored_label(key(OTHER), "grey, dotted: in the field by coordinates but analysed more than 12 h from the image");
                 ui.label("white ring: confirmed by you");
             }
-            ui.label("circle size: the beam diameter to scale, never smaller than it can be seen");
+            let shown: Vec<Option<f64>> = visible(&self.doc, &im, self.linked_only, None).iter().map(|p| self.doc.spots[p.0].spot.beam_um).collect();
+            let (lo, hi) = shown.iter().flatten().fold((f64::MAX, 0.0_f64), |(a, b), d| (a.min(*d), b.max(*d)));
+            let from = if hi == 0.0 { String::new() } else { format!(" ({} \u{b5}m, read from the files{})", if lo == hi { format!("{lo}") } else { format!("{lo} to {hi}") }, if shown.contains(&None) { "; the others as typed in" } else { "" }) };
+            ui.label(format!("circle size: the beam diameter to scale{from}, never smaller than it can be seen"));
         });
         let warn = ui.visuals().warn_fg_color;
         let conflicts = count(&im, &self.doc, Status::LinkedOutside);
@@ -582,7 +598,7 @@ impl App {
             ui.colored_label(warn, format!("{conflicts} points are named by the position file but fall outside the calibrated field: review the stage calibration or the link."));
         }
         if im.rotation % 360.0 != 0.0 && im.ignore_rotation {
-            ui.label(format!("The recorded scan rotation of {}\u{b0} is not applied: the files of this session show the microscope did not turn the scan.", im.rotation));
+            ui.label(format!("The recorded scan rotation of {}\u{b0} is not applied: the files of this session show that the microscope did not turn the scan, or you chose so above.", im.rotation));
         } else if im.rotation % 360.0 != 0.0 && !im.settled {
             ui.colored_label(warn, "Rotated scan: if the points sit turned about the centre (in the resin, off their grains), choose rotation \"not applied\" above.");
         }
@@ -595,9 +611,16 @@ impl App {
         }
         // The photo itself as witness: grey levels under the points against their mean atomic numbers.
         if let Some((size, rgba)) = &self.pix {
-            let now = photo_check(&self.doc, &im, *size, rgba);
-            // For a rotated scan, what the other reading of the rotation would give.
-            let other = (im.rotation % 360.0 != 0.0).then(|| Image { ignore_rotation: !im.ignore_rotation, reverse_rotation: false, ..im.clone() }).and_then(|o| photo_check(&self.doc, &o, *size, rgba));
+            // For a rotated scan also what the other reading of the rotation would give. The pixels are read again
+            // only when the image or a point has changed, not on every frame.
+            let turned = if im.rotation % 360.0 != 0.0 { check_points(&self.doc, &Image { ignore_rotation: !im.ignore_rotation, reverse_rotation: false, ..im.clone() }, *size) } else { vec![] };
+            let points = [check_points(&self.doc, &im, *size), turned];
+            if self.photo.as_ref().is_none_or(|p| p.0 != im.path || p.1 != points) {
+                let found = points.each_ref().map(|p| photo_check(p, *size, rgba));
+                self.photo = Some((im.path.clone(), points, found));
+            }
+            let [now, other] = self.photo.as_ref().map_or([None; 2], |p| p.2);
+            let mut turn = false;
             if let Some((n, r)) = now {
                 let mut text = format!("Photo check: the grey level under the {n} mineral points follows their mean atomic number with a rank correlation of {r:.2}");
                 if let Some((_, q)) = other {
@@ -607,9 +630,13 @@ impl App {
                 let tip = "Backscattered electrons are brighter where the mean atomic number is higher, so points in their right places give a correlation well above 0. The check uses only the photo and the analyses. Melts are left out, because quench crystals are finer than the spot. Expect a lower value when the points lie on one mineral only or when the contrast was set to saturate.";
                 if better || r < 0.5 {
                     ui.colored_label(warn, format!("{text}. Check the placement{}.", if better { ": the other rotation setting fits the photo better" } else { ": the points may sit a few micrometres off their grains on this frame" })).on_hover_text(tip);
+                    turn = better && ui.button("Use the other rotation setting").on_hover_text("Switches the rotation between \"as recorded\" and \"not applied\" for every image of the same day with the same recorded rotation. Ctrl+Z, or the rotation switch above, takes it back.").clicked();
                 } else {
                     ui.weak(format!("{text}.")).on_hover_text(tip);
                 }
+            }
+            if turn {
+                set_rotation(&mut self.doc.images, &im, if im.ignore_rotation { 0 } else { 2 });
             }
         }
         if self.tool == 2 || self.picked.len() > 1 {
@@ -752,7 +779,8 @@ impl App {
             painter.image(tex.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
             // A photo with its label bar attached is taller than the calibrated frame: the frame is the top part.
             let frame_h = (rect.width() * (im.full[1] / im.full[0]) as f32).min(rect.height());
-            let mut hit = None;
+            let mut hit: Option<(usize, Status)> = None;
+            let mut near = f32::MAX;
             let phases = self.by_phase.then(|| crate::spots::phase_colors(&self.doc.spots, true));
             for (i, [u, v], st, verdict) in visible(&self.doc, &im, self.linked_only, sel) {
                 let r = &self.doc.spots[i];
@@ -767,8 +795,9 @@ impl App {
                 }
                 marker(&painter, pos, if chosen { ring + 3.0 } else { ring }, egui::Stroke::new(if chosen { 2.5_f32 } else { 1.5 }, col), st);
                 painter.text(pos + egui::vec2(2.0 + 0.8 * ring, -0.8 * ring - 1.0), egui::Align2::LEFT_BOTTOM, r.spot.no.to_string(), egui::FontId::proportional(13.0), col);
-                if resp.hover_pos().is_some_and(|h| h.distance(pos) < 9.0) {
-                    hit = Some((i, st));
+                // Anywhere on the circle counts; where circles overlap, the nearest centre.
+                if let Some(d) = resp.hover_pos().map(|h| h.distance(pos)).filter(|d| *d <= ring.max(9.0) && *d < near) {
+                    (hit, near) = (Some((i, st)), d);
                 }
             }
             // Scale bar, kept in view at the lower left of the calibrated frame.
@@ -958,8 +987,21 @@ mod tests {
         assert_eq!((ids(0, true).len(), ids(1, true), ids(1, false).len()), (6, vec![6, 7], 8));
         // A photo that brightens from left to right agrees with the points; its mirror image contradicts them.
         let photo = |flip: bool| (0..100 * 100).flat_map(|p| { let x = (p % 100) as u8; let g = 2 * if flip { 99 - x } else { x }; [g, g, g, 255] }).collect::<Vec<u8>>();
-        let r = |flip| photo_check(&doc, &doc.images[0], [100, 100], &photo(flip)).unwrap();
+        let r = |flip| photo_check(&check_points(&doc, &doc.images[0], [100, 100]), [100, 100], &photo(flip)).unwrap();
         assert!(r(false) == (6, 1.0) && r(true).1 == -1.0, "{:?} {:?}", r(false), r(true));
+        // An olivine short of cations is to be reviewed although a group of two has no statistical outliers.
+        let mut two = doc.spots[..2].to_vec();
+        let pure = vec![("SiO2".to_string(), 42.7), ("MgO".to_string(), 57.3)];
+        two.iter_mut().for_each(|r| (r.include, r.spot.oxides) = (true, pure.clone()));
+        assert!(crate::spots::to_review(&two).is_empty());
+        two[1].spot.oxides[0].1 = 48.0;
+        assert_eq!(crate::spots::to_review(&two), [1]);
+        // The rotation is set for the images of the same day and rotation only.
+        let turned = |rotation, day: &str| Image { rotation, time: format!("{day} 05:00:00"), ..image("t", vec![]) };
+        let mut images = vec![turned(90.0, "2024/02/10"), turned(90.0, "2024/02/10"), turned(90.0, "2024/02/11"), turned(0.0, "2024/02/10")];
+        let first = images[0].clone();
+        set_rotation(&mut images, &first, 2);
+        assert_eq!(images.iter().map(|i| i.ignore_rotation).collect::<Vec<_>>(), [true, true, false, false]);
     }
 
     #[test]

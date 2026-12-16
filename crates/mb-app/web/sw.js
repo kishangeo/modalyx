@@ -12,8 +12,10 @@ self.addEventListener("install", (e) => {
       const c = await caches.open(CACHE), page = await fetch("./");
       if (!page.ok) return;
       const html = await page.clone().text();
+      await c.addAll([...new Set(html.match(/modalyx-[0-9a-f]+(_bg)?\.(js|wasm)/g) || [])]);
       await c.put("./", page);
-      await c.addAll([...new Set(html.match(/modalyx-[0-9a-f]+(_bg)?\.(js|wasm)/g) || []), "manifest.json", "icon-192.png"]);
+      // Not needed to run: a failure here must not lose the program files.
+      await Promise.all(["manifest.json", "icon-192.png"].map((f) => c.add(f).catch(() => {})));
     })().catch(() => {})
   );
 });

@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.21_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.22_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -124,7 +124,7 @@ Modalyx carries a synthetic session made for practice. It holds 25 invented anal
 
 1. Start Modalyx and press Load demo session in the sidebar. The Analyses page lists 25 analyses, and the sidebar shows one image. The starting composition of the run is entered for you on the Charge page.
 2. Press Accept suggestions for unassigned. Every analysis is named from the comment the operator typed at the probe (ol, cpx, glass), and the chemistry is checked against it; without a comment, the glass analyses would stay unnamed, because their chemistry also fits amphibole. Point 8, commented "ol crack", is named olivine but left unticked: its total of 95.6 wt.% is too low for olivine.
-3. Choose Outliers in the list beside the filter box. Point 25, commented "ol rim?", remains: an olivine with far less MgO than the others. Press its image button: it lies on a grain edge and mixes olivine and glass. The panel beside the image says the same from the chemistry: 2.80 cations per 4 O, where olivine has 3.
+3. Choose Outliers and formula in the list beside the filter box. Point 25, commented "ol rim?", remains: an olivine with far less MgO than the others. Press its image button: it lies on a grain edge and mixes olivine and glass. The panel beside the image says the same from the chemistry: 2.80 cations per 4 O, where olivine has 3.
 4. Click its row and press Exclude. Write the reason in Reason / note. Set the list back to All analyses.
 5. Press Build phase means. The Phases page opens with three columns: olivine, clinopyroxene and glass. (Had you skipped steps 3 and 4, Build phase means would stop and name the outlier first: with it in the olivine mean the balance shifts, and still reports Solved.)
 6. Open Mass balance and press Calculate with Monte Carlo. The apparent Fe deficit is close to 20 %, and the modes are close to 55, 25 and 20 wt.%.
@@ -211,7 +211,7 @@ Iron may be given as FeO, FeOT or Fe2O3; it is carried once as total FeO (Fe2O3 
 | Spot | The image button opens the best image for this point; it is missing when no image contains the point. Then the sample name and point number. Hover to see the source folder, the time and the comment. |
 | Total | The total as reported by the instrument, not normalised. |
 | Total rule | Whether the total passes the rule for the chosen phase (see below). |
-| Outlier | The oxide in which this analysis stands apart from the other analyses of the same phase, and by how much (see Outliers below), or "formula" when the analysis does not fit the mineral formula of its phase (see Mineral names and the formula check). Empty for most rows. |
+| Outlier / formula | The oxide in which this analysis stands apart from the other analyses of the same phase, and by how much (see Outliers below), or "formula" when the analysis does not fit the mineral formula of its phase (see Mineral names and the formula check). Empty for most rows. |
 | Suggested (RockMin ID) | The phase group with the mineral of this composition, for example Clinopyroxene: diopside. The group is the phase named in the comment, if any (ol, cpx2, glass), otherwise the best chemical match; a phase in the sample name ("R12 melt", "cpx rim") decides between the phases the chemistry allows. Hover to read the evidence for every candidate. Press use to take it. |
 | Phase | The name you give the analysis, chosen from a list. |
 | Population | An optional label that splits one phase into groups, for example core and rim. |
@@ -243,7 +243,7 @@ The filter box above the table keeps the rows whose sample name, phase, suggesti
 | Unassigned | Rows without a phase name. |
 | Ambiguous (mineral or glass) | Unnamed rows whose chemistry fits a hydrous mineral and a glass. |
 | Outside the total rule | Rows marked in red in Total rule. |
-| Outliers | Rows with an entry in Outlier. |
+| Outliers and formula | Rows with an entry in Outlier / formula. The link beside the list, for example "show the 4 to review", chooses it. |
 | Included, Excluded | Rows with or without the Use tick. |
 
 The line above the table says how many rows are shown. Filtering and sorting change only what you see: every analysis stays in the project.
@@ -258,11 +258,11 @@ Click a row to select it. Ctrl-click adds a row to the selection or takes it out
 | population and Set population | Writes the label typed in the box into Population. Enter in the box does the same. |
 | Clear selection | Deselects the rows. Nothing else changes. |
 
-![The Outliers filter: the cracked olivine, left out by its total, and the mixed spot, selected, with the bar for the selection](img/14-analyses-outliers.png)
+![The Outliers and formula filter: the cracked olivine, left out by its total, and the mixed spot, selected, with the bar for the selection](img/14-analyses-outliers.png)
 
 ### Outliers
 
-Once analyses have phase names, Modalyx compares each analysis with the others of the same phase and population. An entry such as MgO z +12.4 in the Outlier column means that the MgO of this analysis lies 12.4 robust standard deviations above the median of its group (a modified z-score, not wt.%). Beyond 99 the column says MgO far high or far low.
+Once analyses have phase names, Modalyx compares each analysis with the others of the same phase and population. An entry such as MgO z +12.4 in the Outlier / formula column means that the MgO of this analysis lies 12.4 robust standard deviations above the median of its group (a modified z-score, not wt.%). Beyond 99 the column says MgO far high or far low.
 
 The measure is the modified z-score, 0.6745 x (value - median) / MAD, where MAD is the median of the absolute deviations from the median. An analysis is flagged when the score of any oxide exceeds 3.5 in either direction. Only oxides with a median of at least 0.5 wt.% are tested, and only groups of five or more analyses. The spread is never taken smaller than 1 % of the median, so that differences below microprobe precision are not flagged.
 
@@ -297,7 +297,7 @@ A basaltic or andesitic glass has nearly the chemistry of an amphibole. When the
 
 Beside the group, Modalyx names the mineral from its formula: diopside, augite or pigeonite; enstatite; forsterite; pyrope; bytownite; pargasite and so on, with the end-members (for example En 52 Fs 5 Wo 43). Means are still built on the group, because one phase of a charge can straddle a name boundary: a clinopyroxene that is diopside at one point and augite at the next is one phase.
 
-The formula also tells a crystal from quench growth. A quench crystal or a spot that overlaps two phases does not fill the sites of the mineral it is named as. Such an analysis carries the word "formula" in the Outlier column; hover to read the cation sum beside the ideal one. The Outliers list beside the filter box and the N key include these analyses. The check needs no reference data, so it holds for any composition. It cannot find a quench crystal that is itself stoichiometric: a quench olivine is an olivine, and only its texture and composition set it apart. The warning never excludes an analysis.
+The formula also tells a crystal from quench growth. A quench crystal or a spot that overlaps two phases does not fill the sites of the mineral it is named as. Such an analysis carries the word "formula" in the Outlier / formula column; hover to read the cation sum beside the ideal one. The Outliers and formula list beside the filter box, the N key, the number to review and the question before Build phase means include these analyses. The check needs no reference data, so it holds for any composition. It cannot find a quench crystal that is itself stoichiometric: a quench olivine is an olivine, and only its texture and composition set it apart. The warning never excludes an analysis.
 
 ### How far the suggestions can be trusted
 
@@ -364,7 +364,7 @@ Where the reference is at least 1 wt.%, a deviation within 2 % is shown in green
 
 Build phase means averages the ticked analyses of each phase (and population) and opens the Phases page. The mean is the arithmetic mean, and the standard deviation of each oxide is kept for the Monte Carlo calculation.
 
-When ticked analyses are outliers of their phase and have nothing in Reason / note, Build phase means first names them and asks: Show them lists them with the Outliers filter, Build anyway builds the means with them, Cancel does nothing. An outlier left in a mean does not make the balance fail: the fit can still be Solved, with a small residual, and wrong modes. The Outlier column gives the oxide that sets the analysis apart and its modified z-score (beyond 3.5 is an outlier; far high or far low means off the scale).
+When ticked analyses are outliers of their phase, or do not fit its formula, and have nothing in Reason / note, Build phase means first names them and asks: Show them lists them with the Outliers and formula filter, Build anyway builds the means with them, Cancel does nothing. An outlier left in a mean does not make the balance fail: the fit can still be Solved, with a small residual, and wrong modes. The Outlier / formula column gives the oxide that sets the analysis apart and its modified z-score (beyond 3.5 is an outlier; far high or far low means off the scale).
 
 Pressing the button again after changing names or ticks rebuilds the means. Phases you typed in by hand on the Phases page are kept; the settings of a rebuilt phase (in the balance, restore Fe, target k, domain) are kept as well.
 
@@ -410,7 +410,7 @@ A warning appears above the image when points are named by the position file but
 
 ### Checking the positions against the photo
 
-A BSE image is brighter where the mean atomic number is higher. Modalyx uses this to check the positions: it calculates the mean atomic number of each analysed mineral and compares it with the grey level of the photo under its circle. The line above the picture gives the rank correlation, 1 when the brighter spots are always the heavier ones. Where a scan rotation is recorded, the same number for the other reading of the rotation is given too, and a warning appears when that one fits better.
+A BSE image is brighter where the mean atomic number is higher. Modalyx uses this to check the positions: it calculates the mean atomic number of each analysed mineral and compares it with the grey level of the photo under its circle. The line above the picture gives the rank correlation, 1 when the brighter spots are always the heavier ones. Where a scan rotation is recorded, the same number for the other reading of the rotation is given too, and a warning appears when that one fits better. The button beside the warning, Use the other rotation setting, switches to it.
 
 The check needs nothing but the photo and the analyses, so it works on data from any session. On the mineral images of five experiments of one laboratory it gave 0.71 to 1.00 in all but one case. The exception, 0.35, was one of two photos of the same field; the other gave 0.86. With the wrong rotation it fell to between -0.05 and 0.12 on the images where the rotation moves the points to other grains.
 
@@ -426,7 +426,7 @@ Read it with care. Melts are left out, because quench crystals are finer than th
 | rotation: as recorded, reversed, not applied | Shown for rotated scans. Some sessions record a scan rotation that the microscope did not apply; Modalyx finds these itself (see the note below) and sets not applied for them. Change the setting only when the points of a rotated image still sit turned about its centre, for example in the resin beside the charge. The choice is made for every image of the same day with the same recorded rotation, and is kept. |
 | linked points only | Ticked at the start. Shows the points that the image's position file names, and hides the yellow and grey ones. An image with no linked points (an overview, say) shows the points of its own session that fall in its field and that no other image names, and a note beside the box says so: a point that the position files place on another image is not drawn on a picture that has nothing to do with it. Untick it to see every analysis whose stage position falls in the field, other sessions included. |
 | colour by phase | Colours the points by the phase they are named as, with the names and colours listed under the picture. A point named olivine that sits on glass then stands out. The line still shows how the point was placed: full linked, dashed in the field only, dotted another day. |
-| beam | Shown when the files do not give the beam diameter. Type it in micrometres; 0 draws small circles. |
+| beam | Shown when the files do not give the beam diameter. Type it in micrometres; 0 draws small circles. Diameters read from the files are given in the line below the picture settings, for example "1 to 10 µm, read from the files". |
 | remove stray points, restore removed | Takes the yellow and grey points now shown that you have not confirmed off this image, or puts them back. The analyses stay in the project and on the other images, and Undo brings the points back as well. |
 | tool: pick, ruler, lasso | What the mouse does on the picture. pick selects a point and drags an enlarged picture; ruler and lasso are described under Measuring and selecting below. |
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
@@ -494,7 +494,7 @@ The Phases page holds one column per phase. These compositions are what the mass
 | Melt (Fe/Mg reference) | Selects the one phase that serves as the melt for Fe restoration. |
 | Restore Fe | Whether lost iron is given back to this phase in the restoration. |
 | Target k | Optional. Fixes the ratio (FeOT/MgO of the phase) / (FeOT/MgO of the melt) instead of taking it from the measured compositions. |
-| Analyses (n) | The number of analyses in the mean, or entered for a typed composition. Hover to list the points. |
+| Analyses (n) | The number of analyses in the mean, or entered for a typed composition. Hover to list the points; click to see them on the Analyses page. |
 | Minor analytes | Shown when the analyses hold oxides outside the fourteen components, such as NiO: the mean, the standard deviation and the number of analyses of each ("not detected" where every analysis reports zero). They are reported here, in the CSV report and on the Final sheet of the workbook. In the balance they stay together in Other, unless one is given a row of its own. |
 | NiO (own row), and others | One row for every minor oxide that has its own balance row (section 8). Build phase means fills it from the analyses; for a phase entered by hand, type the value. The amount is part of Other. |
 | SiO2 ... CO2 | The composition in wt.%. Hover over a value to see its standard deviation. |
@@ -960,7 +960,7 @@ Before reporting a number, go through these checks.
 - Is the sum of yields close to one? A sum well below one, beyond what the lost iron explains, means missing mass: an unanalysed phase, lost melt or volatiles.
 - Are the phases resolved? A Gram determinant near zero or the status Phases not resolved means the balance cannot separate two phases.
 - Is the deficit resolved? Run the Monte Carlo calculation and read the verdict. Its 95 % interval then stands under the Fe deficit tile. It carries the scatter of the analyses and the entered uncertainties of the starting composition and the weighing, not systematic errors such as calibration, a misnamed or mixed analysis or an unanalysed phase, so the true value can lie outside it. On the demo session the interval is about 19.2 to 19.8 % while the true value is 20 %: the remaining 0.5 % comes from the invented scatter of the analyses themselves.
-- Are the phases homogeneous? Look for entries in the Outlier column, and compare the Monte Carlo intervals with and without single-analysis draws.
+- Are the phases homogeneous? Look for entries in the Outlier / formula column, and compare the Monte Carlo intervals with and without single-analysis draws.
 - Do the minerals and the melt agree? The Equilibrium K_D column should read within for olivine and pyroxenes that grew from the melt you analysed.
 
 An apparent Fe deficit is the iron not found in the analysed phases. It is evidence of loss to the capsule only together with independent evidence, such as a capsule assay or an iron-bearing alloy rim. Unanalysed iron-rich phases (sulfide, metal, oxide) also produce an apparent deficit.
