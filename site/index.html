@@ -116,7 +116,7 @@
     </div>
     <div class="card">
       <h3>In the browser</h3>
-      <p>Opens CSV and Excel tables (JEOL, Cameca or any oxide table) and project files, reads JEOL session folders with their BSE images, runs the full calculation and loads the demo session. Nothing is uploaded: the files are read in the browser.</p>
+      <p>Opens CSV and Excel tables (JEOL, Cameca or any oxide table) and project files, reads JEOL session folders with their BSE images, runs the full calculation and loads the demo session. Nothing is uploaded: the files are read in the browser. Once opened, it also works offline and can be installed from the browser's menu.</p>
       <div><a class="btn primary" href="app/">Open in browser</a>
       <a class="btn link" href="app/?demo=1">Try the demo</a></div>
     </div>
@@ -182,8 +182,18 @@
   const shot = document.querySelector("header .shot"), tabs = document.querySelectorAll(".tabs button");
   for (const t of tabs) t.onclick = () => {
     shot.src = t.dataset.src; shot.alt = t.dataset.alt;
-    for (const u of tabs) u.setAttribute("aria-selected", u === t);
+    for (const u of tabs) { u.setAttribute("aria-selected", u === t); u.tabIndex = u === t ? 0 : -1; }
   };
+  // Left and right arrows move between the tabs, as in any tab list; Tab leaves it.
+  for (const t of tabs) {
+    t.tabIndex = t.getAttribute("aria-selected") === "true" ? 0 : -1;
+    t.onkeydown = (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], all = [...tabs];
+      if (!step) return;
+      const n = all[(all.indexOf(t) + step + all.length) % all.length];
+      n.focus(); n.click(); e.preventDefault();
+    };
+  }
   // Commands, checksums and the BibTeX entry: a Copy button on each block.
   for (const p of document.querySelectorAll("pre")) {
     const text = p.textContent.trim(), c = document.createElement("button");

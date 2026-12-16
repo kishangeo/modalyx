@@ -174,22 +174,26 @@ fn set_removed(decisions: &mut Vec<crate::Decision>, ids: impl IntoIterator<Item
 }
 
 /// The analyses drawn on `im`: index, place as fractions of the calibrated frame, evidence and the user's verdict.
-/// Rejected points are left out (unless selected), and with `linked_only` so are unlinked ones the user has not confirmed.
+/// Rejected points are left out (unless selected). With `linked_only` so are unlinked ones the user has not confirmed,
+/// except on an image no position file names points for: it shows the points of its own session.
 fn visible(doc: &Doc, im: &Image, linked_only: bool, sel: Option<usize>) -> Vec<(usize, [f64; 2], Status, Option<bool>)> {
+    let status: Vec<Status> = doc.spots.iter().map(|r| im.status(&r.spot)).collect();
+    let session = !linked_only || !status.contains(&Status::LinkedInField);
     doc.spots
         .iter()
         .enumerate()
         .filter_map(|(i, r)| {
-            let st = im.status(&r.spot);
+            let st = status[i];
             let id = r.spot.id();
             let verdict = doc.decisions.iter().find(|d| d.spot == id && d.image == im.name).map(|d| d.confirmed);
             let show = match st {
                 _ if verdict == Some(false) && sel != Some(i) => false,
                 Status::LinkedInField => true,
-                Status::InField | Status::OtherDate => !linked_only || verdict == Some(true),
+                Status::InField => session || verdict == Some(true),
+                Status::OtherDate => !linked_only || verdict == Some(true),
                 _ => false,
             };
-            Some((i, r.spot.stage.filter(|_| show).map(|p| im.locate(p))?, st, verdict))
+            Some((i, im.place(&r.spot).filter(|_| show)?, st, verdict))
         })
         .collect()
 }
@@ -342,23 +346,22 @@ impl App {
                 crate::theme::segmented(ui, &mut mode, &[
                     (0, "as recorded", ""),
                     (1, "reversed", "Apply the recorded scan rotation in the opposite sense."),
-                    (2, "not applied", "For points that sit turned about the image centre: some sessions record a scan rotation the microscope did not apply. \
-                     The choice is made for every image of the same day with the same recorded rotation."),
+                    (2, "not applied", "Some sessions record a scan rotation the microscope did not apply. Modalyx finds them from the calibration files and the points; \
+                     this is the switch for one it missed (points that sit turned about the image centre). The choice is made for every image of the same day with the same recorded rotation."),
                 ]);
                 if mode != before {
                     let (rot, day) = (im.rotation, im.time.get(..10).unwrap_or("").to_string());
                     for o in self.doc.images.iter_mut().filter(|o| o.rotation == rot && o.time.get(..10).unwrap_or("") == day) {
-                        (o.reverse_rotation, o.ignore_rotation) = (mode == 1, mode == 2);
+                        (o.reverse_rotation, o.ignore_rotation, o.settled) = (mode == 1, mode == 2, true);
                     }
                 }
             }
-            crate::theme::check(ui, &mut self.linked_only, "linked points only");
+            crate::theme::check(ui, &mut self.linked_only, "linked points only").on_hover_text("Shows the points this image's position file names, where the instrument marked them. An image that names none shows the points of its own session that fall in its field. Untick to see every analysis whose stage position falls in the field, other sessions included.");
             crate::theme::check(ui, &mut self.by_phase, "colour by phase").on_hover_text("Colours the points by the phase they are named as, so a point named olivine that sits on glass stands out. The shape still tells how the point was placed: circle linked, triangle in the field, square another day.");
             // Stray points: yellow and grey ones you have not judged. Removing hides them on this image only.
             let here = self.doc.images[self.img].name.clone();
             let im = &self.doc.images[self.img];
-            let judged = |id: &str| self.doc.decisions.iter().any(|d| d.spot == id && d.image == here);
-            let stray: Vec<String> = self.doc.spots.iter().filter(|r| matches!(im.status(&r.spot), Status::InField | Status::OtherDate) && !judged(&r.spot.id())).map(|r| r.spot.id()).collect();
+            let stray: Vec<String> = visible(&self.doc, im, self.linked_only, None).iter().filter(|p| matches!(p.2, Status::InField | Status::OtherDate) && p.3.is_none()).map(|p| self.doc.spots[p.0].spot.id()).collect();
             let removed: Vec<String> = self.doc.decisions.iter().filter(|d| d.image == here && !d.confirmed).map(|d| d.spot.clone()).collect();
             if !stray.is_empty()
                 && ui
@@ -481,7 +484,9 @@ impl App {
         if conflicts > 0 {
             ui.colored_label(warn, format!("{conflicts} points are named by the position file but fall outside the calibrated field: review the stage calibration or the link."));
         }
-        if im.rotation % 360.0 != 0.0 && !im.ignore_rotation {
+        if im.rotation % 360.0 != 0.0 && im.ignore_rotation {
+            ui.label(format!("The recorded scan rotation of {}\u{b0} is not applied: the files of this session show the microscope did not turn the scan.", im.rotation));
+        } else if im.rotation % 360.0 != 0.0 && !im.settled {
             ui.colored_label(warn, "Rotated scan: if the points sit turned about the centre (in the resin, off their grains), choose rotation \"not applied\" above.");
         }
         if self.tex.as_ref().map(|t| t.0.as_str()) != Some(im.path.as_str()) {

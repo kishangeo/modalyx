@@ -1,3 +1,16 @@
+## 0.4.20
+
+- Images: a linked point is drawn where the instrument drew its mark. The offset that the position file (_PosInfo.xml) records for each point is now applied; before, points sat a few micrometres (in one session up to 100) from their marks, often on the neighbouring grain. Against the instrument's own point screenshots of 34 point sets the median distance fell from 6 to 0.7 micrometres.
+- Images: a frame saved twice (ZTR_1.tif and image003.bmp) shares its point list, so the linked points show on both pictures and no longer count as stray on the one without a position file.
+- Images: a scan rotation that is recorded but was not applied by the microscope is found from the session's own files (an .ipr rotation of 0, or hand-set marks that only fit without the rotation) and set for every image of that session. The rotation switch stays as an override.
+- Images: linked points only is ticked at the start. Points of other sessions and unlinked points no longer appear unasked; an image with no linked points shows the points of its own session. Remove stray points acts on the points shown.
+- The workbook's image sheet gives the same positions as the viewer.
+- Run series: the chart can also be drawn against the melt's MgO or the melt fraction, for Harker diagrams of the liquid line of descent.
+- Phase modes, stacked: melt phases named differently in different runs (Melt, Glass, Melt) are each one band; before, a name that came back after another was counted twice and the bands passed 100 wt.%.
+- Save for Thermobar: a chromite or Cr-spinel goes in the _Sp columns, as Mg-Al spinel does.
+- Web version: works offline once opened and can be installed from the browser's menu; online it always uses the newest files.
+- Website: the left and right arrow keys move between the picture tabs.
+
 ## 0.4.19
 
 - Classification diagrams: the phase means and the starting bulk are named on the diagram, as in the saved figure; TAS has ticks every 2 wt.% and room for its last axis label.

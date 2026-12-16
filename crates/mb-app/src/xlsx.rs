@@ -232,7 +232,7 @@ pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
                 if matches!(st, mb_core::bse::Status::Outside | mb_core::bse::Status::NoPosition) {
                     continue;
                 }
-                let [u, v] = s.spot.stage.map_or([f64::NAN; 2], |p| im.locate(p));
+                let [u, v] = im.place(&s.spot).unwrap_or([f64::NAN; 2]);
                 let d = doc.decisions.iter().find(|d| d.spot == s.spot.id() && d.image == im.name);
                 rows.push(vec![
                     s.spot.id(),

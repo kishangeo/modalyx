@@ -46,7 +46,9 @@ impl Run {
     }
 }
 
-const X_AXES: [&str; 4] = ["Order in the table", "Temperature (\u{b0}C)", "Pressure (GPa)", "Duration (h)"];
+/// Run details, then two of the melt itself: against melt MgO or the melt fraction the chart is a Harker-type plot
+/// of the liquid line of descent.
+const X_AXES: [&str; 6] = ["Order in the table", "Temperature (\u{b0}C)", "Pressure (GPa)", "Duration (h)", "Melt MgO (wt.%)", "Melt fraction (wt.%)"];
 
 /// A saved series: a copy of every project, so the file stands on its own.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -82,8 +84,11 @@ fn leading(s: &str) -> Option<f64> {
 }
 
 fn x_value(runs: &[Run], axis: usize, k: usize) -> Option<f64> {
-    let m = &runs[k].project.meta;
+    let (p, m) = (&runs[k].project, &runs[k].project.meta);
+    let melt = p.melt.and_then(|i| p.phases.get(i));
     match axis {
+        4 => melt.map(|e| e.phase.comp[6]).filter(|v| *v > 0.0),
+        5 => runs[k].fit().zip(melt).and_then(|(f, e)| f.names.iter().position(|n| *n == e.phase.name).map(|j| 100.0 * f.modes[j])),
         1 => in_unit(&m.temperature, 0),
         2 => in_unit(&m.pressure, 1),
         3 => in_unit(&m.duration, 2),
@@ -167,7 +172,7 @@ fn thermobar_rows<'a>(runs: impl IntoIterator<Item = (&'a str, &'a Project)>) ->
     // Thermobar's names of the oxide rows (FeOt for total Fe); P2O5 and H2O only for the melt.
     const OX: [(usize, &str); 12] = [(0, "SiO2"), (1, "TiO2"), (2, "Al2O3"), (4, "FeOt"), (5, "MnO"), (6, "MgO"), (7, "CaO"), (8, "Na2O"), (9, "K2O"), (3, "Cr2O3"), (10, "P2O5"), (12, "H2O")];
     let runs: Vec<(&str, &Project)> = runs.into_iter().collect();
-    let pick = |p: &Project, choice: &str| p.phases.iter().find(|e| e.choice == choice || (choice == "Spinel" && e.choice == "Mg-Al spinel")).map(|e| e.phase.comp);
+    let pick = |p: &Project, choice: &str| p.phases.iter().find(|e| e.choice == choice || (choice == "Spinel" && matches!(e.choice.as_str(), "Mg-Al spinel" | "Chromite/Cr-spinel"))).map(|e| e.phase.comp);
     let liq = |p: &Project| p.melt.and_then(|m| p.phases.get(m)).map(|e| e.phase.comp);
     let mut head = vec!["Sample_ID".to_string(), "P_kbar".into(), "T_K".into()];
     let mut parts: Vec<(&str, usize)> = vec![];
@@ -302,7 +307,7 @@ impl App {
         if self.series.is_empty() {
             theme::card(ui, "Compare runs", |ui| {
                 ui.label("Add the saved projects of a set of experiments to see their results in one table: Fe deficit, sum of yields, fit quality and the mode of every phase.");
-                ui.label("A chart then shows any of these against temperature, pressure or duration, read from the run details on the Charge page and brought to one unit (\u{b0}C, GPa, h). Runs with analyses behind their phase means get Monte Carlo error bars.");
+                ui.label("A chart then shows any of these against temperature, pressure or duration, read from the run details on the Charge page and brought to one unit (\u{b0}C, GPa, h). Against the melt's MgO or the melt fraction it is a Harker diagram of the liquid line of descent. Runs with analyses behind their phase means get Monte Carlo error bars.");
                 ui.add_space(4.0);
                 ui.label(RichText::new("Each project is calculated as it was saved, with the fit it uses for restoration. The series is not stored in the project file.").color(c.weak));
             });
@@ -374,7 +379,11 @@ impl App {
             let pts: Vec<(f64, f64, &str)> =
                 (0..runs.len()).filter_map(|k| Some((x_value(runs, ax, k)?, cols[self.series_y].1[k]?, runs[k].label.as_str()))).collect();
             if pts.len() < runs.len() {
-                let why = if ax == 0 { "no value" } else { "no number in that run detail, or no value" };
+                let why = match ax {
+                    0 => "no value",
+                    1..=3 => "no number in that run detail, or no value",
+                    _ => "no melt, no solved fit or no value",
+                };
                 ui.label(RichText::new(format!("Runs not plotted: {} of {} ({why}).", runs.len() - pts.len(), runs.len())).size(13.0).color(c.weak));
             }
             // Error bars of the plotted runs: x, then the 95 % and 68 % intervals.
@@ -533,13 +542,12 @@ fn abbreviation(choice: &str) -> Option<&'static str> {
 /// the modes in wt.% added up in the order of the names. The melt comes first, so its band starts at zero
 /// and the melt fraction reads straight off the axis.
 fn stacked(runs: &[Run], ax: usize) -> (Vec<String>, Vec<(f64, Vec<f64>)>) {
-    let mut names: Vec<String> = runs.iter().filter_map(|r| r.project.melt.and_then(|m| r.project.phases.get(m)).map(|e| e.phase.name.clone())).collect();
-    names.dedup();
-    for f in runs.iter().filter_map(Run::fit) {
-        for n in &f.names {
-            if !names.contains(n) {
-                names.push(n.clone());
-            }
+    // The melt names first (Melt, Glass ...), so the melt is the bottom band; each name once.
+    let melts = runs.iter().filter_map(|r| r.project.melt.and_then(|m| r.project.phases.get(m)).map(|e| &e.phase.name));
+    let mut names: Vec<String> = vec![];
+    for n in melts.chain(runs.iter().filter_map(Run::fit).flat_map(|f| &f.names)) {
+        if !names.contains(n) {
+            names.push(n.clone());
         }
     }
     let mut out: Vec<(f64, Vec<f64>)> = (0..runs.len())
@@ -589,9 +597,13 @@ mod tests {
         let mut p = app.doc.project.clone();
         p.meta.pressure = "1 GPa".into();
         p.meta.temperature = "1200 C".into();
+        // A Cr-spinel is a spinel to Thermobar too.
+        let mut sp = p.phases[p.phases.len() - 1].clone();
+        sp.choice = "Chromite/Cr-spinel".into();
+        p.phases.push(sp);
         let t = thermobar([("R1", &p)]);
         let (head, row) = t.split_once('\n').expect("two lines");
-        assert!(head.starts_with("Sample_ID,P_kbar,T_K,SiO2_Liq,") && head.contains(",Fe3Fet_Liq,SiO2_Ol,") && !head.contains("Other"), "{head}");
+        assert!(head.starts_with("Sample_ID,P_kbar,T_K,SiO2_Liq,") && head.contains(",Fe3Fet_Liq,SiO2_Ol,") && head.contains(",SiO2_Sp,") && !head.contains("Other"), "{head}");
         assert!(row.starts_with("R1,10.0000,1473.1500,"), "{row}");
     }
 
@@ -616,6 +628,9 @@ mod tests {
         assert_eq!(&names[8..], ["Melt SiO2 (wt.%)", "Melt FeOT (wt.%)", "Melt MgO (wt.%)", "Melt Mg#"]);
         assert!(cols[6].1[1].is_none() && cols[7].1[0].is_none());
         assert_eq!((x_value(&runs, 1, 1), x_value(&runs, 1, 0), x_value(&runs, 0, 1)), (Some(1300.0), None, Some(1.0)));
+        // Melt MgO (index 6 of Comp) and the melt fraction of the fit, the axes of a Harker-type plot.
+        assert_eq!(mb_core::comp::NAMES[6], "MgO");
+        assert!(x_value(&runs, 4, 0).is_some() && x_value(&runs, 5, 0) == cols[5].1[0]);
         assert_eq!(csv(&runs).lines().count(), 3);
         // Only a run with both T and P goes on the P-T diagram.
         assert!(assemblages(&runs).is_empty());
@@ -626,6 +641,14 @@ mod tests {
         let (names, st) = stacked(&runs, 0);
         assert_eq!((names.len(), st.len(), names[0].as_str()), (3, 2, "Melt"));
         assert!(st.iter().all(|(_, top)| (top[names.len() - 1] - 100.0).abs() < 1e-6 && top.windows(2).all(|w| w[1] >= w[0])), "{st:?}");
+        // Melt names that are not next to each other (Melt, Glass, Melt) are still each counted once.
+        let mut glass = app.doc.project.clone();
+        let m = glass.melt.expect("melt");
+        glass.phases[m].phase.name = "Glass".into();
+        let mixed = [Run::new("1.json", app.doc.project.clone()), Run::new("2.json", glass), Run::new("3.json", app.doc.project.clone())];
+        let (names, st) = stacked(&mixed, 0);
+        assert_eq!((names.iter().filter(|n| *n == "Melt").count(), &names[..2]), (1, &["Melt".to_string(), "Glass".to_string()][..]));
+        assert!(st.iter().all(|(_, top)| (top[names.len() - 1] - 100.0).abs() < 1e-6), "{st:?}");
         // Two runs at the same P and T: one marker, both labels.
         assert_eq!((a.len(), a[0].0, a[0].1, a[0].2.matches("Synthetic example:").count()), (1, 1250.0, 1.0, 2));
         assert!(a[0].2.starts_with("Synthetic example: melt + Ol") || a[0].2.starts_with("Synthetic example: Melt + Ol"), "{}", a[0].2);

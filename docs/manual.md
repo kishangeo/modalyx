@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.19_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.20_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -46,7 +46,7 @@ modalyx.exe is a single file. Copy it anywhere and double-click it. A session fo
 
 The web version runs entirely in the browser; nothing is uploaded. It opens tables (CSV and Excel) and project files, also when they are dropped on the page, reads JEOL session folders with their BSE images through Import JEOL session folder (the browser asks to confirm the folder; the files are read in the page, not sent anywhere), does the full calculation, and loads the built-in demo session with its image. A session folder cannot be dropped on the page: use the button. The pictures of a folder stay in the page until it is closed, so a saved project shows them again only after the folder is imported once more. The screenshots in this manual were taken in the Windows application; in the web version the sidebar shows one Save project button where the Windows application has Save, Save as and Open recent.
 
-While a project has unsaved changes, the web version keeps a copy of it in the browser (local storage, on your computer), and the next visit in the same browser opens it again; saving the project, or returning it to its saved state, removes the copy. A very large project (more than about 5 MB) is not kept. The address app/?demo=1 opens the demo session straight away; the website's Try the demo button uses it. The sidebar's Modalyx website leads back to the downloads and the manual. If the browser cannot run the program (it needs WebGL, which a browser with hardware acceleration turned off may lack), the page says so instead of staying blank.
+While a project has unsaved changes, the web version keeps a copy of it in the browser (local storage, on your computer), and the next visit in the same browser opens it again; saving the project, or returning it to its saved state, removes the copy. A very large project (more than about 5 MB) is not kept. The address app/?demo=1 opens the demo session straight away; the website's Try the demo button uses it. The sidebar's Modalyx website leads back to the downloads and the manual. Once the web version has been opened, it also works without a network connection, in the same browser: it keeps a copy of its files, and while online it always uses the server's, so a new version is never hidden behind the copy. Browsers that support it (Chrome, Edge) offer to install it from their menu (Install Modalyx, or Add to home screen on a phone); it then opens in a window of its own. If the browser cannot run the program (it needs WebGL, which a browser with hardware acceleration turned off may lack), the page says so instead of staying blank.
 
 ### Building from source
 
@@ -339,7 +339,11 @@ The Images page shows where each analysis sits on the BSE images, so that a name
 
 ### What the viewer needs
 
-A picture (bmp, tif, jpg or png) is used when a JEOL text file of the same name lies next to it and gives the magnification and the stage position of the image centre. Two more files refine it when present: the .ipr file gives the pixel size and the scan rotation, and the _PosInfo.xml file names the points that the operator placed on that image.
+A picture (bmp, tif, jpg or png) is used when a JEOL text file of the same name lies next to it and gives the magnification and the stage position of the image centre. Two more files refine it when present: the .ipr file gives the pixel size and the scan rotation, and the _PosInfo.xml file names the points that the operator placed on that image, each with the small offset between its stage position and the mark the instrument drew.
+
+A linked point is drawn where the instrument drew its mark: the stage position plus that offset. Measured against the instrument's own point screenshots of 34 point sets, the points lie a median of 0.6 micrometres from the marks (6 micrometres when the offset is left out).
+
+The instrument often saves the same frame twice, for example as ZTR_1.tif and as image003.bmp, and writes the position file beside only one of them. Modalyx recognises the two as one frame (same centre, magnification, rotation and session) and shows the linked points on both.
 
 Without an .ipr file the pixel size is taken from the magnification: 120000 / (magnification x image width in pixels) micrometres per pixel.
 
@@ -368,10 +372,10 @@ A warning appears above the image when points are named by the position file but
 | Image list | Chooses the image. Each entry shows the magnification and how many points are linked or in the field. |
 | zoom and fit | Enlarges or reduces the picture; fit shows the whole image again. Scroll to move around an enlarged image. |
 | mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
-| rotation: as recorded, reversed, not applied | Shown for rotated scans. As recorded is right for nearly every image. Choose not applied when the points sit turned about the centre of the image, for example in the resin beside the charge. Some sessions record a scan rotation that the microscope did not apply. The choice is made for every image of the same day with the same recorded rotation. |
-| linked points only | Hides the yellow and grey points. |
+| rotation: as recorded, reversed, not applied | Shown for rotated scans. Some sessions record a scan rotation that the microscope did not apply; Modalyx finds these itself (see the note below) and sets not applied for them. Change the setting only when the points of a rotated image still sit turned about its centre, for example in the resin beside the charge. The choice is made for every image of the same day with the same recorded rotation, and is kept. |
+| linked points only | Ticked at the start. Shows the points that the image's position file names, and hides the yellow and grey ones. An image with no linked points (an overview, say) shows the points of its own session that fall in its field. Untick it to see every analysis whose stage position falls in the field, other sessions included. |
 | colour by phase | Colours the points by the phase they are named as, with the names and colours listed under the picture. A point named olivine that sits on glass then stands out. The shape still shows how the point was placed: circle linked, triangle in the field only, square another day. |
-| remove stray points, restore removed | Takes the yellow and grey points you have not confirmed off this image, or puts them back. The analyses stay in the project and on the other images, and Undo brings the points back as well. |
+| remove stray points, restore removed | Takes the yellow and grey points now shown that you have not confirmed off this image, or puts them back. The analyses stay in the project and on the other images, and Undo brings the points back as well. |
 | tool: pick, ruler, lasso | What the mouse does on the picture. pick selects a point and drags an enlarged picture; ruler and lasso are described under Measuring and selecting below. |
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
 | auto | Sets brightness and contrast so that the darkest and brightest 1 % of the picture reach black and white. Useful for flat, grey images in which the phases are hard to tell apart. |
@@ -385,7 +389,7 @@ Brightness and contrast change the display only. The image file is never altered
 
 A scale bar in the lower left corner of the picture gives the size of the field. Its length is a round number of micrometres (or millimetres) taken from the pixel size of the image, and it follows the zoom.
 
-> The scan rotation is read from the image's .txt sidecar; the .ipr file writes the same rotation with the opposite sign. The direction was checked against the instrument's own point screenshots and by matching close-up images to the overview of the same charge. In some sessions the recorded rotation was not applied by the microscope: when the points of a rotated image lie on the wrong grains, try not applied.
+> The scan rotation is read from the image's .txt sidecar. The direction was checked against the instrument's own point screenshots and by matching close-up images to the overview of the same charge. In some sessions the rotation in the .txt was not applied by the microscope. Modalyx recognises such a session in two ways: the .ipr file of one of its images gives a rotation of 0, or the marks the operator set by hand lie far from the stage positions with the rotation and close to them without it. Every image of that session with the same recorded rotation is then placed without the rotation. On such an image a hand-set mark is kept when it lies within 20 micrometres of the stage position; a mark further away, or a point that was never adjusted, is drawn at its stage position, where the beam was.
 
 ### Measuring and selecting
 
@@ -840,7 +844,7 @@ Sort by run name orders the rows, remove takes one out, and open loads that run'
 
 Save for Thermobar (CSV) writes one row per run for the Python package Thermobar (Wieser et al., 2022): the run, P in kbar and T in K from the run details, the melt as _Liq columns with Fe3Fet_Liq, and the first phase of each mineral Thermobar knows as _Ol, _Opx, _Cpx, _Gt, _Plag, _Kspar, _Amp and _Sp columns, with FeOt for total Fe. Read it with Thermobar's import_excel to pair the phases for thermometry and barometry. The Phases page has the same button for the open project.
 
-Under the table, the chart plots any column against the order in the table, or against temperature, pressure or duration. For these, Modalyx takes the first number in the text of the run detail and brings it to one unit.
+Under the table, the chart plots any column against the order in the table, against temperature, pressure or duration, or against the melt's MgO or the melt fraction of the fit. For the run details, Modalyx takes the first number in their text and brings it to one unit. A melt oxide against melt MgO is a Harker diagram of the liquid line of descent; against the melt fraction, how the melt changes as it is consumed.
 
 | Axis | Unit | Also understood |
 |---|---|---|
@@ -915,7 +919,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | No images are found | The pictures have no JEOL text file of the same name beside them, or that file has no stage position. |
 | Points are mirrored on the image | The instrument maps stage axes the other way. Use mirror X or mirror Y and compare landmarks. |
 | Points are named by the position file but fall outside the field | The stage was recalibrated between the image and the analyses, or the link refers to another image. Do not rely on that image. |
-| Many yellow or grey points on one image | Other samples were analysed at the same stage coordinates. Check the rotation first (section on the controls). Then press remove stray points, tick linked points only, or remove single points with the Delete key. |
+| Many yellow or grey points on one image | With linked points only unticked, every analysis whose stage position falls in the field is shown, and other samples were analysed at the same stage coordinates. Tick linked points only, press remove stray points, or remove single points with the Delete key. |
 | Glass is suggested as amphibole | The two overlap chemically. Check the texture and use Name ambiguous as glass. |
 | An analysis is red in Total rule | A nominally anhydrous mineral with a total outside 98.5 to 101.5 wt.%. Leave it out, or tick it and write the reason. |
 | Enter the starting composition | The Charge page has no composition for a starting material. |

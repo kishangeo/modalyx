@@ -6,6 +6,14 @@
   <meta name="author" content="Kishan Tiwari">
   <title>Modalyx</title>
   <link data-trunk rel="rust" data-bin="modalyx" data-wasm-opt="0">
+  <!-- Install and offline use (web/sw.js keeps a copy of the files; online the server's are always used). -->
+  <link data-trunk rel="copy-file" href="web/sw.js">
+  <link data-trunk rel="copy-file" href="web/manifest.json">
+  <link data-trunk rel="copy-file" href="web/icon-192.png">
+  <link data-trunk rel="copy-file" href="web/icon-512.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <meta name="theme-color" content="#131820">
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; }
     canvas { width: 100%; height: 100%; }
@@ -27,6 +35,7 @@
     // Capture: a script or preload that fails to load sends an error that does not bubble.
     addEventListener("error", failed, true);
     addEventListener("unhandledrejection", failed);
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   </script>
 </body>
 </html>

@@ -109,6 +109,13 @@ fn rehint(doc: &mut Doc) {
             im.rotation = r;
         }
     }
+    settle(doc);
+}
+
+/// Frames saved twice share their point lists, and a recorded rotation that was not applied is found (see `bse::settle`).
+fn settle(doc: &mut Doc) {
+    let spots: Vec<&Spot> = doc.spots.iter().map(|r| &r.spot).collect();
+    bse::settle(&mut doc.images, &spots);
 }
 
 fn hints(s: &Spot) -> Vec<(String, String)> {
@@ -309,7 +316,7 @@ impl Default for App {
             sel: None,
             zoom: 0.75,
             fit: true,
-            linked_only: false,
+            linked_only: true,
             by_phase: false,
             baseline: None,
             dark: true,
@@ -685,6 +692,7 @@ impl App {
             }
         }
         self.doc.images.sort_by(|a, b| a.name.cmp(&b.name));
+        settle(&mut self.doc);
         let n = self.doc.images.len();
         self.status += &format!(" {n} BSE image{} with calibration.", if n == 1 { "" } else { "s" });
     }
