@@ -1,3 +1,12 @@
+## 0.4.23
+
+- Phases: the number of analyses in a mean lists exactly those analyses. Before, it searched for the name of the phase, which also brought up the other populations and rows that mention it in a comment.
+- Phases: a mean says how many of its analyses are still to review, with a link to them, and when it should be built again because an analysis was included, excluded or renamed since.
+- Analyses: show all, beside the filter, clears the filters.
+- Images: the N and P keys go to the next and previous analysis to check.
+- Images: a photo that is missing because the session folder was moved, or because the browser restored the project without it, comes back when the folder is imported again.
+- In a short window the sidebar scrolls; before, the project actions were drawn over Manual and Methods.
+
 ## 0.4.22
 
 - Images: when the other rotation setting fits the photo better, a button beside the warning switches to it, for every image of that day with the same rotation.

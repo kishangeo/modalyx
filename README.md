@@ -24,7 +24,7 @@ The same session is built into the program: press Load demo session in the sideb
 
 ## Features
 
-- Import of JEOL session folders, CSV tables and Excel workbooks, including point tables from other microprobe software; a preview of how each column of a table is read before it is imported; phase suggestions from the RockMin ID mineral reference (Tiwari and Ghosh, 2026).
+- Import of JEOL session folders, CSV tables and Excel workbooks, including point tables from other microprobe software; a preview of how each column of a table is read before it is imported; phase suggestions from the mineral formula and the RockMin ID mineral reference (Tiwari and Ghosh, 2026).
 - Analyses table with sorting, filtering, multi-row selection, bulk naming, outlier flags and a chemistry chart.
 - Secondary standards: analyses named Standard stay out of the phase means and are compared with a reference composition (recovery and drift).
 - BSE image viewer with analysis points, scale bar, ruler, lasso selection, brightness and contrast.

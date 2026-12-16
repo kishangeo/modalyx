@@ -9,6 +9,7 @@ use egui_extras::{Column, TableBuilder};
 use mb_core::comp::NAMES;
 use mb_core::qc::{self, TotalFlag};
 use mb_core::{bse, formula};
+use std::collections::BTreeSet;
 
 pub(crate) const QUICK: [&str; 7] = ["All analyses", "Unassigned", "Ambiguous (mineral or glass)", "Outside the total rule", "Outliers and formula", "Included", "Excluded"];
 
@@ -35,6 +36,19 @@ pub(crate) fn to_review(spots: &[SpotRow]) -> Vec<usize> {
 /// The analysis does not fit the mineral formula of the phase it is named as.
 pub(crate) fn misfit(r: &SpotRow) -> bool {
     mb_core::mineral::warning(&r.phase, &r.spot.comp()).is_some()
+}
+
+/// Of the analyses behind a phase mean: those still to review, and whether the included analyses of that phase
+/// and population are no longer the ones it was built from.
+pub(crate) fn mean_state(spots: &[SpotRow], ids: &[String], review: &[usize]) -> (BTreeSet<String>, bool) {
+    let ids: BTreeSet<String> = ids.iter().cloned().collect();
+    let Some(first) = spots.iter().find(|r| ids.contains(&r.spot.id())) else { return Default::default() };
+    let now: BTreeSet<String> = spots
+        .iter()
+        .filter(|r| r.include && r.phase != "Unidentified" && r.phase == first.phase && r.population.trim() == first.population.trim())
+        .map(|r| r.spot.id())
+        .collect();
+    (review.iter().map(|&i| spots[i].spot.id()).filter(|id| ids.contains(id)).collect(), now != ids)
 }
 
 pub(crate) fn ambiguous(r: &SpotRow) -> bool {
@@ -230,8 +244,7 @@ impl App {
                 self.ask_build = false;
                 match a {
                     1 => {
-                        self.quick = 4;
-                        self.filter.clear();
+                        self.show_rows(4);
                         self.tab = Tab::Spots;
                     }
                     2 => self.build_means(),
@@ -372,7 +385,7 @@ impl App {
                     6 => !r.include,
                     _ => true,
                 };
-                pass && (needle.is_empty()
+                pass && self.only.as_ref().is_none_or(|o| o.1.contains(&r.spot.id())) && (needle.is_empty()
                     || [r.spot.id(), r.phase.clone(), r.population.clone(), r.spot.comment.clone(), r.reason.clone(), r.hint.first().map(|h| h.0.clone()).unwrap_or_default()]
                         .iter()
                         .any(|s| s.to_lowercase().contains(&needle)))
@@ -470,9 +483,13 @@ impl App {
                     crate::theme::pick(ui, &mut self.quick, k, *name);
                 }
             });
-            ui.label(RichText::new(format!("showing {} of {n}", view.len())).color(c.weak));
+            let only = self.only.as_ref().map_or(String::new(), |o| format!(": {}", o.0));
+            ui.label(RichText::new(format!("showing {} of {n}{only}", view.len())).color(c.weak));
+            if (self.only.is_some() || !self.filter.is_empty() || self.quick != 0) && theme::link(ui, "show all").on_hover_text("Clears the filters.").clicked() {
+                self.show_rows(0);
+            }
             if n_out > 0 && self.quick != 4 && theme::link(ui, format!("show the {n_out} to review")).clicked() {
-                (self.quick, self.filter) = (4, String::new());
+                self.show_rows(4);
             }
         });
         self.bulk_bar(ui, "Click a row to select it; Ctrl-click adds, Shift-click selects a range. Keys: Up/Down move, Space includes or excludes, A takes the suggestion, N goes to the next to review, I opens the image.");

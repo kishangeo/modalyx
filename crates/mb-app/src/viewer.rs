@@ -35,6 +35,8 @@ fn load(path: &str) -> Result<([usize; 2], Vec<u8>), String> {
         include_bytes!("../../../examples/demo_session/image001.png").to_vec()
     } else if let Some(b) = PICTURES.with(|m| m.borrow().get(path).cloned()) {
         b
+    } else if path.starts_with(KEPT) {
+        return Err("The browser keeps the project but not its photos. Import the session folder again to see this one; names, notes and decisions stay as they are.".into());
     } else {
         std::fs::read(path).map_err(|e| format!("Cannot show {path}: {e}"))?
     };
@@ -498,10 +500,14 @@ impl App {
                 ui.label(if open == odd.len() { format!("  to check ({open})") } else { format!("  to check ({}, {open} to review)", odd.len()) })
                     .on_hover_text("Analyses that stand apart from the others of their phase or do not fit its formula. To review: still included and without a Reason / note, as counted on the Analyses page.");
                 let mut step = None;
-                if crate::theme::link(ui, "\u{25c0} previous").clicked() {
+                // N and P do the same, unless a text field has the keys.
+                let typing = ui.ctx().wants_keyboard_input();
+                let key = |k| !typing && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+                let (n, p) = (key(egui::Key::N), key(egui::Key::P));
+                if crate::theme::link(ui, "\u{25c0} previous").on_hover_text("P key").clicked() || p {
                     step = Some(false);
                 }
-                if crate::theme::link(ui, "next \u{25b6}").clicked() {
+                if crate::theme::link(ui, "next \u{25b6}").on_hover_text("N key").clicked() || n {
                     step = Some(true);
                 }
                 if let Some(forward) = step {

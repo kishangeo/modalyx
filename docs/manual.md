@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.22_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.23_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -101,6 +101,7 @@ Once the project has a file, the title bar of the window shows its name, with an
 | Ctrl+Y or Ctrl+Shift+Z | Redo. |
 | Delete | On the Images page: remove the selected point, or every point of a lasso selection, from the image shown. |
 | Up, Down, Space, A, N, I | On the Analyses page, when no box is being typed in: move through the rows, include or exclude, take the suggestion, go to the next analysis to review, open its image (section 5). |
+| N, P | On the Images page, when no box is being typed in: the next or previous analysis to check (section 6). |
 | Ctrl+Enter | Calculate and open the Mass balance page. |
 | Ctrl+1 to Ctrl+6 | Go to Analyses, Images, Phases, Charge, Mass balance, Run series. |
 | F1 | Open this manual. |
@@ -229,8 +230,8 @@ For a quick pass through many analyses, the keyboard works on the rows shown, as
 |---|---|
 | Up, Down | Select the row above or below; the table scrolls to it. |
 | Space | Include or exclude the selected rows (all of them included: all excluded; otherwise all included). |
-| A | Name the selected rows as their suggestion (RockMin ID). |
-| N | Go to the next analysis to review: unnamed, ambiguous between mineral and glass, or an included outlier without a Reason / note. |
+| A | Name the selected rows as their suggestion. |
+| N | Go to the next analysis to review: unnamed, ambiguous between mineral and glass, or an included outlier or formula misfit without a Reason / note. |
 | I | Open the image of the selected analysis on the Images page. |
 
 Click a column title to sort the table by that column. Click again to reverse the order, and a third time to return to the order of import. A small arrow beside the title shows the direction.
@@ -246,7 +247,7 @@ The filter box above the table keeps the rows whose sample name, phase, suggesti
 | Outliers and formula | Rows with an entry in Outlier / formula. The link beside the list, for example "show the 4 to review", chooses it. |
 | Included, Excluded | Rows with or without the Use tick. |
 
-The line above the table says how many rows are shown. Filtering and sorting change only what you see: every analysis stays in the project.
+The line above the table says how many rows are shown; show all beside it clears the filters. Filtering and sorting change only what you see: every analysis stays in the project.
 
 Click a row to select it. Ctrl-click adds a row to the selection or takes it out. Shift-click selects every row from the last one clicked to this one. A selected row that a filter then hides leaves the selection, so the bar acts only on rows that are shown. With rows selected, a bar appears above the table. Analyses can also be selected on a BSE image with the lasso (section 6).
 
@@ -432,7 +433,7 @@ Read it with care. Melts are left out, because quench crystals are finer than th
 | brightness and contrast | Change how the picture is shown: contrast stretches the grey levels about mid-grey, brightness shifts them. |
 | auto | Sets brightness and contrast so that the darkest and brightest 1 % of the picture reach black and white. Useful for flat, grey images in which the phases are hard to tell apart. |
 | reset | Returns to the picture as stored. |
-| outliers: previous, next | Shown when analyses are flagged as outliers (section 5). The number counts all flagged analyses; "to review" beside it counts those still included and without a Reason / note, as on the Analyses page. Each press selects the next flagged analysis and shows the image it lies on, so every one can be judged where it sits. The status bar names the analysis and the oxide that sets it apart. |
+| to check: previous, next | Shown when analyses are outliers or do not fit the formula of their phase (section 5). The N and P keys do the same. The number counts all flagged analyses; "to review" beside it counts those still included and without a Reason / note, as on the Analyses page. Each press selects the next flagged analysis and shows the image it lies on, so every one can be judged where it sits. The status bar names the analysis and what sets it apart. |
 | Save annotated image: SVG, PNG | Writes the whole image with everything drawn on it (see below). |
 
 Brightness and contrast change the display only. The image file is never altered, and the settings are not part of the project.
@@ -494,7 +495,7 @@ The Phases page holds one column per phase. These compositions are what the mass
 | Melt (Fe/Mg reference) | Selects the one phase that serves as the melt for Fe restoration. |
 | Restore Fe | Whether lost iron is given back to this phase in the restoration. |
 | Target k | Optional. Fixes the ratio (FeOT/MgO of the phase) / (FeOT/MgO of the melt) instead of taking it from the measured compositions. |
-| Analyses (n) | The number of analyses in the mean, or entered for a typed composition. Hover to list the points; click to see them on the Analyses page. |
+| Analyses (n) | The number of analyses in the mean, or entered for a typed composition. Hover to list the points; click to see exactly these on the Analyses page. "2 to review" under the number means that two of them are outliers or formula misfits without a Reason / note: click it to list them. "build again" means that the included analyses of the phase have changed since the mean was built: press Build phase means on the Analyses page. |
 | Minor analytes | Shown when the analyses hold oxides outside the fourteen components, such as NiO: the mean, the standard deviation and the number of analyses of each ("not detected" where every analysis reports zero). They are reported here, in the CSV report and on the Final sheet of the workbook. In the balance they stay together in Other, unless one is given a row of its own. |
 | NiO (own row), and others | One row for every minor oxide that has its own balance row (section 8). Build phase means fills it from the analyses; for a phase entered by hand, type the value. The amount is part of Other. |
 | SiO2 ... CO2 | The composition in wt.%. Hover over a value to see its standard deviation. |
@@ -976,6 +977,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | No images are found | The pictures have no JEOL text file of the same name beside them, or that file has no stage position. |
 | Points are mirrored on the image | The instrument maps stage axes the other way. Use mirror X or mirror Y and compare landmarks. |
 | Points are named by the position file but fall outside the field | The stage was recalibrated between the image and the analyses, or the link refers to another image. Do not rely on that image. |
+| The photo of an image is missing | The project keeps the place of each photo, not the photo. It is missing when the session folder was moved, or when the browser version restored the project of the last visit. Import the session folder again: analyses already present are skipped, and names, notes and decisions stay. |
 | Many yellow or grey points on one image | With linked points only unticked, every analysis whose stage position falls in the field is shown, and other samples were analysed at the same stage coordinates. Tick linked points only, press remove stray points, or remove single points with the Delete key. |
 | Glass is suggested as amphibole | The two overlap chemically. Check the texture and use Name ambiguous as glass. |
 | An analysis is red in Total rule | A nominally anhydrous mineral with a total outside 98.5 to 101.5 wt.%. Leave it out, or tick it and write the reason. |

@@ -213,7 +213,7 @@ fn copy_button(ui: &mut egui::Ui, fmt: &mut usize, label: &str, hover: &str) -> 
 }
 
 /// Every keyboard shortcut, for the ? list; the manual's table says the same.
-const KEYS: [(&str, &str); 12] = [
+const KEYS: [(&str, &str); 13] = [
     ("Ctrl+S", "Save the project"),
     ("Ctrl+Shift+S", "Save as"),
     ("Ctrl+O", "Open a project"),
@@ -225,6 +225,7 @@ const KEYS: [(&str, &str); 12] = [
     ("?", "This list"),
     ("Up, Down", "Analyses: select the row above or below"),
     ("Space, A, N, I", "Analyses: include or exclude, take the suggestion, next to review, open the image"),
+    ("N, P", "Images: next or previous analysis to check"),
     ("Delete", "Images: remove the selected point, or the lasso selection"),
 ];
 
@@ -261,6 +262,8 @@ struct App {
     /// Analyses page: text and quick filter, sort column, selected rows, last row clicked, chart.
     filter: String,
     quick: usize,
+    /// Only the analyses with these ids, and what they are: set from a phase mean.
+    only: Option<(String, std::collections::BTreeSet<String>)>,
     sort: Option<(spots::Key, bool)>,
     picked: std::collections::BTreeSet<usize>,
     anchor: Option<usize>,
@@ -352,6 +355,7 @@ impl Default for App {
             shots: Default::default(),
             filter: String::new(),
             quick: 0,
+            only: None,
             sort: None,
             picked: Default::default(),
             anchor: None,
@@ -457,7 +461,12 @@ impl App {
     fn fresh_view(&mut self) {
         self.picked.clear();
         self.anchor = None;
-        self.quick = 0;
+        self.show_rows(0);
+    }
+
+    /// The rows of one quick filter on the Analyses page, with every other filter cleared.
+    fn show_rows(&mut self, quick: usize) {
+        (self.quick, self.only) = (quick, None);
         self.filter.clear();
     }
 
@@ -713,11 +722,14 @@ impl App {
     fn add_images(&mut self, new: Vec<bse::Image>) {
         for im in new {
             // The same picture reached twice (the built-in demo, then its folder): same name, time and position.
-            let same = |o: &bse::Image| o.path == im.path || (o.name == im.name && o.time == im.time && o.stage == im.stage && o.pixel_um == im.pixel_um);
-            if !self.doc.images.iter().any(same) {
-                self.doc.images.push(im);
+            // The new path counts: the file may have moved, or the project was restored without its photos.
+            let same = |o: &&mut bse::Image| o.path == im.path || (o.name == im.name && o.time == im.time && o.stage == im.stage && o.pixel_um == im.pixel_um);
+            match self.doc.images.iter_mut().find(same) {
+                Some(o) => o.path = im.path,
+                None => self.doc.images.push(im),
             }
         }
+        self.tex = None;
         self.doc.images.sort_by(|a, b| a.name.cmp(&b.name));
         settle(&mut self.doc);
         let n = self.doc.images.len();
@@ -746,6 +758,7 @@ impl App {
             });
             added += 1;
         }
+        self.only = None;
         self.status = format!("Imported {added} analyses; skipped {dup} already present.");
     }
 
@@ -921,7 +934,7 @@ impl App {
         ui.label(theme::sci_job("Compositions in wt.%. Enter FeOT as total iron (FeO + 0.89981 \u{d7} Fe2O3). Leave H2O and CO2 at zero when they were not measured and use the dry basis; a fluid can be entered as its own phase.", 13.0, theme::pal(ui).weak, false));
         ui.add_space(4.0);
         let mut remove = None;
-        let mut list = None;
+        let mut list: Option<(String, std::collections::BTreeSet<String>)> = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             theme::card(ui, "", |ui| { egui::Grid::new("phases").striped(true).show(ui, |ui| {
                 ui.strong("Name");
@@ -972,12 +985,29 @@ impl App {
                 }
                 ui.end_row();
                 ui.strong("Analyses (n)");
+                let review = spots::to_review(&self.doc.spots);
                 for e in &p.phases {
                     if e.spots.is_empty() {
                         ui.label("entered");
-                    } else if theme::link(ui, e.spots.len().to_string()).on_hover_text(format!("Click to list them on the Analyses page.\n{}", e.spot_ids.join(", "))).clicked() {
-                        list = e.spot_ids.first().cloned();
+                        continue;
                     }
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if theme::link(ui, e.spots.len().to_string()).on_hover_text(format!("Click to list them on the Analyses page.\n{}", e.spot_ids.join(", "))).clicked() {
+                            list = Some((format!("the analyses in the mean {}", e.phase.name), e.spot_ids.iter().cloned().collect()));
+                        }
+                        let (open, changed) = spots::mean_state(&self.doc.spots, &e.spot_ids, &review);
+                        let warn = ui.visuals().warn_fg_color;
+                        if !open.is_empty() {
+                            let tip = format!("In this mean, but apart from the other analyses of the phase or off its formula, and without a Reason / note. Click to list them.\n{}", open.iter().cloned().collect::<Vec<_>>().join(", "));
+                            if ui.add(egui::Button::new(egui::RichText::new(format!("{} to review", open.len())).color(warn)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
+                                list = Some((format!("to review in the mean {}", e.phase.name), open));
+                            }
+                        }
+                        if changed {
+                            ui.colored_label(warn, "build again").on_hover_text("The included analyses of this phase are no longer the ones in this mean. Press Build phase means on the Analyses page to bring it up to date.");
+                        }
+                    });
                 }
                 ui.end_row();
                 for i in 0..N {
@@ -1062,9 +1092,13 @@ impl App {
                 m => m,
             };
         }
-        // By the name the analyses carry: the type of the mean may have been changed since.
-        if let Some(r) = list.and_then(|id| self.doc.spots.iter().find(|r| r.spot.id() == id)) {
-            (self.filter, self.quick, self.tab) = (r.phase.clone(), 0, Tab::Spots);
+        if let Some((what, ids)) = list {
+            if self.doc.spots.iter().any(|r| ids.contains(&r.spot.id())) {
+                self.show_rows(0);
+                (self.only, self.tab) = (Some((what, ids)), Tab::Spots);
+            } else {
+                self.status = "The analyses of this mean are no longer in the project.".into();
+            }
         }
     }
 
@@ -1881,7 +1915,7 @@ fn ui_about(ui: &mut egui::Ui) {
     head(ui, "Layered and sandwich charges");
     text(ui, "The whole-charge bulk sums the weighed component masses before normalising. Unknown load fractions are solved jointly with the yields and reported with their feasible range.");
     head(ui, "Phase suggestions and the total rule");
-    text(ui, "Each analysis is compared with percentile bands from the RockMin ID mineral reference (rockminid.github.io), plus a cation-sum check; when the suggestions are used, cite Tiwari & Ghosh (2026). Nominally anhydrous minerals need a total of 98.5\u{2013}101.5 wt.% inclusive, as reported; hydrous and carbonate minerals, melts and fluids have no total threshold.");
+    text(ui, "The cations of each analysis are compared with the sites of each mineral formula first; what is left is ranked by the percentile bands of the RockMin ID mineral reference (rockminid.github.io). When the suggestions are used, cite Tiwari & Ghosh (2026). Nominally anhydrous minerals need a total of 98.5\u{2013}101.5 wt.% inclusive, as reported; hydrous and carbonate minerals, melts and fluids have no total threshold.");
     head(ui, "Monte Carlo");
     text(ui, "Phase means are resampled from their analyses; the starting bulk is varied with the entered standard deviations of the starting compositions and of the weighed masses. The intervals carry these scatters only, not systematic errors.");
     head(ui, "Sources");
@@ -2187,7 +2221,7 @@ impl eframe::App for App {
         let width = if narrow { ctx.screen_rect().width() } else { 236.0 };
         egui::SidePanel::left("nav").exact_width(width).resizable(false).frame(egui::Frame::new().fill(c.panel).inner_margin(egui::Margin::same(14))).show_animated(ctx, !narrow || self.menu, |ui| {
           // Scrolls when the window is too short for the workflow list and the project actions together.
-          let h = ui.available_height().max(660.0);
+          let h = ui.available_height().max(760.0);
           egui::ScrollArea::vertical().show(ui, |ui| ui.allocate_ui(egui::vec2(ui.available_width(), h), |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
@@ -2523,6 +2557,10 @@ mod tests {
     fn comments_name_the_demo_phases_and_the_two_bad_points_are_caught() {
         let mut app = App::default();
         app.demo();
+        // The session folder imported again, from another place: no second image, and the photo is read from there.
+        let moved = bse::Image { path: "elsewhere/image001.png".into(), ..app.doc.images[0].clone() };
+        app.add_images(vec![moved]);
+        assert_eq!((app.doc.images.len(), app.doc.images[0].path.as_str()), (1, "elsewhere/image001.png"));
         for r in &mut app.doc.spots {
             if let Some(h) = r.hint.first().map(|h| h.0.clone()) {
                 assign(r, &h);
@@ -2550,6 +2588,17 @@ mod tests {
             }
         }
         app.build_means();
+        // Every mean knows its analyses to review, and that it is out of date once one of them is excluded.
+        let state = |app: &App| {
+            let review = spots::to_review(&app.doc.spots);
+            app.doc.project.phases.iter().filter(|e| !e.spots.is_empty()).map(|e| spots::mean_state(&app.doc.spots, &e.spot_ids, &review)).map(|(o, c)| (o.len(), c)).collect::<Vec<_>>()
+        };
+        let built = state(&app);
+        assert!(built.iter().all(|s| !s.1) && built.iter().map(|s| s.0).sum::<usize>() == spots::to_review(&app.doc.spots).len(), "{built:?}");
+        let odd = spots::to_review(&app.doc.spots)[0];
+        app.doc.spots[odd].include = false;
+        assert_eq!(state(&app).iter().filter(|s| s.1).count(), 1);
+        app.doc.spots[odd].include = true;
         let p = &mut app.doc.project;
         let before = project::run(p, false);
         p.spec.extra.push(mb_core::balance::Extra { name: "NiO".into(), fit: true, scale: 1.0, bulk: 0.0, phases: vec![], spread: vec![] });
