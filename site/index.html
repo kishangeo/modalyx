@@ -41,7 +41,7 @@
     <a class="btn ghost" href="manual.html">Read the manual</a>
     <a class="btn ghost" href="modalyx-manual.pdf" download>Manual as PDF</a>
   </div>
-  <p class="note">Version <!--version-->0.4.25<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer and works offline after the first visit; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.26<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer and works offline after the first visit; no data are uploaded.</p>
   <div class="tabs" role="tablist" aria-label="Pages of Modalyx">
     <button role="tab" aria-selected="true" data-src="img/07-results.png" data-alt="The mass balance page of Modalyx with five fits side by side">Mass balance</button>
     <button role="tab" aria-selected="false" data-src="img/04-images.png" data-alt="BSE image with the analysis points and their phases">BSE images</button>
@@ -130,17 +130,17 @@
   <details class="sums"><summary>SHA-256 checksums of the downloads</summary>
   <p>To check that a download arrived whole: <code>certutil -hashfile modalyx-setup.exe SHA256</code> on Windows, <code>shasum -a 256 modalyx-macos.dmg</code> on macOS, <code>sha256sum modalyx-linux.deb</code> on Linux.</p>
   <pre><!--sums-->
-405902416fee7413f71ea5971bc91216dfbd5f3b335bb2f643ad1fac27a1d09d  modalyx-setup.exe
-0fe69d0cefc016a92c87870ae9e09e8d02fc0e2fbaf5d2d752e99194f6acc04a  modalyx-macos.dmg
-702cade0fd51087dee5345d138186823934de04adb6274dcf91d8a4d2eddf078  modalyx-linux.deb
-aaa2233e973624a2afa019d93be4e3056f6320f276a49d4125a8d38a240fec42  modalyx-linux.tar.gz
+438828a32b5165222216ef4086e74ccc5536f8cfe36b77075bcf4e8dc198ee98  modalyx-setup.exe
+570c2e7d2c19eca48aa5aebd4edfa93f1a2675f87523882c84a2e3db0587f14e  modalyx-macos.dmg
+14e90b752642c5895b68bdf401325963012347254d8685727c36142a31f225e6  modalyx-linux.deb
+5b0aa560f3c2e35cd081f4d37eacb6e8d83f7d9757f56c05d1b484bf8fc01fb9  modalyx-linux.tar.gz
 <!--/sums--></pre></details>
   <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>. Or <a href="app/?demo=1">open the demo in the browser</a> straight away.</p>
 </div></section>
 
 <section id="news"><div class="wrap">
   <h2>What's new</h2>
-  <p class="sub">The current version is <!--version-->0.4.25<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
+  <p class="sub">The current version is <!--version-->0.4.26<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
   <div class="news"><!--news-->
 <h3>Version 0.4.26</h3><ul><li>Open table: element wt.% columns (Si wt%, Si(Mass%) ...) are converted to oxides, all Fe as FeO, when the table has no oxide columns; the factor of each column is shown before the import. Bare element symbols are still not read, since they may hold atom % or cations.</li><li>Mass balance: with load fractions solved from the chemistry, the weighting check solves them again with its scales, so that their share of the change is in the note.</li><li>Run series: the labels of the P-T diagram sit above their markers, clear of the grid line of a round pressure.</li></ul>
 <h3>Version 0.4.25</h3><ul><li>Fit RMSE: oxides that are zero in the starting material and in every phase are no longer counted, since they fit exactly whatever the proportions and only made the RMSE smaller. RMSE values are therefore somewhat higher than before (for example 0.235 instead of 0.200 wt.% with 8 of 11 oxides carrying information); the proportions and the Fe deficit do not change. The number of oxides beside the RMSE counts the same oxides.</li><li>Mass balance: the fit that feeds the headline is repeated with every oxide weighted by 1 % of its loaded amount; when a phase changes by more than 5 wt.%, a note under the comparison table gives both values.</li><li>Manual and tests: the nine runs of the MassBalanceCal tutorial are recalculated; the proportions agree within 0.004 with the same phases and within 0.015 when iron is left out for the Fe deficit.</li></ul>
@@ -149,16 +149,16 @@ aaa2233e973624a2afa019d93be4e3056f6320f276a49d4125a8d38a240fec42  modalyx-linux.
 
 <section id="cite"><div class="wrap">
   <h2>Cite Modalyx</h2>
-  <p><a href="https://doi.org/10.5281/zenodo.25324154"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25324154.svg" alt="DOI 10.5281/zenodo.25324154" height="20"></a></p>
-  <blockquote class="cite">Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges (Version 0.4.25) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25324154">doi:10.5281/zenodo.25324154</a></blockquote>
+  <p><a href="https://doi.org/10.5281/zenodo.25337587"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25337587.svg" alt="DOI 10.5281/zenodo.25337587" height="20"></a></p>
+  <blockquote class="cite">Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges (Version 0.4.26) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.25337587">doi:10.5281/zenodo.25337587</a></blockquote>
   <details><summary>BibTeX</summary><pre>@software{tiwari_modalyx,
   author    = {Tiwari, Kishan},
   title     = {Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges},
   year      = {2026},
-  version   = {<!--version-->0.4.25<!--/version-->},
+  version   = {<!--version-->0.4.26<!--/version-->},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.25324154},
-  url       = {https://doi.org/10.5281/zenodo.25324154}
+  doi       = {10.5281/zenodo.25337587},
+  url       = {https://doi.org/10.5281/zenodo.25337587}
 }</pre></details>
   <p class="sub">That DOI is this version; <a href="https://doi.org/10.5281/zenodo.24786204">10.5281/zenodo.24786204</a> always points to the newest version.</p>
   <h2>Method, checks and sources</h2>
