@@ -378,7 +378,7 @@ impl App {
                 ui.label("Drop a JEOL session folder on this window, or press Import JEOL session folder.");
                 #[cfg(target_arch = "wasm32")]
                 ui.label("Press Import JEOL session folder and choose the session folder; the files are read in this browser and never leave the computer.");
-                ui.label("Every *_QNT folder below it is read, together with its BSE images and point positions. A CSV or Excel table (JEOL, Cameca or any table whose header names the oxides) opens with Open table.");
+                ui.label("Every *_QNT folder below it is read, together with its BSE images and point positions. A CSV or Excel table (JEOL, Cameca or any table whose header names the oxides, or the elements in wt.%) opens with Open table.");
                 ui.add_space(6.0);
                 for (n, t) in [
                     ("1", "Name the phase of each analysis: accept the suggestion or choose from the list."),

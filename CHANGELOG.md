@@ -1,3 +1,9 @@
+## 0.4.26
+
+- Open table: element wt.% columns (Si wt%, Si(Mass%) ...) are converted to oxides, all Fe as FeO, when the table has no oxide columns; the factor of each column is shown before the import. Bare element symbols are still not read, since they may hold atom % or cations.
+- Mass balance: with load fractions solved from the chemistry, the weighting check solves them again with its scales, so that their share of the change is in the note.
+- Run series: the labels of the P-T diagram sit above their markers, clear of the grid line of a round pressure.
+
 ## 0.4.25
 
 - Fit RMSE: oxides that are zero in the starting material and in every phase are no longer counted, since they fit exactly whatever the proportions and only made the RMSE smaller. RMSE values are therefore somewhat higher than before (for example 0.235 instead of 0.200 wt.% with 8 of 11 oxides carrying information); the proportions and the Fe deficit do not change. The number of oxides beside the RMSE counts the same oxides.

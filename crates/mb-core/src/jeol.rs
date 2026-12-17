@@ -131,6 +131,28 @@ pub fn parse_qnt(elem: &str, wt: &str, stg: Option<&str>, summary: Option<&str>,
     spots
 }
 
+/// Units of a weight-percent column.
+const MASS: [&str; 9] = ["(Mass%)", "(mass%)", "(wt%)", "(wt.%)", "(Wt%)", "wt.%", "wt%", "Wt%", "WT%"];
+
+/// An element wt.% column as its oxide: (oxide, oxide wt.% per element wt.%), all Fe as FeO.
+/// Only with a mass unit, so that atom %, cations per formula unit and k-ratios under bare element names are never read as weights.
+fn element(header: &str) -> Option<(&'static str, f64)> {
+    const F: [(&str, &str, f64); 14] = [
+        ("Si", "SiO2", 2.13931), ("Ti", "TiO2", 1.66848), ("Al", "Al2O3", 1.88944), ("Cr", "Cr2O3", 1.46154), ("Fe", "FeO", 1.28649),
+        ("Mn", "MnO", 1.29122), ("Mg", "MgO", 1.65826), ("Ca", "CaO", 1.39920), ("Na", "Na2O", 1.34796), ("K", "K2O", 1.20460),
+        ("P", "P2O5", 2.29133), ("Ni", "NiO", 1.27259), ("Ba", "BaO", 1.11650), ("Sr", "SrO", 1.18260),
+    ];
+    let n = header.trim();
+    let n = MASS.iter().find_map(|u| n.strip_suffix(u))?.trim();
+    F.iter().find(|e| e.0 == n).map(|e| (e.1, e.2))
+}
+
+/// A header row without any oxide column: its element wt.% columns are converted to oxides.
+/// Beside oxide columns they are left out, as they would count twice.
+fn elements_only(h: &[String]) -> bool {
+    !h.iter().any(|c| analyte(c).is_some_and(|a| a.contains('O')))
+}
+
 /// The analyte named by a column header, or None when the column is not an oxide wt.% column.
 /// Taken: an oxide formula (SiO2, Fe2O3, H2O ...), total-iron spellings, and F, Cl, S;
 /// a wt.% unit after the name is allowed. Element wt.%, atom %, k-ratios, beam and
@@ -138,7 +160,7 @@ pub fn parse_qnt(elem: &str, wt: &str, stg: Option<&str>, summary: Option<&str>,
 fn analyte(header: &str) -> Option<&str> {
     let mut n = header.trim();
     n = n.strip_prefix("Oxide ").unwrap_or(n);
-    for unit in ["(Mass%)", "(mass%)", "(wt%)", "(wt.%)", "(Wt%)", "wt.%", "wt%", "Wt%", "WT%"] {
+    for unit in MASS {
         n = n.strip_suffix(unit).unwrap_or(n).trim();
     }
     if matches!(n.to_ascii_lowercase().as_str(), "feo*" | "feot" | "feo(t)" | "fe2o3t" | "fe2o3(t)" | "f" | "cl" | "s") {
@@ -177,13 +199,15 @@ enum Col {
     Total,
     Stage(usize),
     Beam,
-    Oxide(String),
+    /// Analyte and the factor its values are multiplied by (1 for an oxide, the oxide factor for an element).
+    Oxide(String, f64),
     Ignored,
 }
 
 /// `mass_only`: a table with `(Mass%)` headers (a JEOL `*_all.csv`), where only those columns are oxide wt.%;
 /// point, sample, total, time and stage columns carry no unit there and are read as in any table.
-fn column(header: &str, mass_only: bool) -> Col {
+/// `elements`: the header row has no oxide column, so element wt.% columns are read as oxides.
+fn column(header: &str, mass_only: bool, elements: bool) -> Col {
     let lower = header.to_ascii_lowercase();
     // Spaces do not matter: "DataSet / Point" and "Sample Name" are the same columns.
     match lower.trim_end_matches("(mass%)").replace(' ', "").as_str() {
@@ -198,7 +222,10 @@ fn column(header: &str, mass_only: bool) -> Col {
         "z" => Col::Stage(2),
         s if ["beam", "probe", "spot"].iter().any(|b| s.starts_with(b)) && ["diam", "size"].iter().any(|d| s.contains(d)) => Col::Beam,
         _ if mass_only && !header.ends_with("(Mass%)") => Col::Ignored,
-        _ => analyte(header).map_or(Col::Ignored, |a| Col::Oxide(a.to_string())),
+        _ => match element(header).filter(|_| elements) {
+            Some((ox, k)) => Col::Oxide(ox.to_string(), k),
+            None => analyte(header).map_or(Col::Ignored, |a| Col::Oxide(a.to_string(), 1.0)),
+        },
     }
 }
 
@@ -221,7 +248,7 @@ fn separator(text: &str) -> char {
 }
 
 fn is_header(f: &[String]) -> bool {
-    f.iter().any(|c| c.to_ascii_lowercase().starts_with("sio2"))
+    f.iter().any(|c| c.to_ascii_lowercase().starts_with("sio2") || element(c).is_some_and(|e| e.0 == "SiO2"))
 }
 
 /// The columns of every header row of a table and what `parse_table` reads each as
@@ -231,8 +258,9 @@ pub fn table_columns(text: &str) -> Vec<(String, String)> {
     let sep = separator(text);
     for h in text.lines().map(|l| cells(l, sep)).filter(|f| is_header(f)) {
         let mass_only = h.iter().any(|c| c.ends_with("(Mass%)"));
+        let elements = elements_only(&h);
         for name in h.iter().filter(|n| !n.is_empty()) {
-            let role = match column(name, mass_only) {
+            let role = match column(name, mass_only, elements) {
                 Col::No => "point number".to_string(),
                 Col::Comment => "comment".into(),
                 Col::Sample => "sample name".into(),
@@ -241,7 +269,8 @@ pub fn table_columns(text: &str) -> Vec<(String, String)> {
                 Col::Total => "reported total".into(),
                 Col::Stage(k) => format!("stage {} (mm; values above 1000 are taken as \u{b5}m)", ["X", "Y", "Z"][k]),
                 Col::Beam => "beam diameter (\u{b5}m)".into(),
-                Col::Oxide(a) => format!("{a} (wt.%)"),
+                Col::Oxide(a, k) if k != 1.0 => format!("{a} (wt.%, element wt.% \u{d7} {k})"),
+                Col::Oxide(a, _) => format!("{a} (wt.%)"),
                 Col::Ignored => String::new(),
             };
             if !out.iter().any(|o| o.0 == *name) {
@@ -282,11 +311,12 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
             continue;
         }
         let mass_only = h.iter().any(|c| c.ends_with("(Mass%)"));
+        let elements = elements_only(h);
         let mut s = Spot { group: group.clone(), sample: sample.clone(), source: source.to_string(), ..Default::default() };
         let mut xyz = [f64::NAN; 3];
         for (name, cell) in h.iter().zip(&f) {
             let num = crate::comp::number(cell);
-            match column(name, mass_only) {
+            match column(name, mass_only, elements) {
                 Col::No => s.no = cell.parse().unwrap_or(spots.len() as u32 + 1),
                 Col::Comment => s.comment = cell.clone(),
                 Col::Sample if !cell.is_empty() => s.sample = cell.clone(),
@@ -295,9 +325,9 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
                 Col::Total => s.total = num.unwrap_or(f64::NAN),
                 Col::Stage(k) => xyz[k] = num.unwrap_or(f64::NAN),
                 Col::Beam => s.beam_um = num.filter(|d| *d > 0.0),
-                Col::Oxide(a) => {
+                Col::Oxide(a, k) => {
                     if let Some(v) = num {
-                        s.oxides.push((a, v));
+                        s.oxides.push((a, v * k));
                     } else if !below_detection(cell) {
                         s.unread.push(format!("{a} \"{cell}\""));
                     }
@@ -378,6 +408,18 @@ mod tests {
         assert_eq!((s[0].comment.as_str(), s[0].oxides[0].1, s[0].total, s[0].stage), ("ol, core", 39.62, 99.43, Some([12.345, 20.11, 0.055])));
         let s = parse_table("Point,Comment,SiO2,MgO,FeO\n1,\"ol; core, rim\",40,45,15\n", "t");
         assert_eq!((s[0].comment.as_str(), s[0].oxides[0].1), ("ol; core, rim", 40.0));
+    }
+
+    #[test]
+    fn element_columns_are_read_as_oxides() {
+        let t = "Point,Comment,Si wt%,Mg wt%,Fe wt%,O wt%,Si At%,Total\n1,ol,18.71,26.84,11.89,42.56,14.3,100.0\n";
+        let s = parse_table(t, "t");
+        let c = s[0].comp();
+        assert!((c[0] - 40.03).abs() < 0.01 && (c[6] - 44.51).abs() < 0.01 && (c[crate::comp::FE] - 15.30).abs() < 0.01 && s[0].total == 100.0, "{c:?}");
+        assert!(table_columns(t).iter().any(|c| c.0 == "Fe wt%" && c.1.starts_with("FeO (wt.%, element")));
+        // Beside oxides an element column is left out; a bare symbol is never read as a weight.
+        assert_eq!(parse_table("Point,SiO2,MgO,FeO,Si wt%\n1,40,45,15,18.7\n", "t")[0].oxides.len(), 3);
+        assert!(parse_table("Point,Si,Mg,Fe\n1,1.0,1.8,0.2\n", "t").is_empty());
     }
 
     #[test]

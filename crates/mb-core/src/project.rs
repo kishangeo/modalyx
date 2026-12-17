@@ -195,11 +195,14 @@ pub fn run(p: &Project, with_mc: bool) -> Results {
     }
     // Weighting check on the reported fit: each oxide weighted by 1 % of its loaded amount (at least 0.01).
     let rel = Spec { scale: std::array::from_fn(|i| if p.spec.scale[i] > 0.0 { (0.01 * bulk[i]).max(0.01) } else { 0.0 }), ..p.spec.clone() };
-    if let (Some((_, Ok(f))), Ok(g)) = (out.fits.iter_mut().find(|(m, _)| *m == p.source), fit(&bulk, &phases, &rel, p.source)) {
+    // Solved load fractions depend on the weighting as well: they are solved again with it.
+    let rel_bulk = if unknown { joint(&p.charge, &phases, &rel, p.joint_tol).map(|j| j.bulk) } else { Ok(bulk) };
+    if let (Some((_, Ok(f))), Ok(g)) = (out.fits.iter_mut().find(|(m, _)| *m == p.source), rel_bulk.and_then(|b| fit(&b, &phases, &rel, p.source))) {
         if let Some((d, j)) = (0..f.modes.len()).map(|j| (100.0 * (g.modes[j] - f.modes[j]).abs(), j)).max_by(|a, b| a.0.total_cmp(&b.0)) {
             if d > WEIGHT_NOTE {
                 f.notes.push(format!(
-                    "Weighting matters here: with each oxide weighted by 1 % of its loaded amount instead of the scales set, {} changes by {d:.1} wt.% ({:.1} instead of {:.1}). State the weighting used, and treat the proportions as uncertain by about that much.",
+                    "Weighting matters here: with each oxide weighted by 1 % of its loaded amount instead of the scales set{}, {} changes by {d:.1} wt.% ({:.1} instead of {:.1}). State the weighting used, and treat the proportions as uncertain by about that much.",
+                    if unknown { " (and the load fractions solved again with it)" } else { "" },
                     f.names[j], 100.0 * g.modes[j], 100.0 * f.modes[j]
                 ));
             }
@@ -569,5 +572,9 @@ mod tests {
         assert!(!note(&p));
         p.charge.materials[0].comp[crate::comp::NAMES.iter().position(|n| *n == "Na2O").unwrap()] = 1.0;
         assert!(note(&p));
+        // Load fractions solved from the chemistry: the check solves them again and finds the same exact mixture.
+        p.charge.geometry = crate::charge::Geometry::Bilayer;
+        (p.charge.materials[0].comp, p.charge.materials[1].comp, p.charge.loads_known) = (a, b, false);
+        assert!(matches!(run(&p, false).joint, Some(Ok(_))) && !note(&p));
     }
 }

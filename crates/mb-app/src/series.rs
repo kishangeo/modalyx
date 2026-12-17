@@ -542,9 +542,11 @@ impl App {
                 let (lo, hi) = pt.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q.0), lo[1].min(q.1)], [hi[0].max(q.0), hi[1].max(q.1)]));
                 let plot = plot.include_x(lo[0] - 25.0).include_x(hi[0] + 25.0).include_y(lo[1] - 0.25).include_y(hi[1] + 0.25);
                 crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
+                    // Labels stand 4 points above their marker: a round pressure carries a grid line that would cross a centred label.
+                    let up = -4.0 * pu.transform().dvalue_dpos()[1];
                     for (t, p, label, melt) in &pt {
                         pu.points(Points::new(vec![[*t, *p]]).radius(4.0 + 10.0 * *melt as f32).color(c.iron).name(format!("{label}; melt {:.1} wt.%", 100.0 * melt)));
-                        pu.text(Text::new(PlotPoint::new(*t, *p), format!("   {label}")).anchor(egui::Align2::LEFT_CENTER).color(c.text));
+                        pu.text(Text::new(PlotPoint::new(*t, *p + up), format!("   {label}")).anchor(egui::Align2::LEFT_BOTTOM).color(c.text));
                     }
                 }));
                 let drawing = || {
