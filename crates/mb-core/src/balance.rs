@@ -270,10 +270,13 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
     let sol = bounded_ls(&a, &t, np, closed.then_some(&all[..]))
         .ok_or("No feasible non-negative solution")?;
 
+    // A row that is zero in the bulk and in every phase is fitted exactly whatever the yields:
+    // it would only dilute the RMSE, so it is not counted (n_fit counts the rows that carry information).
+    let n_fit = (0..nr).filter(|&r| target[r] != 0.0 || (0..np).any(|j| cols[j][r] != 0.0)).count();
     let rmse = ((0..nr)
         .map(|r| ((0..np).map(|j| cols[j][r] * sol.x[j]).sum::<f64>() - target[r]).powi(2))
         .sum::<f64>()
-        / nr as f64)
+        / n_fit.max(1) as f64)
         .sqrt();
     let y: Vec<f64> = (0..np).map(|j| sol.x[j] * back[j]).collect();
     let sum_y: f64 = y.iter().sum();
@@ -322,7 +325,7 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
     if b[FE] > 0.0 && comps.iter().any(|c| c[FE] > 50.0) && mode != Mode::ClosedFe {
         notes.push("An Fe-dominated phase is present: excluding Fe from the fit removes most of the leverage on its amount.".into());
     }
-    let status = if nr < np {
+    let status = if n_fit < np {
         "Too few oxides".to_string()
     } else if gram_det.abs() < 1e-12 {
         "Phases not resolved".to_string()
@@ -339,7 +342,7 @@ pub fn fit(bulk: &Comp, phases: &[Phase], spec: &Spec, mode: Mode) -> Result<Fit
         sum_y,
         wss: sol.ss,
         rmse,
-        n_fit: nr,
+        n_fit,
         fitted,
         bulk: b,
         comps,
@@ -394,7 +397,8 @@ mod tests {
         // Reported only: not a fitted row, and not fitted in the subset fits.
         spec.extra[0].fit = false;
         let f = fit(&bulk, &phases, &spec, Mode::Wet).unwrap();
-        assert!(!f.extra[0].fitted && f.extra[0].resid.abs() < 1e-9 && f.n_fit == 11);
+        assert!(!f.extra[0].fitted && f.extra[0].resid.abs() < 1e-9 && f.n_fit == 5);
+        // Oxides that are zero everywhere (TiO2, Cr2O3, MnO, Na2O, K2O, P2O5 here) are not counted.
         spec.extra[0].fit = true;
         assert!(!fit(&bulk, &phases, &spec, Mode::SelectedRaw).unwrap().extra[0].fitted);
         // A wrong bulk value shows as a residual of that row; a small scale gives the row weight on the yields.

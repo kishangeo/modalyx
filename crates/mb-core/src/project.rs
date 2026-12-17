@@ -139,6 +139,10 @@ pub struct Results {
     pub mc: Option<Result<McOut, String>>,
 }
 
+/// Largest change of a phase proportion (wt.%) between the scales set and relative scales before the reported fit gets a note.
+/// Set from four experiments: 0.9 and 2.4 wt.% in two charges, 6.9 and 24.5 wt.% in two others.
+pub const WEIGHT_NOTE: f64 = 5.0;
+
 pub fn run(p: &Project, with_mc: bool) -> Results {
     let phases: Vec<Phase> = p.phases.iter().map(|e| e.phase.clone()).collect();
     let mut out = Results {
@@ -188,6 +192,18 @@ pub fn run(p: &Project, with_mc: bool) -> Results {
             fit(&bulk, &phases, &p.spec, mode)
         };
         out.fits.push((mode, r));
+    }
+    // Weighting check on the reported fit: each oxide weighted by 1 % of its loaded amount (at least 0.01).
+    let rel = Spec { scale: std::array::from_fn(|i| if p.spec.scale[i] > 0.0 { (0.01 * bulk[i]).max(0.01) } else { 0.0 }), ..p.spec.clone() };
+    if let (Some((_, Ok(f))), Ok(g)) = (out.fits.iter_mut().find(|(m, _)| *m == p.source), fit(&bulk, &phases, &rel, p.source)) {
+        if let Some((d, j)) = (0..f.modes.len()).map(|j| (100.0 * (g.modes[j] - f.modes[j]).abs(), j)).max_by(|a, b| a.0.total_cmp(&b.0)) {
+            if d > WEIGHT_NOTE {
+                f.notes.push(format!(
+                    "Weighting matters here: with each oxide weighted by 1 % of its loaded amount instead of the scales set, {} changes by {d:.1} wt.% ({:.1} instead of {:.1}). State the weighting used, and treat the proportions as uncertain by about that much.",
+                    f.names[j], 100.0 * g.modes[j], 100.0 * f.modes[j]
+                ));
+            }
+        }
     }
     let source = out.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, r)| r.as_ref().ok());
     if let Some(f) = source {
@@ -532,5 +548,26 @@ mod tests {
         assert!((implied - 100.0 * 2.0 / 41.2).abs() < 0.05 && by_diff.abs() < 1e-9, "{implied} {by_diff}");
         p.cipw_fe3 = 0.2;
         assert!((kd_fe2(&p, 0.24) - 0.30).abs() < 1e-12);
+    }
+
+    /// The note on weighting: absent for an exact mixture, present when a minor oxide disagrees with the majors.
+    #[test]
+    fn weighting_note() {
+        let a: Comp = from_pairs([("SiO2", 40.0), ("MgO", 60.0)]);
+        let b: Comp = from_pairs([("SiO2", 80.0), ("MgO", 10.0), ("Na2O", 10.0)]);
+        let mut p = Project::default();
+        for (name, c) in [("A", a), ("B", b)] {
+            let phase = Phase { name: name.into(), comp: c, active: true, restore: true, k_override: None };
+            p.phases.push(PhaseEntry { phase, choice: String::new(), domain: String::new(), spots: vec![], spot_ids: vec![], sd: None, minor: vec![] });
+        }
+        let note = |p: &Project| {
+            let r = run(p, false);
+            let f = r.fits.iter().find(|(m, _)| *m == p.source).unwrap().1.clone().unwrap();
+            f.notes.iter().any(|n| n.starts_with("Weighting matters"))
+        };
+        p.charge.materials[0].comp = std::array::from_fn(|i| 0.5 * a[i] + 0.5 * b[i]);
+        assert!(!note(&p));
+        p.charge.materials[0].comp[crate::comp::NAMES.iter().position(|n| *n == "Na2O").unwrap()] = 1.0;
+        assert!(note(&p));
     }
 }

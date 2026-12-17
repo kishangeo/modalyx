@@ -1,3 +1,9 @@
+## 0.4.25
+
+- Fit RMSE: oxides that are zero in the starting material and in every phase are no longer counted, since they fit exactly whatever the proportions and only made the RMSE smaller. RMSE values are therefore somewhat higher than before (for example 0.235 instead of 0.200 wt.% with 8 of 11 oxides carrying information); the proportions and the Fe deficit do not change. The number of oxides beside the RMSE counts the same oxides.
+- Mass balance: the fit that feeds the headline is repeated with every oxide weighted by 1 % of its loaded amount; when a phase changes by more than 5 wt.%, a note under the comparison table gives both values.
+- Manual and tests: the nine runs of the MassBalanceCal tutorial are recalculated; the proportions agree within 0.004 with the same phases and within 0.015 when iron is left out for the Fe deficit.
+
 ## 0.4.24
 
 - Number boxes: Tab selects the old value, so a column can be typed without the mouse; before, the new digits were added to the old ones. A decimal comma is read as a point. On a phone a swipe that starts on a number box scrolls the page and leaves the number alone.

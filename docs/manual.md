@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.24_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.25_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -620,7 +620,7 @@ Press Calculate. The page shows the headline numbers, the phase proportions, a c
 |---|---|
 | Apparent Fe deficit | Iron missing from the phases, as a percentage of the iron loaded. Below it, grams of Fe per 100 g of starting material. A negative value is an apparent gain. |
 | Sum of yields | The total mass of the phases per unit mass loaded. 1.000 means the fitted oxides are fully accounted for. |
-| Fit RMSE | The root-mean-square misfit of the fitted oxides, in wt.%. |
+| Fit RMSE | The root-mean-square misfit of the fitted oxides, in wt.%. Oxides that are zero in the starting material and in every phase are not counted: they fit exactly whatever the proportions. |
 | Fit | The fit used for the headline and whether it solved. |
 
 The bars below are the retained phase modes: the yields scaled to sum to 100 wt.%.
@@ -694,7 +694,7 @@ Open Fit settings above the Calculate button to change what is fitted.
 
 ![Fit settings](img/16-fit-settings.png)
 
-The scales decide which oxides the fit follows. With 1.00 everywhere an error of 0.1 wt.% counts the same in SiO2 and in K2O, so the abundant oxides, whose errors are larger in wt.%, carry most of the result. That suits analyses whose errors are similar in wt.% and keeps a poorly measured minor oxide from steering the fit. To let each oxide count by its relative error instead, type its expected error as the scale, for example 1 % of its value in the starting composition. Where the phases are distinct the two choices agree; where they do not, the proportions are not well determined (section 17 shows both on published experiments).
+The scales decide which oxides the fit follows. With 1.00 everywhere an error of 0.1 wt.% counts the same in SiO2 and in K2O, so the abundant oxides, whose errors are larger in wt.%, carry most of the result. That suits analyses whose errors are similar in wt.% and keeps a poorly measured minor oxide from steering the fit. To let each oxide count by its relative error instead, type its expected error as the scale, for example 1 % of its value in the starting composition. Where the phases are distinct the two choices agree; where they do not, the proportions are not well determined (section 17 shows both on published experiments). Modalyx repeats the fit that feeds the headline with every scale at 1 % of the starting composition (at least 0.01); when a phase changes by more than 5 wt.%, a note under the comparison table says so and gives both values.
 
 When an input changes after a calculation, a yellow line reminds you to press Calculate again. With Recalculate when the inputs change ticked, the page recalculates by itself as soon as you finish an edit of the phases, the charge or these settings. The Monte Carlo calculation is repeated only if the last calculation included it. The setting applies to the current sitting and is not saved with the project.
 
@@ -1010,6 +1010,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | Yield | y, grams of a phase per gram loaded. Not forced to sum to one. |
 | Retained mode | The yield of a phase divided by the sum of the yields. |
 | Fit | Minimises the sum over fitted oxides of ((calculated - loaded) / scale) squared, with every yield zero or positive. |
+| RMSE | Square root of the sum over fitted oxides of (calculated - loaded) squared, divided by the number of fitted oxides that are not zero in the starting material and in every phase. |
 | Fe deficit | D = FeOT loaded − sum of (yield × FeOT). Percent = 100 D / FeOT loaded. Elemental Fe = D × 55.845 / 71.844. |
 | Total iron | FeOT = FeO + 0.89981 × Fe2O3. |
 | Fe restoration | k = (FeOT/MgO) phase / (FeOT/MgO) melt. Restored FeOT of a phase = k x z x MgO, with z, the melt FeOT/MgO, solved so that the phases hold the loaded iron. |
@@ -1035,7 +1036,11 @@ Prissel, Olive and Krawczynski (2023) publish the analyses of four experiments t
 | STV315 4-6 | glass 37 ± 16, plagioclase 22 ± 7, clinopyroxene 21 ± 8, orthopyroxene 12 ± 10, olivine 8 ± 5 | 57.9, 14.2, 21.6, 0, 6.3 | 59.0, 17.9, 14.7, 0, 8.4 |
 | L007 | glass 42 ± 6, amphibole 25 ± 4, orthopyroxene 16 ± 2, clinopyroxene 10 ± 4, plagioclase 7 ± 6 | 41.7, 46.5, 4.8, 2.1, 4.9 | 60.0, 22.0, 8.5, 9.5, 0 |
 
-With scales of 1.00 the two programs agree within two standard deviations on C321, where the phases are few and differ clearly, and on C309 except for the spinel. They also do on STV315 4-6, but only because LIME's own uncertainties are wide there. They do not on L007: amphibole, the pyroxenes, plagioclase and melt can stand in for one another, so the proportions depend on how the oxides are weighted. The Fe deficit depends on it much less: -2.6 and -1.7 % for C321, 8.5 and 8.9 % for C309, 3.3 and 1.8 % for STV315 4-6, 35.9 and 37.5 % for L007 (first with scales of 1.00, then of 1 %). For such charges repeat the fit with other scales and report the range; the Monte Carlo interval does not include it.
+With scales of 1.00 the two programs agree within two standard deviations on C321, where the phases are few and differ clearly, and on C309 except for the spinel. They also do on STV315 4-6, but only because LIME's own uncertainties are wide there. They do not on L007: amphibole, the pyroxenes, plagioclase and melt can stand in for one another, so the proportions depend on how the oxides are weighted. The Fe deficit depends on it much less: -2.6 and -1.7 % for C321, 8.5 and 8.9 % for C309, 3.3 and 1.8 % for STV315 4-6, 35.9 and 37.5 % for L007 (first with scales of 1.00, then of 1 %). For such charges repeat the fit with other scales and report the range; the Monte Carlo interval does not include it. Modalyx adds a note when the two weightings differ by more than 5 wt.% in any phase: here for STV315 4-6 (6.9) and L007 (24.5), not for C321 (2.4) or C309 (0.9). The limit rests on these four experiments.
+
+### Checked against MassBalanceCal
+
+MassBalanceCal (Zhang, 2025) is an independent Python program that solves the same non-negative least squares on compositions normalised to 100. Its tutorial holds nine experimental runs on one starting composition (1160 to 1320 °C, QFM) with glass, olivine, spinel and clinopyroxene, and its single-run result. It fits FeO and adds pure FeO and pure Na2O as phases for iron and sodium loss. With the same phases and FeO fitted (Closed_Fe), Modalyx gives the same proportions within 0.004 in every run; the difference comes from the closure that Closed_Fe imposes (the MassBalanceCal yields sum to 0.994 to 1.003). Leaving FeO and the pure FeO phase out, as Modalyx does for the Fe deficit (Dry_MB), the proportions stay within 0.015. MassBalanceCal finds iron loss in one run only, 0.05 g FeO per 100 g in 17As1, where the Modalyx Fe deficit is 0.047 g. In the other runs its pure FeO is zero and the Modalyx deficit is slightly negative (-0.1 to -0.8 g): a phase cannot be negative, the deficit can. The test massbalancecal.rs repeats this comparison with every build.
 
 ### References
 
@@ -1048,6 +1053,7 @@ With scales of 1.00 the two programs agree within two standard deviations on C32
 - Walter, M. J. (1998). Melting of garnet peridotite and the origin of komatiite and depleted lithosphere. Journal of Petrology 39, 29-60. https://doi.org/10.1093/petroj/39.1.29
 - Grove, T. L., Holbig, E. S., Barr, J. A., Till, C. B. and Krawczynski, M. J. (2013). Melts of garnet lherzolite: experiments, models and comparison to melts of pyroxenite and carbonated lherzolite. Contributions to Mineralogy and Petrology 166, 887-910. https://doi.org/10.1007/s00410-013-0899-9
 - Sisson, T. W. and Grove, T. L. (1993). Experimental investigations of the role of H2O in calc-alkaline differentiation and subduction zone magmatism. Contributions to Mineralogy and Petrology 113, 143-166. https://doi.org/10.1007/bf00283225
+- Zhang, Y. (2025). MassBalanceCal: mass balance calculation for petrology. https://github.com/eazzzon/MassBalanceCal (tutorial input and single-run benchmark, as of January 2025).
 - Droop, G. T. R. (1987). A general equation for estimating Fe3+ concentrations in ferromagnesian silicates and oxides from microprobe analyses, using stoichiometric criteria. Mineralogical Magazine 51, 431-435. https://doi.org/10.1180/minmag.1987.051.361.10
 - Iglewicz, B. and Hoaglin, D. C. (1993). How to Detect and Handle Outliers. ASQC Quality Press, Milwaukee (the modified z-score).
 - Whitney, D. L. and Evans, B. W. (2010). Abbreviations for names of rock-forming minerals. American Mineralogist 95, 185-187. https://doi.org/10.2138/am.2010.3371

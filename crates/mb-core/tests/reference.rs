@@ -3,7 +3,7 @@
 //!
 //! Author: Kishan Tiwari <kishantiwari@iitkgp.ac.in>
 
-use mb_core::balance::{fit, Mode, Phase, Spec};
+use mb_core::balance::{fit, Fit, Mode, Phase, Spec};
 use mb_core::charge::{joint, Charge, Geometry};
 use mb_core::comp::{self, from_pairs, Comp, FE, N};
 use mb_core::restore::restore;
@@ -116,27 +116,29 @@ fn laboratory_workbook() {
     // Expected values are unpublished results and live in the fixture, keyed by the expression checked.
     let e = |k: &str| v["expected"][k].as_f64().unwrap();
 
+    // The workbook divides by every ticked oxide; Modalyx leaves out those that are zero everywhere.
+    let wb = |f: &Fit| f.rmse * (f.n_fit as f64 / f.fitted.iter().filter(|&&x| x).count() as f64).sqrt();
     let d = fit(&bulk, &phases, &spec, Mode::Dry).unwrap();
     close(d.wss, e("d.wss"), t);
-    close(d.rmse, e("d.rmse"), t);
+    close(wb(&d), e("d.rmse"), t);
     close(d.sum_y, e("d.sum_y"), t);
     close(d.fe_pct.unwrap(), e("d.fe_pct"), t);
     close(d.modes[0], e("d.modes[0]"), t);
     close(d.modes[1], e("d.modes[1]"), t);
     close(d.modes[2], e("d.modes[2]"), t);
     close(d.gram_det, e("d.gram_det"), t);
-    assert_eq!(d.n_fit, 11);
+    assert_eq!((d.n_fit, d.fitted.iter().filter(|&&x| x).count()), (8, 11));
 
     let r = fit(&bulk, &phases, &spec, Mode::SelectedRaw).unwrap();
     close(r.fe_pct.unwrap(), e("r.fe_pct"), t);
     close(r.sum_y, e("r.sum_y"), t);
-    close(r.rmse, e("r.rmse"), t);
+    close(wb(&r), e("r.rmse"), t);
 
     let n = fit(&bulk, &phases, &spec, Mode::SelectedNorm).unwrap();
     close(n.fe_pct.unwrap(), e("n.fe_pct"), t);
     close(n.sum_y, e("n.sum_y"), t);
     close(n.wss, e("n.wss"), t);
-    close(n.rmse, e("n.rmse"), t);
+    close(wb(&n), e("n.rmse"), t);
     close(n.modes[0], e("n.modes[0]"), t);
 
     let x = restore(&d, &phases, Some(0)).unwrap();
