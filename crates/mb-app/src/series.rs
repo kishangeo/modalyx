@@ -363,7 +363,8 @@ impl App {
                         if status.starts_with("Check: ") {
                             ui.colored_label(theme::pal(ui).warn, "Check").on_hover_text(status);
                         } else if r.fit().is_some() {
-                            ui.label(status);
+                            // As on the Mass balance page.
+                            ui.label(status.strip_suffix("; inspect fit").unwrap_or(&status)).on_hover_text("The calculation went through; look at the residuals on the Mass balance page of the run.");
                         } else {
                             ui.colored_label(ui.visuals().error_fg_color, "not solved").on_hover_text(status);
                         }
@@ -429,7 +430,7 @@ impl App {
             {
                 {
                     use egui_plot::{Line, Plot, PlotPoint, Points, Text};
-                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(crate::theme::sci(ui, &cols[self.series_y].0)).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick);
+                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(crate::theme::sci(ui, &cols[self.series_y].0)).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
                     if ax == 0 {
                         // The order of the rows is not a quantity: no grid lines between the runs.
                         plot = plot.show_grid([false, true]).x_axis_formatter(move |mark, _| {
@@ -487,9 +488,9 @@ impl App {
                     ui.label(RichText::new(format!("Some runs share the same {}: the bands step at that value. Choose another quantity to separate them.", X_AXES[ax][..1].to_lowercase() + &X_AXES[ax][1..])).size(13.0).color(c.warn));
                 }
                 ui.label(RichText::new(format!("The modes of each run as bands that add up to 100 wt.%, the melt at the bottom, against {}: where a phase comes in or goes out and what melting consumes. Runs without that value or without a solved fit are left out.", X_AXES[ax][..1].to_lowercase() + &X_AXES[ax][1..])).size(13.0).color(c.weak));
-                let cycle = crate::spots::colour_cycle(self.dark);
+                let cols = crate::spots::colours_of(&names, self.dark);
                 let labels: Vec<String> = runs.iter().map(|r| r.label.clone()).collect();
-                let mut plot = Plot::new("stacked modes").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).include_y(0.0).include_y(100.0).x_axis_label(X_AXES[ax]).y_axis_label("Mode (wt.%)").legend(egui_plot::Legend::default());
+                let mut plot = Plot::new("stacked modes").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).include_y(0.0).include_y(100.0).x_axis_label(X_AXES[ax]).y_axis_label("Mode (wt.%)").legend(egui_plot::Legend::default()).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
                 // Hover anywhere in a band gives that phase's own mode at the nearest run, not the top of its band.
                 let (hn, hs, hl) = (names.clone(), stack.clone(), labels.clone());
                 plot = plot.label_formatter(move |_, v| {
@@ -513,7 +514,7 @@ impl App {
                 crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
                     // Top band first: each filled area covers the one above it down to zero.
                     for j in (0..names.len()).rev() {
-                        pu.line(Line::new(stack.iter().map(|(x, top)| [sg * x, top[j]]).collect::<Vec<_>>()).fill(0.0_f32).fill_alpha(1.0_f32).color(cycle[j % cycle.len()]).name(&names[j]));
+                        pu.line(Line::new(stack.iter().map(|(x, top)| [sg * x, top[j]]).collect::<Vec<_>>()).fill(0.0_f32).fill_alpha(1.0_f32).color(cols[j]).name(&names[j]));
                     }
                 }));
                 let drawing = || {
@@ -537,7 +538,7 @@ impl App {
                 ui.add_space(14.0);
                 theme::section(ui, "Phase assemblages in P\u{2013}T");
                 ui.label(RichText::new("Each run with a temperature and a pressure among its run details, labelled with the phases of its fit (modes above 0.5 wt.%; Ol olivine, Cpx clinopyroxene and the other abbreviations of Whitney & Evans 2010). The larger the marker, the more melt.").size(13.0).color(c.weak));
-                let plot = Plot::new("pt chart").label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]);
+                let plot = Plot::new("pt chart").label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]).x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(charts::nice_tick).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
                 // Runs all at one pressure (or temperature) would leave a range of zero, which the plot stretches to hundreds.
                 let (lo, hi) = pt.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q.0), lo[1].min(q.1)], [hi[0].max(q.0), hi[1].max(q.1)]));
                 let plot = plot.include_x(lo[0] - 25.0).include_x(hi[0] + 25.0).include_y(lo[1] - 0.25).include_y(hi[1] + 0.25);

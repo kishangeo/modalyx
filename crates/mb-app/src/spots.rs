@@ -119,12 +119,34 @@ fn axis(r: &SpotRow, name: &str) -> Option<f64> {
 /// Eight colours for phases, in turn.
 pub(crate) fn colour_cycle(dark: bool) -> [egui::Color32; 8] {
     let p = theme::palette(dark);
-    [p.teal, p.blue, p.iron, p.good, p.warn, p.bad, egui::Color32::from_rgb(0xB0, 0x7C, 0xF5), egui::Color32::from_rgb(0xE8, 0x79, 0xC4)]
+    // A yellow of its own: in the dark theme the warning colour is the same orange as iron.
+    let yellow = theme::rgb(if dark { 0xFFE14D } else { 0xA88B00 });
+    // Lighter than the blue of the tiles: circles of this colour lie on grey photos.
+    let blue = if dark { theme::rgb(0x829BFF) } else { p.blue };
+    [p.teal, blue, p.iron, p.good, yellow, p.bad, egui::Color32::from_rgb(0xB0, 0x7C, 0xF5), egui::Color32::from_rgb(0xE8, 0x79, 0xC4)]
+}
+
+/// A colour for each phase name, the same on every page: the usual phases have a fixed place in the cycle,
+/// any other phase, or a second one of its kind, takes the next free place.
+pub(crate) fn colours_of(names: &[String], dark: bool) -> Vec<egui::Color32> {
+    const FIXED: [(&str, usize); 13] = [("melt", 0), ("glass", 0), ("liquid", 0), ("clinopyroxene", 1), ("cpx", 1), ("orthopyroxene", 2), ("opx", 2), ("olivine", 3), ("plagioclase", 4), ("garnet", 5), ("spinel", 6), ("chromite", 6), ("pigeonite", 7)];
+    let cycle = colour_cycle(dark);
+    let mut at: Vec<Option<usize>> = vec![];
+    for n in names {
+        let n = n.to_lowercase();
+        let k = FIXED.iter().find(|f| n.contains(f.0)).map(|f| f.1);
+        at.push(k.filter(|k| !at.contains(&Some(*k))));
+    }
+    for j in 0..at.len() {
+        if at[j].is_none() {
+            at[j] = Some((0..cycle.len()).find(|k| !at.contains(&Some(*k))).unwrap_or(j % cycle.len()));
+        }
+    }
+    at.into_iter().flatten().map(|k| cycle[k]).collect()
 }
 
 pub(crate) fn phase_colors(spots: &[SpotRow], dark: bool) -> Vec<(String, egui::Color32)> {
     let p = theme::palette(dark);
-    let cycle = colour_cycle(dark);
     let mut names: Vec<String> = vec![];
     for r in spots {
         if r.phase != "Unidentified" && !names.contains(&r.phase) {
@@ -132,7 +154,10 @@ pub(crate) fn phase_colors(spots: &[SpotRow], dark: bool) -> Vec<(String, egui::
         }
     }
     names.sort();
-    let mut out: Vec<(String, egui::Color32)> = names.into_iter().enumerate().map(|(k, n)| (n, cycle[k % cycle.len()])).collect();
+    let mut out: Vec<(String, egui::Color32)> = {
+        let cols = colours_of(&names, dark);
+        names.into_iter().zip(cols).collect()
+    };
     out.push(("Unidentified".into(), p.slate));
     out
 }
@@ -218,7 +243,7 @@ impl App {
     pub(crate) fn ui_spot_questions(&mut self, ctx: &egui::Context) {
         // A modal sits in the middle of the window and blocks the page below until it is answered.
         let window = |title: &'static str, ctx: &egui::Context, body: &mut dyn FnMut(&mut egui::Ui)| {
-            egui::Modal::new(egui::Id::new(title)).show(ctx, |ui| {
+            egui::Modal::new(egui::Id::new(title)).frame(theme::dialog(ctx)).show(ctx, |ui| {
                 ui.set_max_width(460.0_f32.min(ctx.screen_rect().width() - 48.0));
                 ui.label(RichText::new(title).font(theme::bold(16.0)));
                 ui.add_space(4.0);
@@ -319,7 +344,7 @@ impl App {
             if import(ui).on_hover_text("Reads every *_QNT folder below the chosen folder (elem.qnt, wt.qnt, stg.qnt, summary.qnt) and its BSE images. The files stay on this computer.").clicked() {
                 self.pick_folder(ui.ctx());
             }
-            if ui.button("Open table (CSV, Excel)").on_hover_text("JEOL *_mass.csv, a Cameca-style point table, or any CSV, tab-separated or Excel table whose header row names the oxides. Several files can be chosen; every sheet of a workbook is read. Mean, SD, min and max rows are left out.").clicked() {
+            if ui.button("Open table (CSV, Excel)").on_hover_text("JEOL *_mass.csv, a Cameca-style point table, or any CSV, tab-separated or Excel table whose header row names the oxides. Several files can be chosen; every sheet of a workbook is read. Mean, SD, min and max rows are left out. A picture (PNG, TIFF, JPEG, BMP) chosen here goes to Images, to be placed by its centre and width.").clicked() {
                 self.pick(Pick::Table, ui.ctx());
             }
             // Every button keeps its place: one that does not apply is greyed out, never removed,
@@ -363,7 +388,7 @@ impl App {
             if build.clicked() {
                 self.ask_to_build();
             }
-            if ui.add_enabled(any, egui::Button::new("Chart").selected(self.chart_on)).on_hover_text("Plot any two measured quantities, coloured by phase. Click a point to select its row.").clicked() {
+            if ui.add_enabled(any, egui::Button::new("Chart").selected(self.chart_on).corner_radius(6)).on_hover_text("Plot any two measured quantities, coloured by phase. Click a point to select its row.").clicked() {
                 self.chart_on = !self.chart_on;
             }
             if ui.add_enabled(any, crate::theme::danger(ui, "Clear analyses")).clicked() {
@@ -374,6 +399,16 @@ impl App {
         if self.doc.spots.is_empty() {
             self.picked.clear();
             theme::card(ui, "Start here", |ui| {
+                let n = self.doc.project.phases.len();
+                if n > 0 {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("This project already has {n} phase{}; analyses are needed only to build phase means from a session.", if n == 1 { "" } else { "s" }));
+                        if ui.link("Go to Phases").clicked() {
+                            self.tab = Tab::Phases;
+                        }
+                    });
+                    ui.add_space(6.0);
+                }
                 #[cfg(not(target_arch = "wasm32"))]
                 ui.label("Drop a JEOL session folder on this window, or press Import JEOL session folder.");
                 #[cfg(target_arch = "wasm32")]
@@ -391,7 +426,7 @@ impl App {
                     });
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new("No session at hand? \"Load demo session\" in the sidebar loads a synthetic session to practise on; \"Load synthetic example\" shows a finished balance. The Manual explains every page.").color(c.weak));
+                ui.label(RichText::new("No session at hand? \"Demo session\" in the sidebar loads a synthetic session to practise on; \"Example\" shows a finished balance. The Manual explains every page.").color(c.weak));
                 if ui.link("Walk through the demo session step by step (Manual, Quick tour)").clicked() {
                     self.manual = crate::manual::sections().iter().position(|s| s.0.contains("Quick tour")).unwrap_or(0);
                     self.tab = Tab::Manual;
@@ -577,14 +612,15 @@ impl App {
         let sort = self.sort.clone();
         let App { doc, picked, .. } = self;
         let Doc { spots, images, .. } = doc;
+        // The widths bring the whole Phase column into a 1280 px window.
         let fixed: [(&str, Key, f32); 10] = [
             ("Use", Key::Use, 30.0),
             ("Spot and comment", Key::Spot, 240.0),
             ("Total", Key::Total, 52.0),
-            ("Total rule", Key::Rule, 128.0),
-            ("Outlier / formula", Key::Outlier, 180.0),
-            ("Suggested (RockMin ID)", Key::Suggested, 190.0),
-            ("Phase", Key::Phase, 185.0),
+            ("Total rule", Key::Rule, 114.0),
+            ("Outlier / formula", Key::Outlier, 165.0),
+            ("Suggested (RockMin ID)", Key::Suggested, 175.0),
+            ("Phase", Key::Phase, 172.0),
             ("Population", Key::Population, 85.0),
             ("Reason / note", Key::Use, 155.0),
             ("Mg#", Key::Mg, 55.0),
@@ -811,6 +847,11 @@ impl App {
             .legend(Legend::default())
             .x_axis_label(crate::theme::sci_job(&self.chart_x, 14.0, c.weak, false))
             .y_axis_label(crate::theme::sci_job(&self.chart_y, 14.0, c.weak, false))
+            .x_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps))
+            .x_axis_formatter(crate::charts::nice_tick)
+            .y_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps))
+            .y_axis_formatter(crate::charts::nice_tick)
+            .grid_spacing(crate::charts::GRID)
             .allow_scroll(false)
             .allow_drag(!theme::touch(ui))
             .allow_zoom(!theme::touch(ui))
@@ -866,5 +907,21 @@ impl App {
             self.export = export;
         }
         hit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The melt and the usual minerals look the same whatever else is in the charge, and no two phases share a colour.
+    #[test]
+    fn phase_colours_are_fixed_and_distinct() {
+        let of = |n: &[&str], dark| super::colours_of(&n.iter().map(|s| s.to_string()).collect::<Vec<_>>(), dark);
+        for dark in [true, false] {
+            let a = of(&["Silicate glass/melt", "Olivine"], dark);
+            let b = of(&["Quartz", "Olivine", "Olivine rim", "Clinopyroxene", "Orthopyroxene", "Garnet", "Spinel", "Silicate glass/melt"], dark);
+            assert_eq!((a[0], a[1]), (b[7], b[1]));
+            assert!((0..b.len()).all(|i| !b[..i].contains(&b[i])));
+        }
+        assert_eq!(of(&["x"; 12], true).len(), 12);
     }
 }

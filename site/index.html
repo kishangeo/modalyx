@@ -41,7 +41,7 @@
     <a class="btn ghost" href="manual.html">Read the manual</a>
     <a class="btn ghost" href="modalyx-manual.pdf" download>Manual as PDF</a>
   </div>
-  <p class="note">Version <!--version-->0.4.26<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer and works offline after the first visit; no data are uploaded.</p>
+  <p class="note">Version <!--version-->0.4.27<!--/version--> (<a href="#news">what's new</a>). Also for <a href="#download">macOS and Linux</a>. Free to use under the <a href="https://github.com/kishangeo/modalyx/blob/main/LICENSE">MIT License</a>. The browser version runs on your computer and works offline after the first visit; no data are uploaded.</p>
   <div class="tabs" role="tablist" aria-label="Pages of Modalyx">
     <button role="tab" aria-selected="true" data-src="img/07-results.png" data-alt="The mass balance page of Modalyx with five fits side by side">Mass balance</button>
     <button role="tab" aria-selected="false" data-src="img/04-images.png" data-alt="BSE image with the analysis points and their phases">BSE images</button>
@@ -78,7 +78,7 @@
     <img src="img/14-analyses-outliers.png" alt="Analyses table filtered to its outliers, one selected" loading="lazy">
   </div>
   <div class="feature">
-    <div class="text"><h3>Points on the BSE image</h3><p>For JEOL sessions, whose image files carry scale and stage position. Each analysis is drawn on the calibrated image as a circle of its beam diameter, to scale, so a stray spot on a grain boundary is easy to find. A check compares the grey levels of the photo with the compositions and warns when the points do not sit on their grains. Scale bar, ruler, brightness and contrast are at hand.</p></div>
+    <div class="text"><h3>Points on the BSE image</h3><p>JEOL session images carry their scale and stage position; a picture from another instrument is placed by typing the stage position of its centre and its width. Each analysis is drawn on the calibrated image as a circle of its beam diameter, to scale, so a stray spot on a grain boundary is easy to find. A check compares the grey levels of the photo with the compositions and warns when the points do not sit on their grains. Scale bar, ruler, brightness and contrast are at hand.</p></div>
     <img src="img/04-images.png" alt="BSE image with analysis points" loading="lazy">
   </div>
   <div class="feature">
@@ -130,20 +130,20 @@
   <details class="sums"><summary>SHA-256 checksums of the downloads</summary>
   <p>To check that a download arrived whole: <code>certutil -hashfile modalyx-setup.exe SHA256</code> on Windows, <code>shasum -a 256 modalyx-macos.dmg</code> on macOS, <code>sha256sum modalyx-linux.deb</code> on Linux.</p>
   <pre><!--sums-->
-438828a32b5165222216ef4086e74ccc5536f8cfe36b77075bcf4e8dc198ee98  modalyx-setup.exe
+ce26ce95ad239773ab3d494f2f3938afe76559e3b5efe6645bb54071e75167ed  modalyx-setup.exe
 570c2e7d2c19eca48aa5aebd4edfa93f1a2675f87523882c84a2e3db0587f14e  modalyx-macos.dmg
 14e90b752642c5895b68bdf401325963012347254d8685727c36142a31f225e6  modalyx-linux.deb
 5b0aa560f3c2e35cd081f4d37eacb6e8d83f7d9757f56c05d1b484bf8fc01fb9  modalyx-linux.tar.gz
 <!--/sums--></pre></details>
-  <p>New to Modalyx? Press <b>Load demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>. Or <a href="app/?demo=1">open the demo in the browser</a> straight away.</p>
+  <p>New to Modalyx? Press <b>Demo session</b> in the sidebar: a synthetic session with 25 invented analyses and a drawn BSE image, walked through in the <a href="manual.html#4-quick-tour-with-the-demo-session">quick tour</a>. Or <a href="app/?demo=1">open the demo in the browser</a> straight away.</p>
 </div></section>
 
 <section id="news"><div class="wrap">
   <h2>What's new</h2>
-  <p class="sub">The current version is <!--version-->0.4.26<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
+  <p class="sub">The current version is <!--version-->0.4.27<!--/version-->. Every change since the first version is in the <a href="https://github.com/kishangeo/modalyx/blob/main/CHANGELOG.md">changelog</a>, and every version can be downloaded from the <a href="https://github.com/kishangeo/modalyx/releases">releases</a>.</p>
   <div class="news"><!--news-->
+<h3>Version 0.4.27</h3><ul><li>Look: on Windows the interface uses the system font, Segoe UI with Semibold headings, drawn for screens; elsewhere, and in charts and exported figures, Liberation Sans stays. An &quot;add a picture&quot; link on the Images toolbar.</li><li>Small things: the image zoom shows two decimals; the Analyses page of a project that already has phases says that analyses are needed only to build means, with a link to Phases; example entries in the empty capsule, liner, contact and domain boxes.</li><li>Sidebar: the whole sidebar fits a 768-pixel-high screen again; before, Light theme and Check for updates lay below the bottom edge. The four lowest actions sit two to a row: Demo session and Example, Light theme and Updates (Website in the browser).</li><li>Mass balance: Calculate and Calculate with Monte Carlo are greyed out until a phase is in the balance; the card below them says how to get one.</li><li>Phases: the means of the analyses always show four decimals, so a column reads evenly; typed values stay as typed. The TAS diagram is drawn without grid lines, which were brighter than the field boundaries, as in the saved figure; the olivine, orthopyroxene and clinopyroxene equilibrium charts of the Mass balance page have the light grid of the other charts.</li><li>Mass balance and Run series: the four result tiles have one height; the caption of the residual chart names the bars by the colour they have (purple); the Status column of the run series says Solved, as the Mass balance page does.</li><li>Images: a picture from another instrument (PNG, TIFF, JPEG, BMP), or one without its JEOL text file, is placed by hand. Open it with Open table, with Add a picture on the Images page, or drop it on the window, then type the stage position of its centre and the width of its field; the analyses are placed from their stage X and Y. Before, such pictures were refused.</li><li>Charts: no grid line is darker than the others (every tenth was, such as 50 or 20.0), and all are lighter than the data, in both themes. The chart of the analyses, the P-T diagram and the stacked modes label round steps of 1, 2 or 5.</li><li>Analyses: the whole Phase column shows in a 1280-pixel window; the Total rule column says &quot;no phase yet&quot; and &quot;no total rule&quot;, short enough to be read in full.</li><li>Mass balance: the CIPW table has its units (wt.%, An in mol%) and right-aligned numbers; Measured FeO<sup>T</sup> in the restoration table says why it can differ from the mean on the Phases page.</li><li>Images: Save annotated SVG and Save annotated PNG replace a label with two small buttons.</li><li>Browser version: work brought back after a reload opens with its balance calculated, like a saved project.</li><li>Dialogs have the margins of the cards, and text set in Segoe UI sits in the middle of its button.</li><li>Manual and website: all pictures retaken in the desktop program.</li><li>A phase has the same colour in the mode bars, the stacked modes of the run series, the analyses chart and the images: melt turquoise, olivine green, clinopyroxene blue. In the dark theme two phases could get the same orange; the colours are now all different.</li><li>Images: circles and point numbers have a dark edge, so they stay readable on bright grains, and the numbers stand clear of each other, as in the saved picture.</li><li>Classification diagrams: field lines stop behind the names of the plotted points.</li><li>Phases: the Mineral row gives the species only; its end-members are in the Formula row and in the hover text.</li><li>Images: on a touch screen, a tap on a point selects it.</li></ul>
 <h3>Version 0.4.26</h3><ul><li>Open table: element wt.% columns (Si wt%, Si(Mass%) ...) are converted to oxides, all Fe as FeO, when the table has no oxide columns; the factor of each column is shown before the import. Bare element symbols are still not read, since they may hold atom % or cations.</li><li>Mass balance: with load fractions solved from the chemistry, the weighting check solves them again with its scales, so that their share of the change is in the note.</li><li>Run series: the labels of the P-T diagram sit above their markers, clear of the grid line of a round pressure.</li></ul>
-<h3>Version 0.4.25</h3><ul><li>Fit RMSE: oxides that are zero in the starting material and in every phase are no longer counted, since they fit exactly whatever the proportions and only made the RMSE smaller. RMSE values are therefore somewhat higher than before (for example 0.235 instead of 0.200 wt.% with 8 of 11 oxides carrying information); the proportions and the Fe deficit do not change. The number of oxides beside the RMSE counts the same oxides.</li><li>Mass balance: the fit that feeds the headline is repeated with every oxide weighted by 1 % of its loaded amount; when a phase changes by more than 5 wt.%, a note under the comparison table gives both values.</li><li>Manual and tests: the nine runs of the MassBalanceCal tutorial are recalculated; the proportions agree within 0.004 with the same phases and within 0.015 when iron is left out for the Fe deficit.</li></ul>
 <!--/news--></div>
 </div></section>
 
@@ -155,7 +155,7 @@
   author    = {Tiwari, Kishan},
   title     = {Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental charges},
   year      = {2026},
-  version   = {<!--version-->0.4.26<!--/version-->},
+  version   = {<!--version-->0.4.27<!--/version-->},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.25337587},
   url       = {https://doi.org/10.5281/zenodo.25337587}

@@ -410,7 +410,7 @@ pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
                 rows.push(vec![
                     s.spot.id(),
                     im.name.clone(),
-                    im.mag.to_string(),
+                    if im.mag > 0.0 { im.mag.to_string() } else { "placed by hand".into() },
                     st.label().into(),
                     format!("{:.1}", u * im.full[0]),
                     format!("{:.1}", v * im.full[1]),

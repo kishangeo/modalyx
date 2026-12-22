@@ -1,3 +1,25 @@
+## 0.4.27
+
+- Look: on Windows the interface uses the system font, Segoe UI with Semibold headings, drawn for screens; elsewhere, and in charts and exported figures, Liberation Sans stays. An "add a picture" link on the Images toolbar.
+- Small things: the image zoom shows two decimals; the Analyses page of a project that already has phases says that analyses are needed only to build means, with a link to Phases; example entries in the empty capsule, liner, contact and domain boxes.
+- Sidebar: the whole sidebar fits a 768-pixel-high screen again; before, Light theme and Check for updates lay below the bottom edge. The four lowest actions sit two to a row: Demo session and Example, Light theme and Updates (Website in the browser).
+- Mass balance: Calculate and Calculate with Monte Carlo are greyed out until a phase is in the balance; the card below them says how to get one.
+- Phases: the means of the analyses always show four decimals, so a column reads evenly; typed values stay as typed. The TAS diagram is drawn without grid lines, which were brighter than the field boundaries, as in the saved figure; the olivine, orthopyroxene and clinopyroxene equilibrium charts of the Mass balance page have the light grid of the other charts.
+- Mass balance and Run series: the four result tiles have one height; the caption of the residual chart names the bars by the colour they have (purple); the Status column of the run series says Solved, as the Mass balance page does.
+- Images: a picture from another instrument (PNG, TIFF, JPEG, BMP), or one without its JEOL text file, is placed by hand. Open it with Open table, with Add a picture on the Images page, or drop it on the window, then type the stage position of its centre and the width of its field; the analyses are placed from their stage X and Y. Before, such pictures were refused.
+- Charts: no grid line is darker than the others (every tenth was, such as 50 or 20.0), and all are lighter than the data, in both themes. The chart of the analyses, the P-T diagram and the stacked modes label round steps of 1, 2 or 5.
+- Analyses: the whole Phase column shows in a 1280-pixel window; the Total rule column says "no phase yet" and "no total rule", short enough to be read in full.
+- Mass balance: the CIPW table has its units (wt.%, An in mol%) and right-aligned numbers; Measured FeOT in the restoration table says why it can differ from the mean on the Phases page.
+- Images: Save annotated SVG and Save annotated PNG replace a label with two small buttons.
+- Browser version: work brought back after a reload opens with its balance calculated, like a saved project.
+- Dialogs have the margins of the cards, and text set in Segoe UI sits in the middle of its button.
+- Manual and website: all pictures retaken in the desktop program.
+- A phase has the same colour in the mode bars, the stacked modes of the run series, the analyses chart and the images: melt turquoise, olivine green, clinopyroxene blue. In the dark theme two phases could get the same orange; the colours are now all different.
+- Images: circles and point numbers have a dark edge, so they stay readable on bright grains, and the numbers stand clear of each other, as in the saved picture.
+- Classification diagrams: field lines stop behind the names of the plotted points.
+- Phases: the Mineral row gives the species only; its end-members are in the Formula row and in the hover text.
+- Images: on a touch screen, a tap on a point selects it.
+
 ## 0.4.26
 
 - Open table: element wt.% columns (Si wt%, Si(Mass%) ...) are converted to oxides, all Fe as FeO, when the table has no oxide columns; the factor of each column is shown before the import. Bare element symbols are still not read, since they may hold atom % or cations.

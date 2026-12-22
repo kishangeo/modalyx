@@ -35,6 +35,7 @@ pub fn start() {
         if let Some(mut doc) = stored.and_then(|t| serde_json::from_str::<Doc>(&t).ok()) {
             rehint(&mut doc);
             app.doc = doc;
+            app.recalculate();
             app.status = "Restored the unsaved project of your last visit, kept in this browser. Save project keeps it as a file.".into();
         }
         // app/?demo=1 (the website's Try the demo) opens the demo session, asking first if a restored project would be replaced.

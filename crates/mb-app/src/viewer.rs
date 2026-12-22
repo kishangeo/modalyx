@@ -50,6 +50,21 @@ fn load(path: &str) -> Result<([usize; 2], Vec<u8>), String> {
     }
 }
 
+/// A picture without a JEOL text file (magnification 0): its frame is the whole picture, placed by the
+/// centre and width the user types on the Images page. None when the bytes are no picture.
+pub fn plain(path: String, name: &str, bytes: &[u8]) -> Option<Image> {
+    let size = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
+    let [w, h] = size.map(|(w, h)| [w as usize, h as usize]).or_else(|| palette_tiff(bytes).map(|p| p.0))?;
+    #[cfg(target_arch = "wasm32")]
+    keep(&path, bytes.to_vec());
+    Some(Image { path, name: name.into(), full: [w as f64, h as f64], ..Default::default() })
+}
+
+/// "x80" for a JEOL image; a picture placed by hand has no magnification.
+fn mag(im: &Image) -> String {
+    if im.mag > 0.0 { format!("x{}", im.mag) } else { "placed by hand".into() }
+}
+
 /// Display levels: out = (in - 128) x contrast + 128 + brightness. The file is not changed.
 fn levels(rgba: &[u8], bright: f32, contrast: f32) -> Vec<u8> {
     let lut: Vec<u8> = (0..256).map(|v| ((v as f32 - 128.0) * contrast + 128.0 + bright).clamp(0.0, 255.0) as u8).collect();
@@ -313,7 +328,7 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], mut rgba: Vec<u8>, linked_
         let small = beams[0] / 2.0 / um < smallest;
         items.push((None, egui::Color32::TRANSPARENT, format!("circles: beam diameter {} \u{b5}m{}", list.join(", "), if small { " (small ones enlarged)" } else { "" })));
     }
-    let caption = format!("{}  \u{d7}{}", crate::file_name(&im.name), im.mag);
+    let caption = if im.mag > 0.0 { format!("{}  \u{d7}{}", crate::file_name(&im.name), im.mag) } else { crate::file_name(&im.name).to_string() };
     let text_w = |t: &str| svg::width(t, 15.0 * u);
     let widths: Vec<f64> = items.iter().map(|i| 30.0 * u + text_w(&i.2)).collect();
     let rows = legend_rows(&widths, 20.0 * u, w - 30.0 * u - text_w(&caption), w - 20.0 * u);
@@ -411,11 +426,15 @@ impl App {
         if self.doc.images.is_empty() {
             ui.label("No images yet. \"Import JEOL session folder\" on the Analyses page also collects every BSE image that has a JEOL sidecar (.txt) with a stage position, its .ipr calibration and its *_PosInfo.xml point list.");
             ui.label("Imported a table from another instrument? Then this step is optional: the images only help to check where each point sits, and the balance does not need them.");
+            ui.label("A picture from another instrument (PNG, TIFF, JPEG or BMP) can be placed by hand: add it, then type the stage position of its centre and its width. The points come from the stage X and Y columns of the table.");
+            if ui.button("Add a picture").clicked() {
+                self.pick(crate::Pick::Table, ui.ctx());
+            }
             return;
         }
         self.img = self.img.min(self.doc.images.len() - 1);
         let describe = |im: &Image, doc: &Doc| {
-            format!("{}   x{}   {} linked, {} more in field", im.name, im.mag, count(im, doc, Status::LinkedInField), count(im, doc, Status::InField))
+            format!("{}   {}   {} linked, {} more in field", im.name, mag(im), count(im, doc, Status::LinkedInField), count(im, doc, Status::InField))
         };
         egui::ScrollArea::horizontal().id_salt("image tools").show(ui, |ui| ui.horizontal_wrapped(|ui| {
             let (current, narrow) = (describe(&self.doc.images[self.img], &self.doc), crate::theme::narrow(ui));
@@ -430,7 +449,7 @@ impl App {
             if narrow {
                 ui.end_row();
             }
-            crate::theme::slider(ui, &mut self.zoom, 0.2..=4.0, false, None);
+            crate::theme::slider(ui, &mut self.zoom, 0.2..=4.0, false, Some(2));
             ui.label("zoom");
             if ui.button("fit").on_hover_text("Show the whole image.").clicked() {
                 self.fit = true;
@@ -455,6 +474,9 @@ impl App {
             }
             crate::theme::check(ui, &mut self.linked_only, "linked points only").on_hover_text("Shows the points this image's position file names, where the instrument marked them. An image that names none (an overview) shows the points of its own session that no other image names. Untick to see every analysis whose stage position falls in the field, other sessions included.");
             crate::theme::check(ui, &mut self.by_phase, "colour by phase").on_hover_text("Colours the points by the phase they are named as, so a point named olivine that sits on glass stands out. The line still tells how the point was placed: full linked, dashed in the field, dotted another day.");
+            if crate::theme::link(ui, "add a picture").on_hover_text("A picture from another instrument (PNG, TIFF, JPEG or BMP), placed by typing the stage position of its centre and its width.").clicked() {
+                self.pick(crate::Pick::Table, ui.ctx());
+            }
             if self.doc.spots.iter().any(|r| r.spot.beam_um.is_none()) {
                 ui.label("  beam");
                 crate::theme::num(ui, None, crate::theme::drag(&mut self.doc.beam_um, 0.0..=200.0).speed(0.2).max_decimals(1).suffix(" \u{b5}m")).on_hover_text("Beam diameter of the analyses whose files do not give it. Each point is drawn as a circle of this size, to scale; 0 draws small circles of one size.");
@@ -536,8 +558,7 @@ impl App {
                     self.status = format!("To check, {} of {n}: {} ({why}).{place}", k + 1, spot.id());
                 }
             }
-            ui.label("Save\u{a0}annotated\u{a0}image:");
-            for (label, vector) in [("SVG", true), ("PNG", false)] {
+            for (label, vector) in [("Save annotated SVG", true), ("Save annotated PNG", false)] {
                 if ui.button(label).on_hover_text("The whole image as shown here, whatever the zoom, without the instrument's label bar: points and numbers, scale bar, measured distances and a legend. SVG keeps the marks as vectors over the photo; PNG has at least the photo's own resolution and prints 180 mm wide at 300 dpi or better.").clicked() {
                     let im = &self.doc.images[self.img];
                     let stem = crate::file_name(&im.name).rsplit_once('.').map_or(crate::file_name(&im.name), |x| x.0).to_string();
@@ -585,11 +606,30 @@ impl App {
                 ui.weak("display only; the file is not changed");
             }
         }));
+        // A picture without a JEOL text file: its place on the stage is typed here.
+        if self.doc.images[self.img].mag == 0.0 {
+            ui.horizontal_wrapped(|ui| {
+                let im = &mut self.doc.images[self.img];
+                ui.label("Placed by hand: centre at stage X");
+                crate::theme::num(ui, None, crate::theme::drag(&mut im.stage[0], -1000.0..=1000.0).speed(0.01).max_decimals(4).suffix(" mm"));
+                ui.label("Y");
+                crate::theme::num(ui, None, crate::theme::drag(&mut im.stage[1], -1000.0..=1000.0).speed(0.01).max_decimals(4).suffix(" mm"));
+                ui.label("width");
+                let mut width = im.pixel_um * im.full[0];
+                if crate::theme::num(ui, None, crate::theme::drag(&mut width, 0.0..=100_000.0).speed(1.0).max_decimals(2).suffix(" \u{b5}m")).changed() {
+                    im.pixel_um = width / im.full[0];
+                }
+                ui.weak(if im.pixel_um > 0.0 { "use mirror X or Y if the points sit mirrored" } else { "type the width of the field to place the points" })
+                    .on_hover_text("The stage position of the picture's centre and the width of its field, as the instrument gave them. The points are placed from their stage X and Y; mirror X and Y turn the picture to the instrument's axes.");
+            });
+        }
         let im = self.doc.images[self.img].clone();
-        ui.label(format!(
-            "{} {}; {:.4} \u{b5}m/pixel; scan rotation {}\u{b0}; centre X {:.4} Y {:.4} mm; position file names {} points.",
-            im.signal, im.time, im.pixel_um, im.rotation + 0.0, im.stage[0], im.stage[1], im.links.len()
-        ));
+        if im.mag > 0.0 {
+            ui.label(format!(
+                "{} {}; {:.4} \u{b5}m/pixel; scan rotation {}\u{b0}; centre X {:.4} Y {:.4} mm; position file names {} points.",
+                im.signal, im.time, im.pixel_um, im.rotation + 0.0, im.stage[0], im.stage[1], im.links.len()
+            ));
+        }
         ui.horizontal_wrapped(|ui| {
             // On the white page the marker colours are too pale to read as text: the same hues, darker.
             let dark = ui.visuals().dark_mode;
@@ -734,7 +774,7 @@ impl App {
         let state = at.map(|k| decisions[k].confirmed);
         let mut set = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.add(egui::Button::new("Belongs here").selected(state == Some(true))).clicked() {
+            if ui.add(egui::Button::new("Belongs here").selected(state == Some(true)).corner_radius(6)).clicked() {
                 set = Some(Some(true));
             }
             if state == Some(false) {
@@ -777,7 +817,7 @@ impl App {
             if matches!(st, Status::Outside | Status::NoPosition) {
                 continue;
             }
-            if ui.link(format!("{} x{}", other.name, other.mag)).on_hover_text(st.label()).clicked() {
+            if ui.link(format!("{} {}", other.name, mag(other))).on_hover_text(st.label()).clicked() {
                 self.img = k;
             }
             ui.weak(st.label());
@@ -813,7 +853,15 @@ impl App {
             let mut hit: Option<(usize, Status)> = None;
             let mut near = f32::MAX;
             let phases = self.by_phase.then(|| crate::spots::phase_colors(&self.doc.spots, true));
-            for (i, [u, v], st, verdict) in visible(&self.doc, im, self.linked_only, sel) {
+            let shown = visible(&self.doc, im, self.linked_only, sel);
+            // Numbers stand clear of the circles and of each other, as in the saved picture.
+            let radius = |i: usize| ((beam(&self.doc, i) / 2.0 / um_per_pixel(im, rect.width() as f64)) as f32).clamp(5.0, rect.width() / 4.0);
+            let k = 13.0 / crate::svg::SMALL;
+            let at: Vec<(f64, f64, f64, f64)> = shown.iter().map(|(i, [u, v], ..)| (u * rect.width() as f64 / k, v * frame_h as f64 / k, crate::svg::width(&self.doc.spots[*i].spot.no.to_string(), crate::svg::SMALL), radius(*i) as f64 / k)).collect();
+            let circles: Vec<[f64; 4]> = at.iter().map(|q| (q, q.3 + 2.0)).map(|(q, r)| [q.0 - r, q.1 - r, q.0 + r, q.1 + r]).collect();
+            // ponytail: compares every label with every other each frame; a grid of boxes if thousands of points ever share one picture.
+            let places = crate::svg::place_labels(&at, &circles, [0.0, rect.width() as f64 / k, 0.0, frame_h as f64 / k]);
+            for ((i, [u, v], st, verdict), (tx, ty)) in shown.into_iter().zip(places) {
                 let r = &self.doc.spots[i];
                 let col = phases.as_ref().and_then(|p| p.iter().find(|q| q.0 == r.phase)).map_or(colour(st), |q| q.1);
                 let pos = rect.min + egui::vec2(u as f32 * rect.width(), v as f32 * frame_h);
@@ -823,15 +871,22 @@ impl App {
                 if sel == Some(i) && ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or(egui::Id::new("point in view"), None), sel)) != sel && !ui.clip_rect().contains(pos) {
                     ui.scroll_to_rect(egui::Rect::from_center_size(pos, egui::Vec2::splat(40.0)), Some(egui::Align::Center));
                 }
-                let ring = (beam(&self.doc, i) / 2.0 / um_per_pixel(im, rect.width() as f64)) as f32;
-                let ring = ring.clamp(5.0, rect.width() / 4.0);
+                let ring = radius(i);
                 if verdict == Some(true) {
                     painter.circle_stroke(pos, ring + 5.0, egui::Stroke::new(1.5_f32, egui::Color32::WHITE));
                 }
+                // A dark edge keeps circles and numbers visible on bright grains.
+                let edge = egui::Color32::from_black_alpha(150);
+                painter.circle_stroke(pos, if chosen { ring + 3.0 } else { ring }, egui::Stroke::new(if chosen { 4.5_f32 } else { 3.3 }, edge));
                 marker(&painter, pos, if chosen { ring + 3.0 } else { ring }, egui::Stroke::new(if chosen { 2.5_f32 } else { 1.5 }, col), st);
-                painter.text(pos + egui::vec2(2.0 + 0.8 * ring, -0.8 * ring - 1.0), egui::Align2::LEFT_BOTTOM, r.spot.no.to_string(), egui::FontId::proportional(13.0), col);
+                let foot = rect.min + egui::vec2((tx * k) as f32, (ty * k) as f32 + 3.0);
+                for d in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                    painter.text(foot + egui::Vec2::from(d), egui::Align2::LEFT_BOTTOM, r.spot.no.to_string(), egui::FontId::proportional(13.0), edge);
+                }
+                painter.text(foot, egui::Align2::LEFT_BOTTOM, r.spot.no.to_string(), egui::FontId::proportional(13.0), col);
                 // Anywhere on the circle counts; where circles overlap, the nearest centre.
-                if let Some(d) = resp.hover_pos().map(|h| h.distance(pos)).filter(|d| *d <= ring.max(9.0) && *d < near) {
+                // A finger that lifts leaves no hover position in the frame of its tap: the place of the press counts then.
+                if let Some(d) = resp.hover_pos().or(resp.interact_pointer_pos()).map(|h| h.distance(pos)).filter(|d| *d <= ring.max(9.0) && *d < near) {
                     (hit, near) = (Some((i, st)), d);
                 }
             }
@@ -953,6 +1008,28 @@ mod tests {
             frame(ctx, app, vec![egui::Event::PointerMoved((*p).into())]);
         }
         frame(ctx, app, vec![button(path[path.len() - 1], false)]);
+    }
+
+    #[test]
+    fn a_tap_selects_a_point() {
+        let mut app = App::default();
+        app.demo();
+        let ctx = egui::Context::default();
+        crate::theme::fonts(&ctx);
+        frame(&ctx, &mut app, vec![]);
+        frame(&ctx, &mut app, vec![]);
+        app.sel = None;
+        // Taps over the lower part of the picture, each lifting off within the frame of its release, until one meets a circle.
+        let tap = |p: egui::Pos2, pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        for k in 0..600 {
+            let p = egui::pos2(40.0 + 14.0 * (k % 30) as f32, 500.0 + 14.0 * (k / 30) as f32);
+            frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p), tap(p, true)]);
+            frame(&ctx, &mut app, vec![tap(p, false), egui::Event::PointerGone]);
+            if app.sel.is_some() {
+                return;
+            }
+        }
+        panic!("no tap selected a point");
     }
 
     #[test]

@@ -144,6 +144,12 @@ pub fn not_a_project(name: &str, e: &serde_json::Error) -> String {
     }
 }
 
+/// A picture file, by its extension: opened as a table, it is placed by hand on Images.
+pub fn is_picture(name: &str) -> bool {
+    let x = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    ["png", "tif", "tiff", "jpg", "jpeg", "bmp"].contains(&x.as_str())
+}
+
 /// Last part of a path, for display.
 pub fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
@@ -190,9 +196,6 @@ pub fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
         }
     }
     if out.is_empty() {
-        if matches!(ext.to_ascii_lowercase().as_str(), "png" | "tif" | "tiff" | "jpg" | "jpeg" | "bmp") {
-            return Err(format!("{file} is a picture, not a table. BSE images are read with Import JEOL session folder, where a text file beside the image gives its scale and position; other pictures cannot be placed."));
-        }
         return Err(format!("No analyses found in {file}. A table needs a header row that names the oxides (SiO2, MgO ...) and at least three oxide values per row. Element columns are converted to oxides only with a weight unit (Si wt%, Si(Mass%)); bare symbols (Si, Mg) may be atoms or cations, so export oxide or element wt.%."));
     }
     Ok(Preview { name: name.to_string(), spots: out, cols })

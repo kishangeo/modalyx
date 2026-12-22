@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.26_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.27_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -82,10 +82,10 @@ Below the steps, Manual opens this text (Save the manual as PDF, above its conte
 | Save | Saves everything: analyses, phase names, image verdicts, phases, charge, settings. The first time it asks for a file name and offers the Run ID of the Charge page; after that it writes to the same file without asking. |
 | Save as | Saves under a new name and continues in that file. |
 | Open recent | Lists the last project files you opened or saved. |
-| Load demo session | Loads a synthetic microprobe session that is built into the program: 25 analyses, one BSE image and the starting composition. Use it to try every step (section 4). |
-| Load synthetic example | Loads a two-phase case with a known answer, calculates it and opens the Mass balance page. |
+| Demo session | Loads a synthetic microprobe session that is built into the program: 25 analyses, one BSE image and the starting composition. Use it to try every step (section 4). |
+| Example | Loads a two-phase case with a known answer, calculates it and opens the Mass balance page. |
 | Light theme / Dark theme | Switches the colours. |
-| Check for updates | Desktop application only. Asks the website for the newest version number and shows the answer on the Methods page. When a newer version exists, Windows offers Download and install: the installer is downloaded, checked against the SHA-256 the website lists (a download that does not match is not started), and started from inside Modalyx, which then closes (asking first about unsaved changes) so that the installer can replace it. On macOS and Linux a link opens the download page. Nothing is sent, and nothing is asked unless the button is pressed. |
+| Updates | Desktop application only; in the browser this button is Website. Checks for updates: asks the website for the newest version number and shows the answer on the Methods page. When a newer version exists, Windows offers Download and install: the installer is downloaded, checked against the SHA-256 the website lists (a download that does not match is not started), and started from inside Modalyx, which then closes (asking first about unsaved changes) so that the installer can replace it. On macOS and Linux a link opens the download page. Nothing is sent, and nothing is asked unless the button is pressed. |
 
 You can also drop a session folder, a project file, a saved run series or a table (CSV or Excel) onto the window.
 
@@ -124,7 +124,7 @@ Modalyx asks before it discards work. If the project has changes that are not sa
 
 Modalyx carries a synthetic session made for practice. It holds 25 invented analyses of glass, olivine and clinopyroxene, a drawn BSE image, and the point positions. The truth is known: yields of 0.55 melt, 0.25 olivine and 0.20 clinopyroxene, with 20 % of the initial iron missing. The same files are in the repository under examples/demo_session.
 
-1. Start Modalyx and press Load demo session in the sidebar. The Analyses page lists 25 analyses, and the sidebar shows one image. The starting composition of the run is entered for you on the Charge page.
+1. Start Modalyx and press Demo session in the sidebar. The Analyses page lists 25 analyses, and the sidebar shows one image. The starting composition of the run is entered for you on the Charge page.
 2. Press Accept suggestions for unassigned. Every analysis is named from the comment the operator typed at the probe (ol, cpx, glass), and the chemistry is checked against it; without a comment, the glass analyses would stay unnamed, because their chemistry also fits amphibole. Point 8, commented "ol crack", is named olivine but left unticked: its total of 95.6 wt.% is too low for olivine.
 3. Choose Outliers and formula in the list beside the filter box. Two analyses are listed: point 8, already left out, and point 25, commented "ol rim?", an olivine with far less MgO than the others. Press its image button: it lies on a grain edge and mixes olivine and glass. The panel beside the image says the same from the chemistry: 2.80 cations per 4 O, where olivine has 3.
 4. Back on Analyses, click its row and press Exclude in the bar above the table. Write the reason in the box beside the button. Set the list back to All analyses.
@@ -392,6 +392,8 @@ The instrument often saves the same frame twice, for example as ZTR_1.tif and as
 
 Without an .ipr file the pixel size is taken from the magnification: 120000 / (magnification x image width in pixels) micrometres per pixel.
 
+A picture from another instrument, or one without its text file, can be placed by hand. Choose it with Open table on the Analyses page, with Add a picture on the Images page, or drop it on the window (PNG, TIFF, JPEG or BMP). It opens on the Images page with a row under the toolbar: type the stage X and Y of the picture's centre in mm and the width of its field in micrometres, as the instrument gave them. The whole picture is taken as the field, so crop a label bar off first. The points are placed from the stage X and Y of the analyses (a table needs stage columns). If they sit mirrored, tick mirror X or mirror Y: instruments differ in the direction of the stage axes, and the photo check (below) tells which setting puts the points on their grains. Opened again, the picture keeps what was typed.
+
 ### Two kinds of evidence
 
 Modalyx keeps two questions apart for every point and image.
@@ -435,7 +437,7 @@ Read it with care. Melts are left out, because quench crystals are finer than th
 | auto | Sets brightness and contrast so that the darkest and brightest 1 % of the picture reach black and white. Useful for flat, grey images in which the phases are hard to tell apart. |
 | reset | Returns to the picture as stored. |
 | to check: previous, next | Shown when analyses are outliers or do not fit the formula of their phase (section 5). The N and P keys do the same. The number counts all flagged analyses; "to review" beside it counts those still included and without a Reason / note, as on the Analyses page. Each press selects the next flagged analysis and shows the image it lies on, so every one can be judged where it sits. The status bar names the analysis and what sets it apart. |
-| Save annotated image: SVG, PNG | Writes the whole image with everything drawn on it (see below). |
+| Save annotated SVG, Save annotated PNG | Writes the whole image with everything drawn on it (see below). |
 
 Brightness and contrast change the display only. The image file is never altered, and the settings are not part of the project.
 
@@ -457,7 +459,7 @@ Switch back to pick to click single points.
 
 ### Saving the annotated image
 
-Save annotated image writes the calibrated frame, whatever the zoom, with the analysis points as circles of the beam diameter, their numbers, the scale bar, the measured distances and a legend strip under the picture that also states the beam diameter. The label bar of the instrument is left out, because its scale and magnification are given again. Numbers are placed clear of the circles and of each other. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected. With colour by phase ticked, the points take their phase colours and the legend names the phases. A legend too long for one line continues on a second, and the strip grows to hold it.
+Save annotated SVG and Save annotated PNG write the calibrated frame, whatever the zoom, with the analysis points as circles of the beam diameter, their numbers, the scale bar, the measured distances and a legend strip under the picture that also states the beam diameter. The label bar of the instrument is left out, because its scale and magnification are given again. Numbers are placed clear of the circles and of each other. Brightness and contrast are applied as shown. Points you have rejected are left out, and linked points only is respected. With colour by phase ticked, the points take their phase colours and the legend names the phases. A legend too long for one line continues on a second, and the strip grows to hold it.
 
 | Format | Use |
 |---|---|
@@ -501,7 +503,7 @@ The Phases page holds one column per phase. These compositions are what the mass
 | NiO (own row), and others | One row for every minor oxide that has its own balance row (section 8). Build phase means fills it from the analyses; for a phase entered by hand, type the value. The amount is part of Other. |
 | SiO2 ... CO2 | The composition in wt.%. Hover over a value to see its standard deviation. |
 | Total | The sum of the column. Amber when no real analysis of this phase has such a total (above 105 wt.%; below 85 for anhydrous minerals, 75 for hydrous minerals and glass): the Fit tile then says Check. |
-| Mineral | The mineral name of the mean composition, with "check formula" when it does not fit the formula of its type (section 5). |
+| Mineral | The mineral name of the mean composition (its end-members are in the Formula row), with "check formula" when it does not fit the formula of its type (section 5). |
 | Formula | The mineral formula on the usual oxygen basis. Hover for the full line, which for pyroxenes, garnets and spinels ends with the Fe3+/total Fe estimated from stoichiometry. |
 | Remove | Deletes the phase. |
 
@@ -662,11 +664,11 @@ Notes under the table are specific to your project, for example that a wet balan
 
 ### Oxide residuals
 
-Below the comparison, a bar chart shows the residual of every oxide for the fit that feeds the headline: the calculated value minus the loaded value, in wt.%. Blue bars are fitted oxides; a good fit keeps them near zero. The orange bar is an oxide that was not fitted. For FeOT that bar is the Fe deficit itself, so it points down when iron is missing.
+Below the comparison, a bar chart shows the residual of every oxide for the fit that feeds the headline: the calculated value minus the loaded value, in wt.%. Purple bars are fitted oxides; a good fit keeps them near zero. The orange bar is an oxide that was not fitted. For FeOT that bar is the Fe deficit itself, so it points down when iron is missing.
 
-![Oxide residuals, Fe restoration and the start of the Monte Carlo table](img/17-residuals.png)
+![Oxide residuals and Fe restoration](img/17-residuals.png)
 
-A large blue bar in one oxide points at a missing phase, a wrong phase composition or a starting composition that is off.
+A large purple bar in one oxide points at a missing phase, a wrong phase composition or a starting composition that is off.
 
 Click a bar to see where that oxide sits: a table under the chart lists, for each phase, its content of the oxide, its yield and the product of the two, which is what the phase contributes to the calculated bulk. Show on the Analyses chart opens the scatter of the Analyses page with that oxide on the vertical axis.
 
@@ -746,7 +748,7 @@ The restoration needs a melt among the active phases with FeOT and MgO above zer
 
 Calculate with Monte Carlo repeats the balance many times. Each time, every phase gets a fresh mean, made by resampling its analyses with replacement. A phase typed in by hand is varied by its standard deviation instead, entered on the Phases page under Standard deviations of typed phases (below the table), or pasted as a third column beside the composition; without one it is held fixed.
 
-![Fe restoration and Monte Carlo intervals](img/09-restoration-monte-carlo.png)
+![Fe restoration and the olivine–melt equilibrium chart](img/09-restoration-monte-carlo.png)
 
 The table gives the median, the 68 % interval and the 95 % interval of each mode, of the sum of yields and of the Fe deficit. One line above the table gives the verdict.
 
@@ -787,7 +789,7 @@ Report the default intervals as the uncertainty of the result. Use the second se
 
 ![CIPW norm of the melt](img/10-cipw.png)
 
-For every melt among the phases, CIPW norm opens the normative minerals in wt.%, the anorthite content of plagioclase, the Mg number of the silicates and the differentiation index. The norm is volatile-free and normalised to 100 %. The Excel file also holds the volume norm and the density.
+For every melt among the phases, CIPW norm opens the normative minerals in wt.%, the anorthite content of plagioclase in mol%, the Mg number of the silicates and the differentiation index. The norm is volatile-free and normalised to 100 %. The Excel file also holds the volume norm and the density.
 
 ## 10. Layered and sandwich charges
 
@@ -840,7 +842,7 @@ The two should roughly agree in a closed capsule. A by-difference value well bel
 | Save SVG | A .svg file | The chart above the button as a vector drawing on white. |
 | Save PNG (600 dpi) | A .png file | The same drawing as a picture at 600 dots per inch. The text is set in Liberation Sans, a free font that comes with Modalyx, so the picture is the same on Windows, macOS, Linux and in the web version. |
 | Save chart data | A .csv file | The numbers behind the chart. |
-| Save annotated image on Images | A .svg or .png file | The BSE image with points, scale bar, distances and legend (section 6). |
+| Save annotated SVG or PNG on Images | A .svg or .png file | The BSE image with points, scale bar, distances and legend (section 6). |
 | Copy table, Copy summary | The clipboard | Phase compositions (Phases page) or the mass-balance summary (Mass balance page) as a Markdown, LaTeX or tab-separated (Excel, Word) table. |
 | Save table (CSV) on Run series | run_series.csv | The run series table. |
 | Save workbook (Excel) on Run series | run_series.xlsx | Three sheets: the run series table, every phase of every run with its mode and composition, and the Thermobar columns. |

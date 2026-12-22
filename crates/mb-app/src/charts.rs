@@ -83,7 +83,7 @@ pub fn rhodes(ui: &mut egui::Ui, p: &mb_core::project::Project, out: &mut Option
         let means: Vec<(String, [f64; 2])> = min.iter().filter_map(|e| Some((e.phase.name.clone(), [x, mb_core::formula::mg_number(&e.phase.comp)?]))).collect();
         // Each analysis with its name, for the hover.
         let spots: Vec<(String, [f64; 2])> = min.iter().flat_map(|e| e.spots.iter().enumerate().filter_map(|(k, s)| Some((e.spot_ids.get(k).cloned().unwrap_or_default(), [x, mb_core::formula::mg_number(s)?])))).collect();
-        let shown = plot(id, 260.0).show_x(true).x_axis_label("Mg# melt").y_axis_label(format!("Mg# {low}")).label_formatter(|name, v| if name.is_empty() { format!("Mg# melt {:.1}, mineral {:.1}", v.x, v.y) } else { format!("{name}: Mg# {:.1}", v.y) }).show(ui, |pu| {
+        theme::ink(ui, |ui| plot(id, 260.0).x_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).x_axis_formatter(nice_tick).y_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).y_axis_formatter(nice_tick).show_x(true).x_axis_label("Mg# melt").y_axis_label(format!("Mg# {low}")).label_formatter(|name, v| if name.is_empty() { format!("Mg# melt {:.1}, mineral {:.1}", v.x, v.y) } else { format!("{name}: Mg# {:.1}", v.y) }).show(ui, |pu| {
             pu.line(egui_plot::Line::new(curve(mid)).color(c.good).width(1.5_f32).name(format!("K_D {mid:.2}")));
             for kd in [mid - half, mid + half] {
                 pu.line(egui_plot::Line::new(curve(kd)).color(c.good).width(1.0_f32).style(egui_plot::LineStyle::dashed_loose()));
@@ -94,8 +94,7 @@ pub fn rhodes(ui: &mut egui::Ui, p: &mb_core::project::Project, out: &mut Option
             for (name, pt) in &means {
                 pu.points(Points::new(vec![*pt]).radius(6.0_f32).color(c.iron).name(format!("{name} (mean)")));
             }
-        });
-        theme::pan_page(ui, &shown.response);
+        }));
         // 1 SD of the analyses: of the melt across, of each mineral up.
         let melt_sd = spread(&melt.spots.iter().filter_map(|s| mg2(s, p.cipw_fe3)).collect::<Vec<_>>());
         let sds: Vec<Option<f64>> = min.iter().map(|e| spread(&e.spots.iter().filter_map(mb_core::formula::mg_number).collect::<Vec<_>>())).collect();
@@ -143,18 +142,22 @@ pub fn rhodes(ui: &mut egui::Ui, p: &mb_core::project::Project, out: &mut Option
 }
 
 /// Grid steps of 1, 2 or 5 times a power of ten, about six across the axis. The default steps are
-/// powers of ten only, which leaves a narrow range with a single labelled tick.
+/// powers of ten only, which leaves a narrow range with a single labelled tick. The third step repeats the
+/// second: a larger one would draw every tenth line darker, a mark that means nothing.
 pub(crate) fn nice_steps(input: egui_plot::GridInput) -> [f64; 3] {
     let raw = ((input.bounds.1 - input.bounds.0) / 6.0).max(1e-12);
     let p = 10f64.powf(raw.log10().floor());
     let s = p * match raw / p {
         m if m < 1.5 => 1.0,
-        m if m < 3.5 => 2.0,
+        m if m < 3.0 => 2.0,
         m if m < 7.5 => 5.0,
         _ => 10.0,
     };
-    [10.0 * s, s, s / 5.0]
+    [s, s, s / 5.0]
 }
+
+/// Screen distance at which a grid line has full strength: far, so the lines stay lighter than the data.
+pub(crate) const GRID: std::ops::RangeInclusive<f32> = 8.0..=900.0;
 
 /// Tick labels with the decimals of the labelled step, so an axis reads 19.8, 20.0 and not 19.8, 20.
 pub(crate) fn nice_tick(mark: egui_plot::GridMark, range: &std::ops::RangeInclusive<f64>) -> String {
@@ -164,7 +167,7 @@ pub(crate) fn nice_tick(mark: egui_plot::GridMark, range: &std::ops::RangeInclus
 
 /// A plot that leaves the mouse wheel to the page.
 fn plot(id: &str, height: f32) -> Plot<'_> {
-    Plot::new(id).height(height).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false).show_x(false)
+    Plot::new(id).height(height).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false).show_x(false).grid_spacing(GRID)
 }
 
 /// Calculated minus loaded, per oxide: which oxide carries the misfit. Fe is not fitted, so its bar is the deficit.
@@ -182,7 +185,7 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
     let bars: Vec<Bar> =
         rows.iter().enumerate().map(|(k, r)| Bar::new(k as f64, r.1).width(0.6).name(r.0).fill(if r.2 { c.blue } else { c.iron })).collect();
     let names: Vec<String> = rows.iter().map(|r| r.0.to_string()).collect();
-    ui.label(theme::sci_job("Calculated minus loaded, wt.%. Blue: fitted oxides. Orange: not fitted (FeOT is the deficit). Click a bar to see what each phase contributes.", 13.0, c.weak, false));
+    ui.label(theme::sci_job("Calculated minus loaded, wt.%. Purple: fitted oxides. Orange: not fitted (FeOT is the deficit). Click a bar to see what each phase contributes.", 13.0, c.weak, false));
     // The axis keeps room for the names but writes blanks; the names are drawn below with their subscripts.
     let axis: Vec<String> = names.iter().map(|n| " ".repeat(n.len())).collect();
     let resp = theme::ink(ui, |ui| plot("residual chart", 190.0)

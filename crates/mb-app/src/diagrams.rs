@@ -176,13 +176,15 @@ impl Diagram {
         names.extend(self.bulk.iter().map(|b| format!("starting bulk: {}", self.field_of(b))));
         ui.label(theme::sci(ui, &format!("{} {}.", self.note, names.join("; "))));
         let closed = |f: &[[f64; 2]]| f.iter().chain(f.first()).copied().collect::<Vec<_>>();
-        let mut plot = Plot::new(self.id).height(if self.ternary { 300.0 } else { 320.0 }).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false);
+        let mut plot = Plot::new(self.id).height(if self.ternary { 300.0 } else { 320.0 }).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false)
+            // As in the saved figure: grid lines would hide the field boundaries.
+            .show_grid(false);
         // Hovering a point names it with its own numbers; plane coordinates of a ternary mean nothing.
         // egui_plot hovers only with show_x or show_y on: the ternary keeps y, with its guide line invisible.
         let ternary = self.ternary;
         plot = plot.label_formatter(move |name, v| if !name.is_empty() || ternary { name.to_string() } else { format!("SiO\u{2082} {:.1}, Na\u{2082}O + K\u{2082}O {:.1} wt.%", v.x, v.y) });
-        plot = if self.ternary { plot.show_axes(false).show_grid(false).data_aspect(1.0).show_x(false).cursor_color(egui::Color32::TRANSPARENT) } else { plot.include_x(34.0).include_x(91.0).x_axis_label(theme::sci(ui, self.x)).y_axis_label(theme::sci(ui, self.y)).x_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps)).y_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps)).x_axis_formatter(crate::charts::nice_tick).y_axis_formatter(crate::charts::nice_tick) };
-        let shown = plot.show(ui, |pu| {
+        plot = if self.ternary { plot.show_axes(false).data_aspect(1.0).show_x(false).cursor_color(egui::Color32::TRANSPARENT) } else { plot.include_x(34.0).include_x(91.0).x_axis_label(theme::sci(ui, self.x)).y_axis_label(theme::sci(ui, self.y)).x_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps)).y_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps)).x_axis_formatter(crate::charts::nice_tick).y_axis_formatter(crate::charts::nice_tick) };
+        theme::ink(ui, |ui| plot.show(ui, |pu| {
             for pts in self.leaders() {
                 pu.line(Line::new(pts).color(c.weak.gamma_multiply(0.6)).width(1.0_f32));
             }
@@ -191,23 +193,22 @@ impl Diagram {
                 pu.text(Text::new(PlotPoint::from(*at), egui::RichText::new(*label).size(10.0)).color(c.weak));
             }
             for (p, name) in &self.corners {
-                pu.text(Text::new(PlotPoint::from(*p), egui::RichText::new(*name).size(12.0).strong()).color(c.text));
+                pu.text(Text::new(PlotPoint::from(*p), egui::RichText::new(*name).size(12.0).strong().color(c.text)));
             }
             for p in &self.spots {
                 pu.points(Points::new(vec![p.xy]).radius(2.5_f32).color(c.teal.gamma_multiply(0.7)).name(self.describe(p)));
             }
-            // Means and the starting bulk carry their names, as in the saved figure.
-            let tag = |text: &str| egui::RichText::new(format!("  {text}")).size(11.0);
+            // Means and the starting bulk carry their names, as in the saved figure; the field lines stop behind them.
+            let tag = |text: &str| egui::RichText::new(format!("  {text}")).size(11.0).background_color(c.field);
             for p in &self.means {
+                pu.text(Text::new(PlotPoint::from(p.xy), tag(&p.phase).color(c.iron)).anchor(egui::Align2::LEFT_BOTTOM).color(c.iron));
                 pu.points(Points::new(vec![p.xy]).radius(6.0_f32).color(c.iron).name(self.describe(p)));
-                pu.text(Text::new(PlotPoint::from(p.xy), tag(&p.phase)).anchor(egui::Align2::LEFT_BOTTOM).color(c.iron));
             }
             if let Some(p) = &self.bulk {
+                pu.text(Text::new(PlotPoint::from(p.xy), tag("starting bulk").color(c.text)).anchor(egui::Align2::LEFT_TOP).color(c.text));
                 pu.points(Points::new(vec![p.xy]).radius(7.0_f32).shape(egui_plot::MarkerShape::Diamond).color(c.text).name(self.describe(p)));
-                pu.text(Text::new(PlotPoint::from(p.xy), tag("starting bulk")).anchor(egui::Align2::LEFT_TOP).color(c.text));
             }
-        });
-        theme::pan_page(ui, &shown.response);
+        }));
         let drawing = || self.svg();
         let data = || self.csv();
         crate::charts::export_buttons(ui, self.id, &drawing, Some(&data), out);

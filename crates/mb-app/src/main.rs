@@ -643,6 +643,13 @@ impl App {
         }
     }
 
+    /// Results are not stored: work them out again, so a finished project opens on its numbers.
+    fn recalculate(&mut self) {
+        if self.doc.project.phases.iter().any(|e| e.phase.active) && self.doc.project.charge.bulk().is_ok() {
+            self.calculate(false);
+        }
+    }
+
     /// Run an action that replaces or closes the project, asking first when there are unsaved changes.
     fn request(&mut self, what: Pending, ctx: &egui::Context) {
         if self.snapshot() != self.saved {
@@ -705,7 +712,9 @@ impl App {
         {
             let (_, tx) = (ctx, self.tx.clone());
             let d = match what {
-                Pick::Table => rfd::FileDialog::new().add_filter("Tables", &["csv", "txt", "tsv", "xlsx", "xlsm", "xlsb", "xls", "ods"]),
+                Pick::Table => rfd::FileDialog::new()
+                    .add_filter("Tables", &["csv", "txt", "tsv", "xlsx", "xlsm", "xlsb", "xls", "ods"])
+                    .add_filter("Pictures to place by hand", &["png", "tif", "tiff", "jpg", "jpeg", "bmp"]),
                 Pick::Series => rfd::FileDialog::new().add_filter("Modalyx project or series", &[PROJECT_EXT, "json", "modalyx-series"]),
                 Pick::Project => rfd::FileDialog::new().add_filter("Modalyx project", &[PROJECT_EXT, "json"]),
             }
@@ -790,7 +799,7 @@ impl App {
         for im in new {
             // The same picture reached twice (the built-in demo, then its folder): same name, time and position.
             // The new path counts: the file may have moved, or the project was restored without its photos.
-            let same = |o: &&mut bse::Image| o.path == im.path || (o.name == im.name && o.time == im.time && o.stage == im.stage && o.pixel_um == im.pixel_um);
+            let same = |o: &&mut bse::Image| o.path == im.path || (im.mag > 0.0 && o.name == im.name && o.time == im.time && o.stage == im.stage && o.pixel_um == im.pixel_um);
             match self.doc.images.iter_mut().find(same) {
                 Some(o) => o.path = im.path,
                 None => self.doc.images.push(im),
@@ -801,6 +810,28 @@ impl App {
         settle(&mut self.doc);
         let n = self.doc.images.len();
         self.status += &format!(" {n} BSE image{} with calibration.", if n == 1 { "" } else { "s" });
+    }
+
+    /// A picture without a JEOL text file, opened or dropped like a table: shown on Images, where its
+    /// centre and width are typed. Opened again, it keeps what was typed.
+    fn add_picture(&mut self, name: &str, body: &[u8]) {
+        #[cfg(target_arch = "wasm32")]
+        let path = format!("{}{name}", viewer::KEPT);
+        #[cfg(not(target_arch = "wasm32"))]
+        let path = name.to_string();
+        let Some(im) = viewer::plain(path.clone(), file_name(name), body) else {
+            self.status = format!("{} cannot be read as a picture.", file_name(name));
+            return;
+        };
+        let known = self.doc.images.iter().any(|i| i.path == path);
+        self.add_images(vec![im]);
+        self.img = self.doc.images.iter().position(|i| i.path == path).unwrap_or(0);
+        (self.tab, self.fit) = (Tab::Images, true);
+        self.status = if known {
+            format!("{} shown again.", file_name(name))
+        } else {
+            format!("{} added without a scale or position: type the stage position of its centre and its width in the row above the picture to place the analyses on it.", file_name(name))
+        };
     }
 
     /// What was read from a chosen or dropped folder.
@@ -1040,7 +1071,7 @@ impl App {
                 ui.end_row();
                 theme::row_name(ui, egui::RichText::new("Domain / status").strong()).on_hover_text("Layer, reaction zone, relict or quench. Recorded with the result; the whole-charge balance does not use it.");
                 for e in &mut p.phases {
-                    ui.add(text(&mut e.domain, 150.0));
+                    ui.add(text(&mut e.domain, 150.0).hint_text("e.g. quench, optional"));
                 }
                 ui.end_row();
                 theme::row_name(ui, egui::RichText::new("In the balance").strong());
@@ -1109,7 +1140,9 @@ impl App {
                     }
                     for e in &mut p.phases {
                         let sd = e.sd_of(i);
-                        let r = theme::num(ui, Some(NUM.into()), dv(&mut e.phase.comp[i]));
+                        // A mean always shows its four decimals, so a column reads evenly; a typed value stays as typed.
+                        let even = if !e.spots.is_empty() && e.phase.comp[i] != 0.0 { 4 } else { 0 };
+                        let r = theme::num(ui, Some(NUM.into()), dv(&mut e.phase.comp[i]).min_decimals(even));
                         if let Some(sd) = sd {
                             r.on_hover_text(format!("sample SD {sd:.3} (n = {})", e.spots.len()));
                         }
@@ -1147,12 +1180,20 @@ impl App {
                 ui.end_row();
                 theme::row_name(ui, egui::RichText::new("Mineral").strong()).on_hover_text("The species of the mean composition with its end-members. A note appears when the formula does not close: quench crystals, beam overlap or the wrong phase.");
                 for e in &p.phases {
-                    ui.vertical(|ui| {
-                        ui.label(mb_core::mineral::name(&e.choice, &e.phase.comp).unwrap_or_else(|| "-".into()));
-                        if let Some(w) = mb_core::mineral::warning(&e.choice, &e.phase.comp) {
+                    let cell = |ui: &mut egui::Ui| {
+                        let name = mb_core::mineral::name(&e.choice, &e.phase.comp).unwrap_or_else(|| "-".into());
+                        // End-members that the row above already gives stay in the hover text.
+                        let above = formula::summary(&e.choice, &e.phase.comp);
+                        let short = name.split_once(" (").filter(|(_, m)| above.starts_with(m.trim_end_matches(')'))).map_or(name.as_str(), |q| q.0);
+                        ui.label(short).on_hover_text(&name);
+                    };
+                    match mb_core::mineral::warning(&e.choice, &e.phase.comp) {
+                        None => cell(ui),
+                        Some(w) => drop(ui.vertical(|ui| {
+                            cell(ui);
                             ui.colored_label(ui.visuals().warn_fg_color, "check formula").on_hover_text(w);
-                        }
-                    });
+                        })),
+                    }
                 }
                 ui.end_row();
                 if p.phases.iter().any(|e| !e.minor.is_empty()) {
@@ -1245,9 +1286,9 @@ impl App {
                     ("Pressure", &mut p.meta.pressure, "e.g. 1.5 GPa or 15 kbar"),
                     ("Temperature", &mut p.meta.temperature, "e.g. 1250 \u{b0}C or 1523 K"),
                     ("Duration", &mut p.meta.duration, "e.g. 48 h or 90 min"),
-                    ("Capsule alloy", &mut p.meta.capsule, ""),
-                    ("Inner liner", &mut p.meta.liner, ""),
-                    ("Sample-metal contact", &mut p.meta.sample_metal_contact, ""),
+                    ("Capsule alloy", &mut p.meta.capsule, "e.g. Au80Pd20, Pt or graphite"),
+                    ("Inner liner", &mut p.meta.liner, "e.g. graphite or none"),
+                    ("Sample-metal contact", &mut p.meta.sample_metal_contact, "e.g. melt against Pt, or none"),
                     ("Notes", &mut p.meta.notes, ""),
                 ] {
                     // labels right-aligned against their fields, with a colon
@@ -1330,7 +1371,7 @@ impl App {
                 let mut gone = None;
                 for (k, x) in p.spec.extra.iter().enumerate() {
                     ui.horizontal(|ui| {
-                        ui.strong(&x.name).on_hover_text("Minor oxide with its own balance row. Its amount is part of Other.");
+                        ui.label(theme::sci_job(&x.name, 14.0, theme::pal(ui).text, true)).on_hover_text("Minor oxide with its own balance row. Its amount is part of Other.");
                         if crate::theme::link(ui, "remove").clicked() {
                             gone = Some(k);
                         }
@@ -1538,7 +1579,7 @@ impl App {
                     label(ui, "Load-fraction tolerance (wt.% RMSE)");
                     theme::num(ui, Some(wide), dv(&mut p.joint_tol));
                     ui.end_row();
-                    label(ui, "Melt Fe3+/total Fe").on_hover_text(theme::sci(ui, "Used for the CIPW norm of the melt and for the Fe2+-corrected K_D of the restoration table. Zero: all Fe as FeO."));
+                    label(ui, "Melt Fe\u{b3}\u{207a}/total Fe").on_hover_text(theme::sci(ui, "Used for the CIPW norm of the melt and for the Fe2+-corrected K_D of the restoration table. Zero: all Fe as FeO."));
                     theme::num(ui, Some(wide), theme::drag(&mut p.cipw_fe3, 0.0..=0.99).speed(0.01));
                     ui.end_row();
                 });
@@ -1549,12 +1590,16 @@ impl App {
             });
             ui.horizontal_wrapped(|ui| {
                 let mut run = None;
-                if theme::primary(ui, "Calculate").clicked() {
-                    run = Some(false);
-                }
-                if ui.button("Calculate with Monte Carlo").clicked() {
-                    run = Some(true);
-                }
+                // Nothing to calculate before a phase is in the balance; the card below says how to get one.
+                let ready = self.doc.project.phases.iter().any(|e| e.phase.active);
+                ui.add_enabled_ui(ready, |ui| {
+                    if theme::primary(ui, "Calculate").clicked() {
+                        run = Some(false);
+                    }
+                    if ui.button("Calculate with Monte Carlo").clicked() {
+                        run = Some(true);
+                    }
+                });
                 if let Some(mc) = run {
                     self.calculate(mc);
                 }
@@ -1672,14 +1717,17 @@ impl App {
             for (name, n) in project::melt_norms(&self.doc.project) {
                 crate::theme::fold(format!("CIPW norm: {name}")).show(ui, |ui| {
                     egui::Grid::new(format!("cipw {name}")).striped(true).show(ui, |ui| {
+                        theme::head(ui, "Normative mineral");
+                        theme::head_num(ui, "wt.%");
+                        ui.end_row();
                         for (k, m) in mb_core::cipw::MINERALS.iter().enumerate().filter(|(k, _)| n.wt[*k] != 0.0) {
                             ui.label(*m);
-                            ui.label(format!("{:.2}", n.wt[k]));
+                            theme::num_cell(ui, format!("{:.2}", n.wt[k]));
                             ui.end_row();
                         }
-                        for (l, v) in [("Total", n.total), ("An in plagioclase", n.an), ("Mg# silicates", n.mg_sil), ("Differentiation index", n.di)] {
+                        for (l, v) in [("Total", n.total), ("An in plagioclase (mol%)", n.an), ("Mg# of the silicates", n.mg_sil), ("Differentiation index", n.di)] {
                             ui.strong(l);
-                            ui.label(format!("{v:.2}"));
+                            theme::num_cell(ui, format!("{v:.2}"));
                             ui.end_row();
                         }
                     });
@@ -1758,7 +1806,7 @@ fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     let tiles = [
         ("Apparent Fe deficit".to_string(), f.fe_pct.map_or("n/a".into(), |v| format!("{v:.1} %")), under, c.iron, "Iron of the starting material that the phases of the run product do not account for, in % of the iron loaded. Negative means an apparent gain. Fe is never fitted, so this is a result, not a fitting parameter. After Monte Carlo, the 95 % interval under it carries the scatter of the analyses and the entered uncertainties only, not systematic errors."),
         ("Sum of yields".into(), format!("{:.3}", f.sum_y), "a little below 1 when Fe is missing".into(), c.teal, "g of all phases per g of starting material. Below 1: mass is missing (lost iron, volatiles, an unanalysed phase). Above 1: a composition or a phase is off."),
-        ("Fit RMSE".into(), format!("{:.3}", f.rmse), format!("wt.%, {} oxides; good: a few tenths or less", f.n_fit), c.blue, "Root mean square of calculated minus loaded, over the fitted oxides (those that are zero in the starting material and in every phase are not counted). It says how well the phases add up to the starting material; up to a few tenths of a wt.% is usual. Compare it with the analytical scatter of the phases: a much larger value means the phases do not add up to the starting material."),
+        ("Fit RMSE (wt.%)".into(), format!("{:.3}", f.rmse), format!("{} oxides; good: a few tenths or less", f.n_fit), c.blue, "Root mean square of calculated minus loaded, over the fitted oxides (those that are zero in the starting material and in every phase are not counted). It says how well the phases add up to the starting material; up to a few tenths of a wt.% is usual. Compare it with the analytical scatter of the phases: a much larger value means the phases do not add up to the starting material."),
         (format!("Fit ({})", p.source.label()), (if ok { "Solved" } else { "Check" }).into(), if ok { "check the residuals below".into() } else { doubt.unwrap_or_default() }, if ok { c.good } else { c.warn }, "The fit chosen under Fit settings: its numbers are in these tiles and are the ones to report. Solved means the calculation went through, not that the result is right. Check appears when the phases are not resolved, RMSE is above 1 wt.%, the sum of yields is outside 0.7 to 1.1, or the phases hold more than twice the iron loaded. Either way, look at the residuals and the comparison below."),
     ];
     // Framed tiles do not wrap in a wrapping row, and one that overflows widens the whole page: as many columns as fit instead.
@@ -1773,9 +1821,9 @@ fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     }
     ui.add_space(8.0);
     theme::card(ui, "Retained phase modes", |ui| {
-        let cols = [c.teal, c.blue, c.slate, c.iron, c.good, c.warn];
+        let cols = crate::spots::colours_of(&f.names, ui.visuals().dark_mode);
         for j in 0..f.names.len() {
-            theme::bar(ui, &f.names[j], f.modes[j], &format!("{:.1} wt.%", 100.0 * f.modes[j]), cols[j % cols.len()]);
+            theme::bar(ui, &f.names[j], f.modes[j], &format!("{:.1} wt.%", 100.0 * f.modes[j]), cols[j]);
         }
     });
     ui.add_space(8.0);
@@ -1957,7 +2005,10 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                         } else if h == "Equilibrium K_D" {
                             crate::theme::head(ui, h);
                         } else {
-                            crate::theme::head_num(ui, h);
+                            let r = crate::theme::head_num(ui, h);
+                            if h == "Measured FeOT" {
+                                r.on_hover_text(theme::sci(ui, "As the fit uses it. The Dry_MB fit leaves out H2O and CO2 and brings each phase to 100 wt.%, so the value can differ a little from the mean on the Phases page."));
+                            }
                         }
                     }
                     ui.end_row();
@@ -2021,7 +2072,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
                     m.mode.label(), m.seed, m.feasible, m.attempted, 100.0 * m.boundary, m.verdict
                 ));
                 ui.label(egui::RichText::new("The intervals carry the scatter of the analyses and the entered uncertainties of the starting composition and the weighing. They do not carry systematic errors: calibration, a misnamed or mixed analysis, an unanalysed phase. The true value can lie outside them; a test on synthetic data with a known answer shows how far.").color(theme::pal(ui).weak));
-                theme::wide(ui, "mc scroll", |ui| { egui::Grid::new("mc").striped(true).show(ui, |ui| {
+                theme::wide(ui, "mc scroll", |ui| { egui::Grid::new("mc").striped(true).spacing(ui.spacing().item_spacing + egui::vec2(12.0, 0.0)).show(ui, |ui| {
                     theme::head_name(ui, "Quantity");
                     for h in ["Median", "68 % interval", "95 % interval"] {
                         crate::theme::head_num(ui, h);
@@ -2194,6 +2245,7 @@ impl eframe::App for App {
         while let Ok((what, name, body)) = self.rx.try_recv() {
             match what {
                 // Shown first, imported on the user's go-ahead (`ui_preview`).
+                Pick::Table if is_picture(&name) => self.add_picture(&name, &body),
                 Pick::Table => match table_preview(&name, &body) {
                     Ok(p) => self.preview.push(p),
                     Err(e) => self.status = e,
@@ -2205,10 +2257,7 @@ impl eframe::App for App {
                         self.results = None;
                         self.fresh_view();
                         self.saved = self.snapshot();
-                        // Results are not stored: work them out again, so a finished project opens on its numbers.
-                        if self.doc.project.phases.iter().any(|e| e.phase.active) && self.doc.project.charge.bulk().is_ok() {
-                            self.calculate(false);
-                        }
+                        self.recalculate();
                         self.status = format!("Opened {}.{}", file_name(&name), if self.results.is_some() { " Calculated; Monte Carlo runs on request." } else { "" });
                         // A run opened from the series may have no file of its own (a saved series): Save then asks for one.
                         if std::path::Path::new(&name).is_absolute() {
@@ -2330,7 +2379,7 @@ impl eframe::App for App {
         self.ui_spot_questions(ctx);
         if let Some(what) = self.confirm.clone() {
             let mut choice = None;
-            egui::Modal::new(egui::Id::new("unsaved changes")).show(ctx, |ui| {
+            egui::Modal::new(egui::Id::new("unsaved changes")).frame(theme::dialog(ctx)).show(ctx, |ui| {
                 ui.set_max_width(380.0_f32.min(ctx.screen_rect().width() - 48.0));
                 ui.label(egui::RichText::new("Unsaved changes").font(theme::bold(16.0)));
                 ui.add_space(4.0);
@@ -2421,7 +2470,7 @@ impl eframe::App for App {
         let width = if narrow { ctx.screen_rect().width() } else { 236.0 };
         egui::SidePanel::left("nav").exact_width(width).resizable(false).frame(egui::Frame::new().fill(c.panel).inner_margin(egui::Margin::same(14))).show_animated(ctx, !narrow || self.menu, |ui| {
           // Scrolls when the window is too short for the workflow list and the project actions together.
-          let h = ui.available_height().max(796.0);
+          let h = ui.available_height().max(724.0);
           egui::ScrollArea::vertical().show(ui, |ui| ui.allocate_ui(egui::vec2(ui.available_width(), h), |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
@@ -2466,24 +2515,30 @@ impl eframe::App for App {
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 let wide = |ui: &mut egui::Ui, t: &str| ui.add(theme::side_action(t));
-                #[cfg(not(target_arch = "wasm32"))]
-                if wide(ui, "Check for updates").on_hover_text("Asks modalyx-geo.vercel.app for the newest version number and shows the answer on the Methods page. Nothing is sent.").clicked() {
-                    update::check(ctx);
-                    self.tab = Tab::About;
-                }
-                #[cfg(target_arch = "wasm32")]
-                if wide(ui, "Modalyx website").on_hover_text("Downloads for Windows, macOS and Linux, the manual and how to cite Modalyx.").clicked() {
-                    ctx.open_url(egui::OpenUrl::same_tab("../"));
-                }
-                if wide(ui, if self.dark { "Light theme" } else { "Dark theme" }).clicked() {
-                    self.dark = !self.dark;
-                }
-                if wide(ui, "Load synthetic example").on_hover_text("A two-phase mass balance with a known answer.").clicked() {
-                    self.request(Pending::Example, ctx);
-                }
-                if wide(ui, "Load demo session").on_hover_text("A synthetic microprobe session: 25 analyses and one BSE image, to try the whole workflow.").clicked() {
-                    self.request(Pending::Demo, ctx);
-                }
+                // Two to a row, so the whole sidebar fits a 768-pixel screen.
+                let half = |ui: &mut egui::Ui, t: &str| ui.add_sized([(ui.available_width() - ui.spacing().item_spacing.x) / 2.0, 28.0], theme::side_action(t));
+                ui.horizontal(|ui| {
+                    if half(ui, if self.dark { "Light theme" } else { "Dark theme" }).clicked() {
+                        self.dark = !self.dark;
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if half(ui, "Updates").on_hover_text("Check for updates: asks modalyx-geo.vercel.app for the newest version number and shows the answer on the Methods page. Nothing is sent.").clicked() {
+                        update::check(ctx);
+                        self.tab = Tab::About;
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    if half(ui, "Website").on_hover_text("Downloads for Windows, macOS and Linux, the manual and how to cite Modalyx.").clicked() {
+                        ctx.open_url(egui::OpenUrl::same_tab("../"));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if half(ui, "Demo session").on_hover_text("Load demo session: a synthetic microprobe session, 25 analyses and one BSE image, to try the whole workflow.").clicked() {
+                        self.request(Pending::Demo, ctx);
+                    }
+                    if half(ui, "Example").on_hover_text("Load synthetic example: a two-phase mass balance with a known answer.").clicked() {
+                        self.request(Pending::Example, ctx);
+                    }
+                });
                 #[cfg(target_arch = "wasm32")]
                 if wide(ui, "Save project").on_hover_text("Ctrl+S").clicked() {
                     self.save_project(false);
@@ -2716,6 +2771,30 @@ mod tests {
         let fe = |r: &project::Results| r.fits.iter().find(|(m, _)| *m == app.doc.project.source).and_then(|(_, f)| f.as_ref().ok()).and_then(|f| f.fe_pct).unwrap();
         assert!((fe(&stored) - 19.538178).abs() < 1e-5, "{}", fe(&stored));
         assert!((fe(&stored) - fe(&rebuilt)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn plain_picture_is_placed_by_its_centre_and_width() {
+        let mut app = App::default();
+        app.demo();
+        let mut png = std::io::Cursor::new(vec![]);
+        image::RgbaImage::new(200, 100).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let s = app.doc.spots.iter().find_map(|r| r.spot.stage).unwrap();
+        app.add_picture("other.png", png.get_ref());
+        let k = app.doc.images.iter().position(|i| i.name == "other.png").unwrap();
+        assert_eq!((app.img, app.doc.images[k].full), (k, [200.0, 100.0]));
+        let inside = |app: &App| app.doc.spots.iter().filter(|r| app.doc.images[k].status(&r.spot) == bse::Status::InField).count();
+        // Without a width nothing is placed; centred on an analysis with a 1 mm field, at least that one is.
+        assert_eq!(inside(&app), 0);
+        let im = &mut app.doc.images[k];
+        (im.stage, im.pixel_um) = ([s[0], s[1]], 1000.0 / 200.0);
+        assert_eq!(im.locate(s), [0.5, 0.5]);
+        assert!(inside(&app) >= 1);
+        // Opened again it keeps what was typed; a table is still read as a table.
+        let n = app.doc.images.len();
+        app.add_picture("other.png", png.get_ref());
+        assert_eq!((app.doc.images.len(), app.doc.images[k].pixel_um), (n, 5.0));
+        assert!(!is_picture("t.csv") && is_picture("A.TIF"));
     }
 
     #[test]

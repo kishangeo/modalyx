@@ -20,7 +20,7 @@ GitHub's "Cite this repository" button gives the same reference from `CITATION.c
 The full manual with screenshots is in [docs/manual.md](docs/manual.md), inside the application under Manual, and as a PDF on the website ([modalyx-manual.pdf](https://modalyx-geo.vercel.app/modalyx-manual.pdf)).
 `examples/demo_session` is a synthetic JEOL session to practise on (25 invented analyses and a drawn BSE image);
 `examples/demo_project.json` is its finished project. Both are written by `examples/make_demo_session.py`.
-The same session is built into the program: press Load demo session in the sidebar, in the desktop or the web version.
+The same session is built into the program: press Demo session in the sidebar, in the desktop or the web version.
 
 ## Features
 

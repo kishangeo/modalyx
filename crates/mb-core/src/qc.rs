@@ -118,8 +118,8 @@ impl TotalFlag {
         match self {
             TotalFlag::InRange => "total in lab range",
             TotalFlag::OutsideLabRange => "total outside lab range",
-            TotalFlag::NoThreshold => "no total rule for this class",
-            TotalFlag::ClassNeeded => "assign a phase first",
+            TotalFlag::NoThreshold => "no total rule",
+            TotalFlag::ClassNeeded => "no phase yet",
         }
     }
 }

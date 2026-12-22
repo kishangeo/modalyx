@@ -139,14 +139,20 @@ pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
 
-/// The bundled Liberation Sans (the figures' font) on every system,
-/// with a real bold, so the browser and desktop look alike. egui's fonts stay behind it for symbols.
+/// The system's own interface font where it can be read (Segoe UI with Semibold on Windows, drawn for
+/// screens), else the bundled Liberation Sans (the figures' font) with its bold. egui's fonts stay behind for symbols.
 pub fn fonts(ctx: &egui::Context) {
     let mut f = egui::FontDefinitions::default();
     let base = f.families[&FontFamily::Proportional].clone();
     f.families.insert(FontFamily::Name("bold".into()), base);
-    for (name, bytes, family) in [("ui", crate::svg::SANS[0], FontFamily::Proportional), ("ui-bold", crate::svg::SANS[1], FontFamily::Name("bold".into()))] {
-        f.font_data.insert(name.into(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+    let system = |n: &str| std::fs::read(format!("{}\\Fonts\\{n}", std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()))).ok();
+    let pair = match (cfg!(windows).then(|| system("segoeui.ttf")).flatten(), cfg!(windows).then(|| system("seguisb.ttf")).flatten()) {
+        // Segoe UI leaves more room above its capitals than below: raised, they sit in the middle of a button.
+        (Some(r), Some(b)) => [r, b].map(|d| egui::FontData::from_owned(d).tweak(egui::FontTweak { y_offset_factor: -0.06, ..Default::default() })),
+        _ => crate::svg::SANS.map(egui::FontData::from_static),
+    };
+    for ((name, family), data) in [("ui", FontFamily::Proportional), ("ui-bold", FontFamily::Name("bold".into()))].into_iter().zip(pair) {
+        f.font_data.insert(name.into(), std::sync::Arc::new(data));
         f.families.entry(family).or_default().insert(0, name.into());
     }
     ctx.set_fonts(f);
@@ -198,6 +204,7 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        s.spacing.window_margin = Margin::same(16);
         s.spacing.button_padding = egui::vec2(12.0, 5.0);
         s.spacing.interact_size.y = 28.0;
         s.visuals.indent_has_left_vline = false; // opened sections are indented only, with no rule beside them
@@ -275,6 +282,11 @@ pub fn num_cell(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::R
 /// A column heading over numbers: right-aligned like the numbers below it.
 pub fn head_num(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| head(ui, text)).inner
+}
+
+/// The box of a question, with the margin of the cards.
+pub fn dialog(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::popup(&ctx.style()).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(16))
 }
 
 /// The buttons of a dialog, right-aligned. Add the default button first: it lands on the right.
