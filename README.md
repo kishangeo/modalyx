@@ -3,14 +3,14 @@
 EPMA spot analyses to phase compositions, phase modes and a signed Fe deficit, for
 single, layered (A | B) and sandwich (A | B | A, A | B | C) experiments, on wet or dry bases.
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25511694.svg)](https://doi.org/10.5281/zenodo.25511694)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25519589.svg)](https://doi.org/10.5281/zenodo.25519589)
 
 Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
 ## How to cite
 
 Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental
-charges (Version 0.4.27) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25511694
+charges (Version 0.4.28) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25519589
 
 To cite whichever version is newest instead, use https://doi.org/10.5281/zenodo.24786204.
 GitHub's "Cite this repository" button gives the same reference from `CITATION.cff`.
