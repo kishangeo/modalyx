@@ -92,6 +92,20 @@ pub fn ink<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> egui_plot::Plo
     r
 }
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+/// Set at the start, from the system the window or the browser runs on.
+static MAC: AtomicBool = AtomicBool::new(false);
+
+/// Shortcuts as this system names them: Ctrl is the Command key on macOS.
+pub fn keys(text: &str) -> String {
+    named(text, MAC.load(Relaxed))
+}
+
+fn named(text: &str, mac: bool) -> String {
+    if mac { text.replace("Ctrl", "Cmd") } else { text.into() }
+}
+
 /// A finger has been used: a swipe scrolls, and nothing is dragged.
 pub fn touch(ui: &egui::Ui) -> bool {
     ui.input(|i| i.has_touch_screen())
@@ -142,6 +156,7 @@ pub fn bold(size: f32) -> FontId {
 /// The system's own interface font where it can be read (Segoe UI with Semibold on Windows, drawn for
 /// screens), else the bundled Liberation Sans (the figures' font) with its bold. egui's fonts stay behind for symbols.
 pub fn fonts(ctx: &egui::Context) {
+    MAC.store(ctx.os() == egui::os::OperatingSystem::Mac, Relaxed);
     let mut f = egui::FontDefinitions::default();
     let base = f.families[&FontFamily::Proportional].clone();
     f.families.insert(FontFamily::Name("bold".into()), base);
@@ -488,7 +503,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, items: &
             ui.painter().rect_filled(r, CornerRadius::same(5), if dark { rgb(0x48484A) } else { rgb(0xD8D8DC) });
         }
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *text, font.clone(), p.text);
-        let resp = if hover.is_empty() { resp } else { resp.on_hover_text(sci(ui, hover)) };
+        let resp = if hover.is_empty() { resp } else { resp.on_hover_text(sci(ui, &keys(hover))) };
         if resp.clicked() && !on {
             *value = *v;
             changed = true;
@@ -786,6 +801,12 @@ mod tests {
 
     fn show(s: &str) -> String {
         pieces(s).into_iter().map(|(t, k)| match k { Normal => t, Sub => format!("_{{{t}}}"), Sup => format!("^{{{t}}}") }).collect()
+    }
+
+    #[test]
+    fn shortcuts_carry_the_name_of_the_key() {
+        assert_eq!(super::named("Ctrl+Y or Ctrl+Shift+Z", true), "Cmd+Y or Cmd+Shift+Z");
+        assert_eq!(super::named("Ctrl+S", false), "Ctrl+S");
     }
 
     #[test]

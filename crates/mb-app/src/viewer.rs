@@ -500,7 +500,7 @@ impl App {
             if !stray.is_empty()
                 && ui
                     .button(format!("remove stray points ({})", stray.len()))
-                    .on_hover_text("Takes the yellow and grey points you have not confirmed off this image. The analyses stay in the project and on the other images. Ctrl+Z or restore brings them back.")
+                    .on_hover_text(crate::theme::keys("Takes the yellow and grey points you have not confirmed off this image. The analyses stay in the project and on the other images. Ctrl+Z or restore brings them back."))
                     .clicked()
             {
                 self.status = format!("{} stray points removed from {here}.", stray.len());
@@ -688,7 +688,7 @@ impl App {
                 let tip = "Backscattered electrons are brighter where the mean atomic number is higher, so points in their right places give a correlation well above 0. The check uses only the photo and the analyses. Melts are left out, because quench crystals are finer than the spot. Expect a lower value when the points lie on one mineral only or when the contrast was set to saturate.";
                 if better || r < 0.5 {
                     ui.colored_label(warn, format!("{text}. Check the placement{}.", if better { ": the other rotation setting fits the photo better" } else { ": the points may sit a few micrometres off their grains on this frame" })).on_hover_text(tip);
-                    turn = better && ui.button("Use the other rotation setting").on_hover_text("Switches the rotation between \"as recorded\" and \"not applied\" for every image of the same day with the same recorded rotation. Ctrl+Z, or the rotation switch above, takes it back.").clicked();
+                    turn = better && ui.button("Use the other rotation setting").on_hover_text(crate::theme::keys("Switches the rotation between \"as recorded\" and \"not applied\" for every image of the same day with the same recorded rotation. Ctrl+Z, or the rotation switch above, takes it back.")).clicked();
                 } else {
                     ui.weak(format!("{text}.")).on_hover_text(tip);
                 }
@@ -712,7 +712,7 @@ impl App {
             let ids: Vec<usize> = if self.picked.is_empty() { sel.into_iter().collect() } else { self.picked.iter().copied().collect() };
             let ids: Vec<String> = ids.into_iter().filter_map(|i| self.doc.spots.get(i)).map(|r| r.spot.id()).collect();
             if !ids.is_empty() {
-                self.status = format!("{} removed from {}. Ctrl+Z brings it back.", ids.join(", "), im.name);
+                self.status = format!("{} removed from {}. {}", ids.join(", "), im.name, crate::theme::keys("Ctrl+Z brings it back."));
                 set_removed(&mut self.doc.decisions, ids, &im.name, true);
             }
         }

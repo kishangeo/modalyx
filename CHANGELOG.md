@@ -1,3 +1,7 @@
+## 0.4.28
+
+- On macOS, and in a browser there, the hints name the Command key (Cmd+S) instead of Ctrl.
+
 ## 0.4.27
 
 - Look: on Windows the interface uses the system font, Segoe UI with Semibold headings, drawn for screens; elsewhere, and in charts and exported figures, Liberation Sans stays. An "add a picture" link on the Images toolbar.

@@ -274,7 +274,7 @@ impl App {
                     self.doc.spots.clear();
                     self.doc.images.clear();
                     self.doc.decisions.clear();
-                    self.status = "Analyses cleared. Undo (Ctrl+Z) brings them back.".into();
+                    self.status = theme::keys("Analyses cleared. Undo (Ctrl+Z) brings them back.");
                 }
             }
         }
@@ -590,7 +590,7 @@ impl App {
                 self.show_rows(4);
             }
         });
-        self.bulk_bar(ui, if theme::touch(ui) { "Tap a row to select it; swipe sideways for the phase and the oxides." } else { "Click a row to select it; Ctrl-click adds, Shift-click selects a range. Keys: Up/Down move, Space includes or excludes, A takes the suggestion, N goes to the next to review, I opens the image." });
+        self.bulk_bar(ui, &theme::keys(if theme::touch(ui) { "Tap a row to select it; swipe sideways for the phase and the oxides." } else { "Click a row to select it; Ctrl-click adds, Shift-click selects a range. Keys: Up/Down move, Space includes or excludes, A takes the suggestion, N goes to the next to review, I opens the image." }));
 
         let mut oxides: Vec<String> = vec![];
         for r in &self.doc.spots {
@@ -836,7 +836,7 @@ impl App {
                     }
                 });
             }
-            ui.label(RichText::new(if theme::touch(ui) { "Rows shown in the table are plotted. Tap a point to select its row." } else { "Rows shown in the table are plotted. Click a point to select its row; drag to pan, Ctrl + scroll to zoom, double-click to reset." }).size(13.0).color(c.weak));
+            ui.label(RichText::new(theme::keys(if theme::touch(ui) { "Rows shown in the table are plotted. Tap a point to select its row." } else { "Rows shown in the table are plotted. Click a point to select its row; drag to pan, Ctrl + scroll to zoom, double-click to reset." })).size(13.0).color(c.weak));
         });
         let spots = &self.doc.spots;
         let xy = |i: usize| Some([axis(&spots[i], &self.chart_x)?, axis(&spots[i], &self.chart_y)?]);

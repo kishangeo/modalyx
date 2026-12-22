@@ -514,7 +514,7 @@ impl App {
             self.last = self.snapshot();
             self.picked.clear();
             self.dirty = self.last != self.saved;
-            self.status = if back { "Undone. Ctrl+Y brings it back.".into() } else { "Redone.".into() };
+            self.status = if back { theme::keys("Undone. Ctrl+Y brings it back.") } else { "Redone.".into() };
         }
     }
 
@@ -2341,12 +2341,12 @@ impl eframe::App for App {
         egui::Window::new("Keyboard shortcuts").open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             egui::Grid::new("keys").num_columns(2).spacing([18.0, 5.0]).show(ui, |ui| {
                 for (k, what) in KEYS {
-                    ui.label(egui::RichText::new(k).strong());
+                    ui.label(egui::RichText::new(theme::keys(k)).strong());
                     ui.label(what);
                     ui.end_row();
                 }
             });
-            ui.weak("On macOS the Command key takes the place of Ctrl. Keys without Ctrl work when no box is being typed in.");
+            ui.weak("Single keys work when no box is being typed in.");
         });
         self.keys_help = open;
         if ctx.input(|i| i.viewport().close_requested()) && !self.quit && self.snapshot() != self.saved {
@@ -2540,28 +2540,28 @@ impl eframe::App for App {
                     }
                 });
                 #[cfg(target_arch = "wasm32")]
-                if wide(ui, "Save project").on_hover_text("Ctrl+S").clicked() {
+                if wide(ui, "Save project").on_hover_text(theme::keys("Ctrl+S")).clicked() {
                     self.save_project(false);
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 ui.horizontal(|ui| {
                     let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
                     let to = self.path.as_deref().map_or("Asks for a file the first time.".to_string(), |p| format!("Writes {p}."));
-                    if ui.add_sized([w, 28.0], theme::side_action("Save")).on_hover_text(format!("Ctrl+S. {to}")).clicked() {
+                    if ui.add_sized([w, 28.0], theme::side_action("Save")).on_hover_text(format!("{}. {to}", theme::keys("Ctrl+S"))).clicked() {
                         self.save_project(false);
                     }
-                    if ui.add_sized([w, 28.0], theme::side_action("Save as")).on_hover_text("Ctrl+Shift+S. Saves under another name.").clicked() {
+                    if ui.add_sized([w, 28.0], theme::side_action("Save as")).on_hover_text(theme::keys("Ctrl+Shift+S. Saves under another name.")).clicked() {
                         self.save_project(true);
                     }
                 });
                 ui.horizontal(|ui| {
                     let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
                     let undo = !self.undo.is_empty();
-                    if ui.add_enabled_ui(undo, |ui| ui.add_sized([w, 28.0], theme::side_action("Undo"))).inner.on_hover_text("Ctrl+Z").clicked() {
+                    if ui.add_enabled_ui(undo, |ui| ui.add_sized([w, 28.0], theme::side_action("Undo"))).inner.on_hover_text(theme::keys("Ctrl+Z")).clicked() {
                         self.step(true);
                     }
                     let redo = !self.redo.is_empty();
-                    if ui.add_enabled_ui(redo, |ui| ui.add_sized([w, 28.0], theme::side_action("Redo"))).inner.on_hover_text("Ctrl+Y or Ctrl+Shift+Z").clicked() {
+                    if ui.add_enabled_ui(redo, |ui| ui.add_sized([w, 28.0], theme::side_action("Redo"))).inner.on_hover_text(theme::keys("Ctrl+Y or Ctrl+Shift+Z")).clicked() {
                         self.step(false);
                     }
                 });
@@ -2584,7 +2584,7 @@ impl eframe::App for App {
                         self.request(Pending::Recent(k), ctx);
                     }
                 }
-                if wide(ui, "Open project").on_hover_text("Ctrl+O").clicked() {
+                if wide(ui, "Open project").on_hover_text(theme::keys("Ctrl+O")).clicked() {
                     self.request(Pending::Open, ctx);
                 }
                 if wide(ui, "New project").on_hover_text("Starts the next charge with everything empty and no file name. Keep one project per charge.").clicked() {
@@ -2604,7 +2604,7 @@ impl eframe::App for App {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // The shortcuts give way to the message in a narrow window.
                         if ui.available_width() > 1100.0
-                            && ui.add(egui::Label::new(egui::RichText::new("Ctrl+S save   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Enter calculate   F1 manual   ? all keys").size(12.0).color(c.weak)).sense(egui::Sense::click())).on_hover_text("Show every keyboard shortcut.").clicked()
+                            && ui.add(egui::Label::new(egui::RichText::new(theme::keys("Ctrl+S save   Ctrl+Z undo   Ctrl+Y redo   Ctrl+Enter calculate   F1 manual   ? all keys")).size(12.0).color(c.weak)).sense(egui::Sense::click())).on_hover_text("Show every keyboard shortcut.").clicked()
                         {
                             self.keys_help = true;
                         }
