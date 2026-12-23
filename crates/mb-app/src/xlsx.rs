@@ -62,7 +62,8 @@ fn sheet(wb: &mut Workbook, name: &str, rows: &Rows, cap: usize) -> Result<(), X
     let ws = wb.add_worksheet();
     ws.set_name(name)?;
     page(ws);
-    let number = |s: &String| s.parse::<f64>().ok().filter(|v| v.is_finite());
+    // Names stay names: "0045" and "5E3" would lose their form as numbers.
+    let number = |s: &String| s.parse::<f64>().ok().filter(|v| v.is_finite() && !s.contains(['E', '+']) && !s.trim_start_matches('-').strip_prefix('0').is_some_and(|t| t.starts_with(|c: char| c.is_ascii_digit())));
     // Header rows: several cells, all of them text.
     let header = |row: &Vec<String>| (row.len() > 2 || (row.len() == 2 && row[0].ends_with("%)"))) && row.iter().all(|x| x.parse::<f64>().is_err()) && row[0] != "Note";
     let one_table = rows.first().is_some_and(header) && !rows[1..].iter().any(header);
@@ -374,7 +375,10 @@ pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
     if !doc.spots.is_empty() {
         sheet(&mut wb, "Raw data", &raw(doc), 3)?;
     }
-    sheet(&mut wb, "Final", &finals(doc), 2)?;
+    let means = finals(doc);
+    if !means.is_empty() {
+        sheet(&mut wb, "Final", &means, 2)?;
+    }
     if !crate::standards::names(doc).is_empty() {
         sheet(&mut wb, "Standards", &crate::standards::table(doc), 3)?;
     }
@@ -405,15 +409,15 @@ pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
                 if matches!(st, mb_core::bse::Status::Outside | mb_core::bse::Status::NoPosition) {
                     continue;
                 }
-                let [u, v] = im.place(&s.spot).unwrap_or([f64::NAN; 2]);
+                let at = im.place(&s.spot);
                 let d = doc.decisions.iter().find(|d| d.spot == s.spot.id() && d.image == im.name);
                 rows.push(vec![
                     s.spot.id(),
                     im.name.clone(),
                     if im.mag > 0.0 { im.mag.to_string() } else { "placed by hand".into() },
                     st.label().into(),
-                    format!("{:.1}", u * im.full[0]),
-                    format!("{:.1}", v * im.full[1]),
+                    at.map_or(String::new(), |p| format!("{:.1}", p[0] * im.full[0])),
+                    at.map_or(String::new(), |p| format!("{:.1}", p[1] * im.full[1])),
                     d.map_or("", |d| if d.confirmed { "confirmed" } else { "rejected" }).to_string(),
                     d.map_or(String::new(), |d| d.reason.clone()),
                 ]);

@@ -49,6 +49,17 @@ pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, f64)>) -> Comp {
     c
 }
 
+/// Where total iron (FeOT, Fe2O3T ...) stands beside FeO and Fe2O3, only the total is kept.
+pub(crate) fn iron_once<S: AsRef<str>>(pairs: &mut Vec<(S, f64)>) {
+    for total in ["feo", "fe2o3"] {
+        let is_total = |a: &S| { let a = a.as_ref().to_ascii_lowercase(); a.starts_with(total) && a.len() > total.len() };
+        if pairs.iter().any(|o| is_total(&o.0) && o.1 > 0.0) {
+            pairs.retain(|o| is_total(&o.0) || !o.0.as_ref().to_ascii_lowercase().starts_with("fe"));
+            return;
+        }
+    }
+}
+
 /// A typed or read number; a decimal comma counts as a point.
 pub fn number(s: &str) -> Option<f64> {
     let s = s.trim().replace('\u{2212}', "-");
@@ -93,7 +104,14 @@ pub fn from_text(text: &str) -> Result<Comp, String> {
             })
             .collect::<Result<_, _>>()?
     };
-    Ok(from_pairs(pairs.into_iter().filter(|(n, _)| !n.eq_ignore_ascii_case("total"))))
+    // A name that is no oxide must not end up in Other: a pasted sum or Mg# would count as weight.
+    let mut read = vec![];
+    for (n, v) in pairs.into_iter().filter(|(n, _)| !["total", "totals", "sum", "mg#", "mg-number"].contains(&n.trim_end_matches(':').to_ascii_lowercase().as_str())) {
+        let known = if index(n).is_some() { n } else { crate::jeol::analyte(n).ok_or(format!("\"{n}\" is not an oxide. Take that line out, or add its value to Other."))? };
+        read.push((known, v));
+    }
+    iron_once(&mut read);
+    Ok(from_pairs(read))
 }
 
 /// `from_text`, which also takes a third column of standard deviations ("SiO2 49.95 0.22", "SiO2 49.95 \u{b1} 0.22"),
@@ -196,6 +214,10 @@ mod tests {
         assert_eq!((c[0], c[2]), (50.0, 15.0));
         let c = from_text("50\t1.2\t15").unwrap();
         assert_eq!(c[2], 15.0);
+        // Names of a database, total iron beside its parts, and lines that are no oxides.
+        let c = from_text("SIO2(WT%) 50\nFe2O3 2\nFeO 8.2\nFeOT 10\nSum: 99\nMg# 62\nNiO 0.3").unwrap();
+        assert_eq!((c[0], c[FE], c[OTHER]), (50.0, 10.0, 0.3));
+        assert!(from_text("SiO2 50\nLOI 1.2").unwrap_err().contains("LOI"));
         assert!(from_text("").is_err() && from_text("SiO2\n").is_err() && from_text(&"1\n".repeat(15)).is_err());
     }
 

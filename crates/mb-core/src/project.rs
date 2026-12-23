@@ -272,8 +272,12 @@ pub fn melt_norms(p: &Project) -> Vec<(String, Norm)> {
         .collect()
 }
 
-/// Why the fit should not be reported as it stands: an impossible phase total first, then `Fit::doubt`.
+/// Why the fit should not be reported as it stands: two phases of one name (tables, charts and the run series
+/// find a phase by its name) or an impossible phase total first, then `Fit::doubt`.
 pub fn doubt(p: &Project, f: &crate::balance::Fit) -> Option<String> {
+    if let Some(n) = f.names.iter().enumerate().find_map(|(j, n)| f.names[..j].contains(n).then_some(n)) {
+        return Some(format!("two phases are named {n}: rename one on the Phases page"));
+    }
     f.idx.iter().find_map(|&j| p.phases.get(j)?.total_doubt()).or_else(|| f.doubt())
 }
 
@@ -570,6 +574,11 @@ mod tests {
         };
         p.charge.materials[0].comp = std::array::from_fn(|i| 0.5 * a[i] + 0.5 * b[i]);
         assert!(!note(&p));
+        // Two phases of one name are told.
+        let mut q = p.clone();
+        q.phases[1].phase.name = "A".into();
+        let why = |p: &Project| doubt(p, run(p, false).fits[1].1.as_ref().unwrap());
+        assert!(why(&p).is_none() && why(&q).unwrap().contains("two phases are named A"));
         p.charge.materials[0].comp[crate::comp::NAMES.iter().position(|n| *n == "Na2O").unwrap()] = 1.0;
         assert!(note(&p));
         // Load fractions solved from the chemistry: the check solves them again and finds the same exact mixture.

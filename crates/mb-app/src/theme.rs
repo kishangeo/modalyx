@@ -18,6 +18,8 @@ pub struct Palette {
     pub weak: Color32,
     /// Ember: the iron that left the charge. Primary actions and the headline number.
     pub accent: Color32,
+    /// The accent as text: lighter in the dark theme, where the fill of a button would be hard to read as letters.
+    pub link: Color32,
     pub on_accent: Color32,
     /// Iron, the quantity Modalyx is about: the Fe deficit and its charts. Blue stays for what can be clicked.
     pub iron: Color32,
@@ -44,15 +46,16 @@ pub fn palette(dark: bool) -> Palette {
             stroke: rgb(0x3A3A3C),
             text: rgb(0xF5F5F7),
             weak: rgb(0x98989D),
-            accent: rgb(0x0A84FF),
+            accent: rgb(0x0A74E6),
+            link: rgb(0x4DA3FF),
             on_accent: rgb(0xFFFFFF),
             iron: rgb(0xFF9F0A),
             teal: rgb(0x40C8E0),
-            blue: rgb(0x5E5CE6),
+            blue: rgb(0x7D7AFF),
             slate: rgb(0x8E8E93),
             good: rgb(0x30D158),
             warn: rgb(0xFF9F0A),
-            bad: rgb(0xFF453A),
+            bad: rgb(0xFF5F57),
         }
     } else {
         Palette {
@@ -63,13 +66,14 @@ pub fn palette(dark: bool) -> Palette {
             stroke: rgb(0xD8D8DC),
             text: rgb(0x1D1D1F),
             weak: rgb(0x6E6E73),
-            accent: rgb(0x007AFF),
+            accent: rgb(0x0066DB),
+            link: rgb(0x0066DB),
             on_accent: rgb(0xFFFFFF),
-            iron: rgb(0xE07800),
-            teal: rgb(0x30B0C7),
+            iron: rgb(0xB25F00),
+            teal: rgb(0x0E7F92),
             blue: rgb(0x5856D6),
             slate: rgb(0x8E8E93),
-            good: rgb(0x248A3D),
+            good: rgb(0x1E7D38),
             warn: rgb(0xC93400),
             bad: rgb(0xD70015),
         }
@@ -187,7 +191,7 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     v.menu_corner_radius = CornerRadius::same(8);
     v.window_shadow = egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if dark { 110 } else { 40 }) };
     v.popup_shadow = egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if dark { 90 } else { 30 }) };
-    v.hyperlink_color = p.accent;
+    v.hyperlink_color = p.link;
     v.warn_fg_color = p.warn;
     v.error_fg_color = p.bad;
     v.selection.bg_fill = p.accent.gamma_multiply(if dark { 0.45 } else { 0.22 });
@@ -272,18 +276,18 @@ pub fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(egui::Button::new(RichText::new(text).font(bold(14.0)).color(p.on_accent)).fill(p.accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(6)))
 }
 
-/// A soft accent ring around the focused field. Painted after the frame, on the
+/// An accent ring around the focused field. Painted after the frame, on the
 /// field's own layer and clipped to what is visible of it, so a field scrolled away gets none.
 pub fn focus_ring(ctx: &egui::Context) {
     let Some(r) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else { return };
     if !r.interact_rect.is_positive() {
         return;
     }
-    let accent = palette(ctx.style().visuals.dark_mode).accent;
+    let link = palette(ctx.style().visuals.dark_mode).link;
     ctx.layer_painter(r.layer_id).with_clip_rect(r.interact_rect.expand(4.0)).rect_stroke(
         r.rect.expand(1.5),
         CornerRadius::same(6),
-        Stroke::new(3.0_f32, accent.gamma_multiply(0.45)),
+        Stroke::new(2.0_f32, link.gamma_multiply(0.85)),
         egui::StrokeKind::Middle,
     );
 }
@@ -327,16 +331,22 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
 }
 
 /// A headline number with its label and a line of context.
-pub fn kpi(ui: &mut egui::Ui, label: &str, value: &str, note: &str, color: Color32) -> egui::Response {
+pub fn kpi(ui: &mut egui::Ui, label: &str, value: &str, note: &str, color: Color32, note_height: f32) -> egui::Response {
     let p = pal(ui);
     egui::Frame::new().fill(p.card).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(14)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.vertical(|ui| {
             ui.label(RichText::new(label).size(13.0).color(p.weak));
             ui.label(RichText::new(value).font(bold(27.0)).color(color));
-            ui.label(RichText::new(note).size(12.0).color(p.weak));
+            let own = ui.label(RichText::new(note).size(12.0).color(p.weak)).rect.height();
+            ui.add_space((note_height - own).max(0.0));
         });
     }).response
+}
+
+/// Height of the tallest of these tile notes, for tiles `width` wide: the tiles of a row then end together.
+pub fn note_height<'a>(ui: &egui::Ui, notes: impl Iterator<Item = &'a String>, width: f32) -> f32 {
+    notes.map(|n| ui.painter().layout(n.clone(), egui::FontId::proportional(12.0), Color32::WHITE, width - 28.0).size().y).fold(0.0, f32::max)
 }
 
 /// One row of a horizontal bar chart: label, bar (fraction 0..1), value.
@@ -374,7 +384,7 @@ pub fn nav(ui: &mut egui::Ui, selected: bool, badge: &str, label: &str, count: &
     }
     let c = rect.left_center() + egui::vec2(20.0, 0.0);
     painter.circle_filled(c, 10.0, if selected { p.accent } else { p.accent.gamma_multiply(0.15) });
-    painter.text(c, egui::Align2::CENTER_CENTER, badge, bold(12.0), if selected { p.on_accent } else { p.accent });
+    painter.text(c, egui::Align2::CENTER_CENTER, badge, bold(12.0), if selected { p.on_accent } else { p.link });
     painter.text(rect.left_center() + egui::vec2(38.0, 0.0), egui::Align2::LEFT_CENTER, label, FontId::proportional(14.0), p.text);
     painter.text(rect.right_center() - egui::vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, count, FontId::proportional(12.0), p.weak);
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -399,14 +409,14 @@ pub fn side_action(text: &str) -> impl egui::Widget + '_ {
         if on && resp.hovered() {
             ui.painter().rect_filled(rect, CornerRadius::same(6), if ui.visuals().dark_mode { rgb(0x3A3A3C) } else { rgb(0xE3E3E8) });
         }
-        ui.painter().text(rect.left_center() + egui::vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(14.0), if on { p.accent } else { p.text }); // a disabled ui already fades its painter
+        ui.painter().text(rect.left_center() + egui::vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(14.0), if on { p.link } else { p.text }); // a disabled ui already fades its painter
         if on { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
     }
 }
 
 /// Small inline action (table rows, under charts): accent text without a box.
 pub fn link(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
-    let c = pal(ui).accent;
+    let c = pal(ui).link;
     ui.add(egui::Button::new(RichText::new(text.into()).color(c)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -432,7 +442,7 @@ pub fn combo(id: impl std::hash::Hash) -> egui::ComboBox {
 
 /// Bulleted line with a hanging indent (accent bullet).
 pub fn bullet(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
-    let c = pal(ui).accent;
+    let c = pal(ui).link;
     ui.horizontal_top(|ui| {
         ui.label(RichText::new("  \u{2022}").color(c));
         ui.add(egui::Label::new(text).wrap());
@@ -785,14 +795,15 @@ pub fn sci_strong(ui: &egui::Ui, s: &str) -> egui::text::LayoutJob {
 /// Logo mark: a ring of phase proportions that does not close; the gap is the iron
 /// that left the charge, marked by one ember dot. Same geometry as assets/logo.svg.
 pub fn logo(painter: &egui::Painter, c: egui::Pos2, r: f32, dark: bool) {
-    let p = palette(dark);
+    // The colours of assets/logo.svg, whatever the shades of the interface.
+    let [teal, blue, iron] = if dark { [0x40C8E0, 0x5E5CE6, 0xFF9F0A] } else { [0x30B0C7, 0x5856D6, 0xE07800] }.map(rgb);
     let at = |deg: f32, rad: f32| c + rad * egui::vec2(deg.to_radians().sin(), -deg.to_radians().cos());
-    for (a, b, col) in [(8.0, 150.0, p.teal), (166.0, 252.0, p.blue), (268.0, 312.0, p.slate)] {
+    for (a, b, col) in [(8.0, 150.0, teal), (166.0, 252.0, blue), (268.0, 312.0, rgb(0x8E8E93))] {
         let n = ((b - a) / 4.0) as usize + 1;
         let pts: Vec<egui::Pos2> = (0..=n).map(|k| at(a + (b - a) * k as f32 / n as f32, r)).collect();
         painter.add(egui::Shape::line(pts, Stroke::new(r * 0.36, col)));
     }
-    painter.circle_filled(at(338.0, r), r * 0.2, p.iron);
+    painter.circle_filled(at(338.0, r), r * 0.2, iron);
 }
 
 #[cfg(test)]
@@ -801,6 +812,38 @@ mod tests {
 
     fn show(s: &str) -> String {
         pieces(s).into_iter().map(|(t, k)| match k { Normal => t, Sub => format!("_{{{t}}}"), Sup => format!("^{{{t}}}") }).collect()
+    }
+
+    /// WCAG 2.1: text needs a contrast of 4.5 with what lies behind it, large numbers and marks 3.
+    #[test]
+    fn colours_can_be_read() {
+        let light = |c: super::Color32| {
+            let f = |v: u8| { let v = v as f64 / 255.0; if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } };
+            0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+        };
+        let contrast = |a, b| { let (a, b) = (light(a), light(b)); (f64::max(a, b) + 0.05) / (f64::min(a, b) + 0.05) };
+        for dark in [true, false] {
+            let p = super::palette(dark);
+            for (k, back) in [p.bg, p.panel, p.card].into_iter().enumerate() {
+                for (n, c) in [("text", p.text), ("weak", p.weak), ("link", p.link), ("good", p.good), ("warn", p.warn), ("bad", p.bad)] {
+                    assert!(contrast(c, back) >= 4.45, "{n} on back {k}, dark {dark}: {:.2}", contrast(c, back));
+                }
+                for c in [p.iron, p.teal, p.blue].into_iter().chain(crate::spots::colour_cycle(dark)) {
+                    assert!(contrast(c, back) >= 2.95, "{c:?} on back {k}, dark {dark}: {:.2}", contrast(c, back));
+                }
+            }
+            assert!(contrast(p.on_accent, p.accent) >= 4.45);
+        }
+    }
+
+    #[test]
+    fn the_keyboard_enlarges_the_interface() {
+        let ctx = eframe::egui::Context::default();
+        let modifiers = eframe::egui::Modifiers::COMMAND | eframe::egui::Modifiers::CTRL;
+        let key = eframe::egui::Event::Key { key: eframe::egui::Key::Plus, physical_key: None, pressed: true, repeat: false, modifiers };
+        let _ = ctx.run(eframe::egui::RawInput { events: vec![key], modifiers, ..Default::default() }, |_| ());
+        let _ = ctx.run(Default::default(), |_| ());
+        assert!(ctx.zoom_factor() > 1.0);
     }
 
     #[test]

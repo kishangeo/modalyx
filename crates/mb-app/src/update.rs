@@ -127,16 +127,17 @@ fn install(ctx: &egui::Context, v: String) {
     });
 }
 
-/// The manual as PDF, fetched from the website into a file the user chooses. Err holds the reason.
-pub fn save_manual_pdf() -> Option<Result<String, String>> {
+/// The manual as PDF, fetched from the website into a file the user chooses. A file already there is replaced
+/// only by a complete PDF. Err holds the reason.
+pub fn save_manual_pdf() -> Option<Result<(), String>> {
     let path = rfd::FileDialog::new().set_file_name("modalyx-manual.pdf").add_filter("PDF", &["pdf"]).save_file()?;
-    let p = path.display().to_string();
-    let ok = curl(&["-fsSL", "--max-time", "120", "-o", &p, &format!("{SITE}/modalyx-manual.pdf")]).is_some_and(|o| o.status.success())
-        && std::fs::read(&path).is_ok_and(|b| b.starts_with(b"%PDF"));
-    Some(if ok { Ok(p) } else {
-        let _ = std::fs::remove_file(&path);
-        Err("The PDF could not be fetched from modalyx-geo.vercel.app. Without internet, the same text is here under Manual.".into())
-    })
+    match curl(&["-fsSL", "--max-time", "120", &format!("{SITE}/modalyx-manual.pdf")]) {
+        Some(o) if o.status.success() && o.stdout.starts_with(b"%PDF") => {
+            crate::io::write_file(&path, &o.stdout); // tells where it went, or why not
+            Some(Ok(()))
+        }
+        _ => Some(Err("The PDF could not be fetched from modalyx-geo.vercel.app. Without internet, the same text is here under Manual.".into())),
+    }
 }
 
 pub fn ui(ui: &mut egui::Ui) {

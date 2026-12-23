@@ -446,9 +446,9 @@ impl App {
                     crate::theme::pick(ui, &mut self.img, k, label);
                 }
             });
-            if narrow {
-                ui.end_row();
-            }
+            // A wrapping row must not part a word from its box or buttons.
+            let together = |ui: &mut egui::Ui, width: f32| if ui.available_size_before_wrap().x < width { ui.end_row() };
+            together(ui, 260.0);
             crate::theme::slider(ui, &mut self.zoom, 0.2..=4.0, false, Some(2));
             ui.label("zoom");
             if ui.button("fit").on_hover_text("Show the whole image.").clicked() {
@@ -478,6 +478,7 @@ impl App {
                 self.pick(crate::Pick::Table, ui.ctx());
             }
             if self.doc.spots.iter().any(|r| r.spot.beam_um.is_none()) {
+                together(ui, 130.0);
                 ui.label("  beam");
                 crate::theme::num(ui, None, crate::theme::drag(&mut self.doc.beam_um, 0.0..=200.0).speed(0.2).max_decimals(1).suffix(" \u{b5}m")).on_hover_text("Beam diameter of the analyses whose files do not give it. Each point is drawn as a circle of this size, to scale; 0 draws small circles of one size.");
             }
@@ -509,6 +510,7 @@ impl App {
             if !removed.is_empty() && ui.button(format!("restore removed ({})", removed.len())).on_hover_text("Shows the points you removed from this image again.").clicked() {
                 set_removed(&mut self.doc.decisions, removed, &here, false);
             }
+            together(ui, 200.0);
             ui.label("  tool");
             crate::theme::segmented(ui, &mut self.tool, &[
                 (0, "pick", "Click a point to see its analysis."),
@@ -558,6 +560,7 @@ impl App {
                     self.status = format!("To check, {} of {n}: {} ({why}).{place}", k + 1, spot.id());
                 }
             }
+            together(ui, 320.0);
             for (label, vector) in [("Save annotated SVG", true), ("Save annotated PNG", false)] {
                 if ui.button(label).on_hover_text("The whole image as shown here, whatever the zoom, without the instrument's label bar: points and numbers, scale bar, measured distances and a legend. SVG keeps the marks as vectors over the photo; PNG has at least the photo's own resolution and prints 180 mm wide at 300 dpi or better.").clicked() {
                     let im = &self.doc.images[self.img];
@@ -602,7 +605,7 @@ impl App {
                     self.tex = Some((path.clone(), Ok(t)));
                 }
             }
-            if ui.available_width() > 240.0 {
+            if ui.available_size_before_wrap().x > 270.0 {
                 ui.weak("display only; the file is not changed");
             }
         }));
@@ -859,8 +862,9 @@ impl App {
             let k = 13.0 / crate::svg::SMALL;
             let at: Vec<(f64, f64, f64, f64)> = shown.iter().map(|(i, [u, v], ..)| (u * rect.width() as f64 / k, v * frame_h as f64 / k, crate::svg::width(&self.doc.spots[*i].spot.no.to_string(), crate::svg::SMALL), radius(*i) as f64 / k)).collect();
             let circles: Vec<[f64; 4]> = at.iter().map(|q| (q, q.3 + 2.0)).map(|(q, r)| [q.0 - r, q.1 - r, q.0 + r, q.1 + r]).collect();
-            // ponytail: compares every label with every other each frame; a grid of boxes if thousands of points ever share one picture.
-            let places = crate::svg::place_labels(&at, &circles, [0.0, rect.width() as f64 / k, 0.0, frame_h as f64 / k]);
+            // Every label is compared with every other in each frame: with hundreds of points on one picture that is slow
+            // and no place is free anyway, so each number then sits at the upper right of its circle.
+            let places = if at.len() <= 200 { crate::svg::place_labels(&at, &circles, [0.0, rect.width() as f64 / k, 0.0, frame_h as f64 / k]) } else { at.iter().map(|q| (q.0 + 0.71 * q.3 + 3.5, q.1 - 0.71 * q.3 - 1.5)).collect() };
             for ((i, [u, v], st, verdict), (tx, ty)) in shown.into_iter().zip(places) {
                 let r = &self.doc.spots[i];
                 let col = phases.as_ref().and_then(|p| p.iter().find(|q| q.0 == r.phase)).map_or(colour(st), |q| q.1);

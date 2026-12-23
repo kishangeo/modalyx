@@ -62,16 +62,18 @@ struct SeriesFile {
 fn in_unit(s: &str, kind: usize) -> Option<f64> {
     let v = leading(s)?;
     let start = s.find(|c: char| c.is_ascii_digit())?;
-    let rest = s[start..].trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
-    let unit: String = rest.chars().take_while(|c| c.is_alphabetic()).collect::<String>().to_lowercase();
+    // The first word after the number, also behind an uncertainty or a range: "15 \u{b1} 0.5 kbar", "15-20 kbar".
+    let unit = s[start..].chars().skip_while(|c| !c.is_alphabetic()).take_while(|c| c.is_alphabetic()).collect::<String>().to_lowercase();
     Some(match (kind, unit.as_str()) {
         (0, "k") => v - 273.15,
-        (1, "kbar" | "kb") => v / 10.0,
+        (1, "atm") => v * 1.01325e-4,
+        (1, "kbar" | "kbars" | "kb" | "kilobar" | "kilobars") => v / 10.0,
         (1, "mpa") => v / 1000.0,
-        (1, "bar") => v / 10000.0,
-        (2, "min" | "mins" | "minutes" | "m") => v / 60.0,
+        (1, "bar" | "bars") => v / 10000.0,
+        (2, "min" | "mins" | "minute" | "minutes" | "m") => v / 60.0,
         (2, "s" | "sec" | "seconds") => v / 3600.0,
         (2, "d" | "day" | "days") => v * 24.0,
+        (2, "week" | "weeks") => v * 168.0,
         _ => v,
     })
 }
@@ -79,8 +81,24 @@ fn in_unit(s: &str, kind: usize) -> Option<f64> {
 /// First number in a text such as "1250 C" or "P = 1.5 GPa".
 fn leading(s: &str) -> Option<f64> {
     let start = s.find(|c: char| c.is_ascii_digit())?;
-    let end = s[start..].find(|c: char| !(c.is_ascii_digit() || c == '.')).map_or(s.len(), |e| start + e);
-    s[start..end].trim_end_matches('.').parse().ok()
+    let end = s[start..].find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).map_or(s.len(), |e| start + e);
+    let n = s[start..end].trim_end_matches(['.', ',']);
+    // "1,250" is 1250; "1,5" and "0,125" have a decimal comma.
+    let thousands = n.split_once(',').is_some_and(|(a, b)| a != "0" && b.split('.').next().is_some_and(|b| b.len() == 3));
+    n.replace(',', if thousands { "" } else { "." }).parse().ok()
+}
+
+/// Sort key that puts R2 before R10: text in small letters and numbers in turn.
+fn natural(s: &str) -> Vec<(String, u64)> {
+    let mut key = vec![];
+    let mut rest = s;
+    while !rest.is_empty() {
+        let (word, tail) = rest.split_at(rest.find(|c: char| c.is_ascii_digit()).unwrap_or(rest.len()));
+        let (n, tail) = tail.split_at(tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len()));
+        key.push((word.to_lowercase(), n.parse().unwrap_or(0)));
+        rest = tail;
+    }
+    key
 }
 
 fn x_value(runs: &[Run], axis: usize, k: usize) -> Option<f64> {
@@ -297,7 +315,7 @@ impl App {
             }
             if !self.series.is_empty() {
                 if ui.button("Sort by run name").clicked() {
-                    self.series.sort_by(|a, b| a.label.cmp(&b.label));
+                    self.series.sort_by_cached_key(|r| natural(&r.label));
                 }
                 if ui.button("Save table (CSV)").clicked() {
                     save_text("run_series.csv", csv(&self.series));
@@ -449,8 +467,12 @@ impl App {
                         }
                         pu.points(Points::new(pts.iter().map(|p| [sg * p.0, p.1]).collect::<Vec<_>>()).radius(5.0_f32).color(c.iron));
                         if ax != 0 {
+                            let mut taken = vec![];
                             for (x, y, label) in &pts {
-                                pu.text(Text::new(PlotPoint::new(sg * x, *y), format!("  {label}")).anchor(egui::Align2::LEFT_BOTTOM).color(c.text));
+                                let at = pu.transform().position_from_point(&PlotPoint::new(sg * x, *y));
+                                if charts::fits(&mut taken, at, &format!("  {label}")) {
+                                    pu.text(Text::new(PlotPoint::new(sg * x, *y), format!("  {label}")).anchor(egui::Align2::LEFT_BOTTOM).color(c.text));
+                                }
                             }
                         }
                     }));
@@ -537,22 +559,39 @@ impl App {
                 use egui_plot::{Plot, PlotPoint, Points, Text};
                 ui.add_space(14.0);
                 theme::section(ui, "Phase assemblages in P\u{2013}T");
-                ui.label(RichText::new("Each run with a temperature and a pressure among its run details, labelled with the phases of its fit (modes above 0.5 wt.%; Ol olivine, Cpx clinopyroxene and the other abbreviations of Whitney & Evans 2010). The larger the marker, the more melt.").size(13.0).color(c.weak));
+                ui.label(RichText::new("Each run with a temperature and a pressure among its run details, labelled with the phases of its fit (modes above 0.5 wt.%; Ol olivine, Cpx clinopyroxene and the other abbreviations of Whitney & Evans 2010). The larger the marker, the more melt. Among many runs only their names are shown: point at a marker for its phases.").size(13.0).color(c.weak));
                 let plot = Plot::new("pt chart").label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]).x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(charts::nice_tick).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
                 // Runs all at one pressure (or temperature) would leave a range of zero, which the plot stretches to hundreds.
                 let (lo, hi) = pt.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q.0), lo[1].min(q.1)], [hi[0].max(q.0), hi[1].max(q.1)]));
                 let plot = plot.include_x(lo[0] - 25.0).include_x(hi[0] + 25.0).include_y(lo[1] - 0.25).include_y(hi[1] + 0.25);
                 crate::theme::ink(ui, |ui| plot.show(ui, |pu| {
-                    // Labels stand 4 points above their marker: a round pressure carries a grid line that would cross a centred label.
-                    let up = -4.0 * pu.transform().dvalue_dpos()[1];
-                    for (t, p, label, melt) in &pt {
-                        pu.points(Points::new(vec![[*t, *p]]).radius(4.0 + 10.0 * *melt as f32).color(c.iron).name(format!("{label}; melt {:.1} wt.%", 100.0 * melt)));
-                        pu.text(Text::new(PlotPoint::new(*t, *p + up), format!("   {label}")).anchor(egui::Align2::LEFT_BOTTOM).color(c.text));
+                    // Labels stand above their marker, clear of the grid line of a round pressure and of the markers beside it.
+                    // Among many runs, where the whole labels do not all fit: the runs' names, as many as have room.
+                    let px = -pu.transform().dvalue_dpos()[1];
+                    let radius = |melt: f64| 4.0 + 10.0 * melt;
+                    let place = |taken: &mut Vec<egui::Rect>, at: PlotPoint, text: &str| {
+                        let half = 3.3 * text.chars().count() as f32 + 3.0;
+                        charts::fits(taken, pu.transform().position_from_point(&at) - egui::vec2(half, 0.0), text)
+                    };
+                    let above = |q: &(f64, f64, String, f64)| PlotPoint::new(q.0, q.1 + px * (radius(q.3) + 2.0));
+                    let whole = { let mut taken = vec![]; pt.iter().all(|q| place(&mut taken, above(q), &q.2)) };
+                    let mut taken = vec![];
+                    let texts: Vec<Option<String>> = pt.iter().map(|q| Some(if whole { q.2.clone() } else { run_names(&q.2) }).filter(|t| place(&mut taken, above(q), t))).collect();
+                    for (q, text) in pt.iter().zip(texts) {
+                        let (t, p, label, melt) = q;
+                        pu.points(Points::new(vec![[*t, *p]]).radius(radius(*melt) as f32).color(c.iron).name(format!("{label}; melt {:.1} wt.%", 100.0 * melt)));
+                        if let Some(text) = text {
+                            pu.text(Text::new(above(q), text).anchor(egui::Align2::CENTER_BOTTOM).color(c.text));
+                        }
                     }
                 }));
                 let drawing = || {
-                    let series = pt.iter().map(|q| crate::svg::Series { name: String::new(), color: crate::svg::PALETTE[1], kind: crate::svg::Kind::Points(4.0 + 8.0 * q.3), pts: vec![[q.0, q.1]] }).collect();
-                    crate::svg::chart(&[crate::svg::Chart { x: X_AXES[1].into(), y: X_AXES[2].into(), series, labels: pt.iter().map(|q| (q.0, q.1, q.2.clone())).collect(), ..Default::default() }])
+                    // One journal column has room for about six whole labels; more runs get their names and smaller markers.
+                    let many = pt.len() > 6;
+                    let size = if many { 0.5 } else { 1.0 };
+                    let label = |t: &str| if many { run_names(t) } else { t.to_string() };
+                    let series = pt.iter().map(|q| crate::svg::Series { name: String::new(), color: crate::svg::PALETTE[1], kind: crate::svg::Kind::Points(size * (4.0 + 8.0 * q.3)), pts: vec![[q.0, q.1]] }).collect();
+                    crate::svg::chart(&[crate::svg::Chart { x: X_AXES[1].into(), y: X_AXES[2].into(), series, labels: pt.iter().map(|q| (q.0, q.1, label(&q.2))).collect(), tilt: many, ..Default::default() }])
                 };
                 let data = || project::csv(std::iter::once([X_AXES[1], X_AXES[2], "Assemblage", "Melt (wt.%)"].map(String::from).to_vec()).chain(pt.iter().map(|q| vec![q.0.to_string(), q.1.to_string(), q.2.clone(), format!("{:.2}", 100.0 * q.3)])));
                 charts::export_buttons(ui, "phase_diagram", &drawing, Some(&data), &mut self.export);
@@ -622,6 +661,11 @@ fn stacked(runs: &[Run], ax: usize) -> (Vec<String>, Vec<(f64, Vec<f64>)>) {
     (names, out)
 }
 
+/// The names alone of a label of `assemblages`: "R1: Ol + melt; R2: melt" is "R1, R2".
+fn run_names(label: &str) -> String {
+    label.split("; ").map(|r| r.split(": ").next().unwrap_or(r)).collect::<Vec<_>>().join(", ")
+}
+
 /// Runs at the same temperature and pressure (a time series, a reversal) share one marker and one label.
 fn assemblages(runs: &[Run]) -> Vec<(f64, f64, String, f64)> {
     let mut out: Vec<(f64, f64, String, f64)> = vec![];
@@ -647,6 +691,11 @@ fn assemblages(runs: &[Run]) -> Vec<(f64, f64, String, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runs_at_one_point_are_all_named() {
+        assert_eq!(super::run_names("R1: Ol + melt; R 2: not solved"), "R1, R 2");
+    }
 
     #[test]
     fn thermobar_columns() {
@@ -714,6 +763,11 @@ mod tests {
         let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
         assert!(close(in_unit("1523 K", 0), 1249.85) && close(in_unit("1250 C", 0), 1250.0) && close(in_unit("T = 1250", 0), 1250.0));
         assert!(close(in_unit("15 kbar", 1), 1.5) && close(in_unit("1500 MPa", 1), 1.5) && close(in_unit("1.5 GPa", 1), 1.5));
+        assert!(close(in_unit("15 \u{b1} 0.5 kbar", 1), 1.5) && close(in_unit("15-20 kbar", 1), 1.5) && close(in_unit("1 atm", 1), 1.01325e-4));
+        assert!(close(in_unit("1,5 GPa", 1), 1.5) && close(in_unit("1,250 \u{b0}C", 0), 1250.0) && close(in_unit("0,125 GPa", 1), 0.125));
+        let mut names = ["R10", "r2", "R2b", "MB-1", "R1"];
+        names.sort_by_key(|n| natural(n));
+        assert_eq!(names, ["MB-1", "R1", "r2", "R2b", "R10"]);
         assert!(close(in_unit("90 min", 2), 1.5) && close(in_unit("2 d", 2), 48.0) && close(in_unit("48 h.", 2), 48.0) && in_unit("n/a", 2).is_none());
         // A phase with an entered SD gives the run Monte Carlo error bars; the series file brings both runs back.
         let mut three = app.doc.project.clone();

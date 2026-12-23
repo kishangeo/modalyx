@@ -103,12 +103,12 @@ impl Default for Charge {
 }
 
 impl Charge {
-    /// True when an uncertainty of a used starting composition or of the weighing is entered.
     /// Several layers that count as weighed but still hold the 1.00 each starts with: probably never entered.
     pub fn masses_untouched(&self) -> bool {
         self.geometry != Geometry::Single && self.loads_known && self.masses[..self.geometry.layers().len()].iter().all(|m| *m == 1.0)
     }
 
+    /// True when an uncertainty of a used starting composition or of the weighing is entered.
     pub fn uncertain(&self) -> bool {
         let nk = self.geometry.n_materials();
         (nk > 1 && self.weigh_sd > 0.0) || self.materials.iter().take(nk).any(|m| m.sd.iter().any(|v| *v > 0.0))

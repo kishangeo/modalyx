@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.28_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.29_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -98,6 +98,8 @@ Once the project has a file, the title bar of the window shows its name, with an
 | Ctrl+S | Save the project to its file. |
 | Ctrl+Shift+S | Save as: choose a new file name. |
 | Ctrl+O | Open a project. |
+| Ctrl+V | On the Analyses page, when no box is being typed in: paste a table copied from a spreadsheet (section 5). |
+| Ctrl and +, - or 0 | Desktop application: the whole interface larger, smaller or at its usual size. |
 | Ctrl+Z | Undo the last change to the project. |
 | Ctrl+Y or Ctrl+Shift+Z | Redo. |
 | Delete | On the Images page: remove the selected point, or every point of a lasso selection, from the image shown. |
@@ -117,6 +119,8 @@ Every change to the project can be undone: a phase name, a tick, a typed composi
 ### Unsaved changes
 
 Modalyx asks before it discards work. If the project has changes that are not saved and you close the window, open another project (also by dropping a project file on the window) or load an example, a small window offers three choices: Save first, Discard changes, or Cancel.
+
+Unsaved work also survives a crash or a power cut. While a project has unsaved changes, Modalyx keeps a copy of it, and when it did not end normally, the next start (without a file to open) brings that copy back and says so in the status bar. Press Save to keep it. A project that is saved or discarded leaves no copy.
 
 ![The question asked before unsaved changes are discarded](img/20-unsaved-changes.png)
 
@@ -176,14 +180,18 @@ An analysis that is imported twice, for example through two exports of the same 
 
 ### Opening a table
 
-Open table (CSV, Excel) reads a JEOL mass-percent CSV file, a point table exported from other microprobe software such as Cameca's, or any table whose header row names the oxides. Several files can be chosen at once.
+Open table (CSV, Excel) reads a JEOL mass-percent CSV file, a point table exported from other microprobe software such as Cameca's, or any table that names the oxides in a header row or down its first column. Several files can be chosen at once.
+
+Without a file, copy the cells in the spreadsheet, names of the oxides included, and press Ctrl+V on the Analyses page: the pasted table is read in the same way.
 
 | File type | What is read |
 |---|---|
-| .csv, .tsv, .txt | A table separated by commas, semicolons or tabs. A decimal comma is read as a point. |
+| .csv, .tsv, .txt | A table separated by commas, semicolons or tabs, also Excel's Unicode Text. A decimal comma is read as a point. |
 | .xlsx, .xlsm, .xlsb, .xls, .ods | Every sheet of the workbook that holds such a table. Analyses without a sample name get the name of their sheet. |
 
-The header row must contain a SiO2 column. A table of element wt.% instead of oxides is converted to oxides, all Fe as FeO (SiO2 = 2.1393 Si, Al2O3 = 1.8894 Al, FeO = 1.2865 Fe, MgO = 1.6583 Mg, CaO = 1.3992 Ca, Na2O = 1.3480 Na, K2O = 1.2046 K, and the same for Ti, Cr, Mn, P, Ni, Ba, Sr); its columns must carry a weight unit (Si wt%, Si(Mass%)), because a bare Si may hold atom % or cations per formula unit, and the O column is left out. Element columns beside oxide columns are not read, so that nothing counts twice. Check the factors in the list of columns before the import. A sheet may hold several blocks, each under its own header row. Rows labelled Mean, Average, SD, Min, Max or Median are skipped, and so is any row with fewer than three oxide values, so a worked table with its statistics can be opened as it is.
+The header row must contain a SiO2 column. Capitals (SIO2(WT%)) do not matter. A table printed the other way round, as in most papers, with the oxides down the first column and an analysis in each further column, is turned before it is read: the row above the oxides gives the sample names, and a column headed SD or 1σ is left out. A value with its uncertainty, 40.12 ± 0.05 or 40.12(5), is read as 40.12. When a table gives total iron (FeOT, Fe2O3T) beside FeO and Fe2O3, only the total is taken.
+
+A table of element wt.% instead of oxides is converted to oxides, all Fe as FeO (SiO2 = 2.1393 Si, Al2O3 = 1.8894 Al, FeO = 1.2865 Fe, MgO = 1.6583 Mg, CaO = 1.3992 Ca, Na2O = 1.3480 Na, K2O = 1.2046 K, and the same for Ti, Cr, Mn, P, Ni, Ba, Sr); its columns must carry a weight unit (Si wt%, Si(Mass%)), because a bare Si may hold atom % or cations per formula unit, and the O column is left out. Element columns beside oxide columns are not read, so that nothing counts twice. Check the factors in the list of columns before the import. A sheet may hold several blocks, each under its own header row. Rows labelled Mean, Average, SD, Min, Max or Median are skipped, and so is any row with fewer than three oxide values, so a worked table with its statistics can be opened as it is.
 
 Before anything is imported, the window Check the columns before import lists each column of the file that is read and what it is read as, for example SiO2 wt% as SiO2 (wt.%) or Point# as the point number. Below the list it names the columns that are not read, says how iron is treated when the file gives Fe2O3, and says when the total is summed because the file has no Total column. Stage positions are in mm; when the file holds values above 1000 they are taken as micrometres. The number of analyses and the first analysis with its total are shown at the top. A cell that holds text instead of a number (n.a., #VALUE!) counts as 0 when other rows have a number for that oxide: the window names such cells in amber, and their analyses are marked to review, with "no number" in the Outlier / formula column. Marks for below detection (bdl, n.d., a dash, <0.02) are zeros without a warning. Import adds the analyses; Cancel leaves the project as it was. With several files chosen, the window comes up once for each.
 
@@ -584,7 +592,7 @@ Include the H2O and CO2 of volatile-bearing starting materials here. Wet loads a
 
 ### Uncertainty of the starting composition
 
-To fill a column at once, open Paste a composition under the table, paste the column of a starting material copied from a spreadsheet (a column with the oxide names beside the numbers, a row of names over a row of values, or bare numbers in the order of the table, SiO2 to CO2; a decimal comma is read too), and press Fill with the name of the material. Check the values in the table afterwards.
+To fill a column at once, open Paste a composition under the table, paste the column of a starting material copied from a spreadsheet (a column with the oxide names beside the numbers, a row of names over a row of values, or bare numbers in the order of the table, SiO2 to CO2; a decimal comma is read too; a total or Mg# is passed over, and a line that names no oxide is refused), and press Fill with the name of the material. Check the values in the table afterwards.
 
 Open Uncertainties for Monte Carlo (1 SD) under the table to enter how well the starting materials are known: one standard deviation for each oxide of each material, in wt.%, and for layered charges the weighing error of each layer mass, in the unit of the masses. Zero means exact. The Monte Carlo calculation (section 9) then varies the starting bulk as well as the phase compositions.
 
@@ -651,7 +659,7 @@ The comparison table gives every quantity for five fits side by side. Agreement 
 
 | Row | Meaning |
 |---|---|
-| Status | Solved; inspect fit, or the reason the fit is weak: Too few oxides, or Phases not resolved. The tile and the table show Check instead of Solved when RMSE is above 1 wt.%, the sum of yields is outside 0.7 to 1.1, or the phases hold more than twice the iron loaded: look for a mistyped starting composition or a missing phase. These limits catch gross errors only. |
+| Status | Solved; inspect fit, or the reason the fit is weak: Too few oxides, or Phases not resolved. The tile and the table show Check instead of Solved when RMSE is above 1 wt.%, the sum of yields is outside 0.7 to 1.1, the phases hold more than twice the iron loaded, or two phases have the same name: look for a mistyped starting composition or a missing phase, and rename the second phase. These limits catch gross errors only. |
 | Basis | Wet or dry. |
 | Fe deficit | As a percentage of the iron loaded, as g FeO equivalent per 100 g, and as g Fe per 100 g. |
 | Sum of yields | As in the tile. |
@@ -912,12 +920,12 @@ Under the table, the chart plots any column against the order in the table, agai
 | Axis | Unit | Also understood |
 |---|---|---|
 | Temperature | degrees C | K |
-| Pressure | GPa | kbar, MPa, bar |
-| Duration | hours | min, s, d |
+| Pressure | GPa | kbar, MPa, bar, atm |
+| Duration | hours | min, s, d, weeks |
 
-So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. A number without a unit is taken as already in the unit of the axis. Runs without a number there are left out, and a line says how many. The CSV table carries the converted values beside the text.
+So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. The first number counts and the first word after it is the unit: 15 ± 0.5 kbar is 1.5. A number without a unit is taken as already in the unit of the axis. Runs without a number there are left out, and a line says how many. The CSV table carries the converted values beside the text.
 
-Runs with both a temperature and a pressure are also placed on a P-T diagram, Phase assemblages in P-T: each run at its temperature and pressure, labelled with the phases of its fit (modes above 0.5 wt.%, minerals abbreviated as Ol, Opx, Cpx, Grt, Pl and so on after Whitney and Evans, 2010), with a marker that grows with the mode of the melt. Runs at the same temperature and pressure, such as a time series or a reversal, share one marker, and their labels are joined. Hovering a marker gives its runs, temperature, pressure and melt mode. It can be saved as SVG or PNG like the other charts.
+Runs with both a temperature and a pressure are also placed on a P-T diagram, Phase assemblages in P-T: each run at its temperature and pressure, labelled with the phases of its fit (modes above 0.5 wt.%, minerals abbreviated as Ol, Opx, Cpx, Grt, Pl and so on after Whitney and Evans, 2010), with a marker that grows with the mode of the melt. Runs at the same temperature and pressure, such as a time series or a reversal, share one marker, and their labels are joined. Among many runs the whole labels would lie over each other: the diagram then writes only the names of the runs, and the saved figure does so from seven markers on. Hovering a marker gives its runs, temperature, pressure and melt mode. It can be saved as SVG or PNG like the other charts.
 
 Phase modes, stacked shows the modes of each run as bands that add up to 100 wt.%, against the quantity chosen for the chart above (temperature, pressure, duration or the order of the table). The melt is the bottom band, so the melt fraction reads straight off the axis. Read across it to see where a phase comes in or goes out and which phases a rising melt fraction consumes. Hovering a band gives that phase's own mode. Runs without that value or without a solved fit are left out; when two runs share the same value, a note says so, as the bands then step at that value. It can be saved as SVG or PNG.
 
@@ -979,7 +987,7 @@ A negative deficit, an apparent gain, most often means the starting composition 
 | What you see | Likely cause and what to do |
 |---|---|
 | The folder imports no analyses | The folder holds no elem.qnt and wt.qnt files. Choose the session folder, or a folder above it. |
-| A table imports no analyses | The header row has no SiO2 column, or the oxides are in rows instead of columns. |
+| A table imports no analyses | Neither a header row nor the first column names the oxides (SiO2 among them), or every analysis has fewer than three oxide values. |
 | A cell is marked "no number" | The table holds text in an oxide cell, which counts as 0. Correct the table and open it again: the analysis is replaced, and its name and note stay. Or exclude the analysis. |
 | No images are found | The pictures have no JEOL text file of the same name beside them, or that file has no stage position. |
 | Points are mirrored on the image | The instrument maps stage axes the other way. Use mirror X or mirror Y and compare landmarks. |

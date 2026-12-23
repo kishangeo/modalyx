@@ -77,7 +77,7 @@ pub(crate) fn report_rows(doc: &Doc, r: &project::Results) -> Vec<Vec<String>> {
     rows
 }
 
-fn count(n: usize) -> String {
+pub(crate) fn count(n: usize) -> String {
     format!("{n} {}", if n == 1 { "analysis" } else { "analyses" })
 }
 
@@ -116,14 +116,15 @@ fn axis(r: &SpotRow, name: &str) -> Option<f64> {
     }
 }
 
-/// Eight colours for phases, in turn.
-pub(crate) fn colour_cycle(dark: bool) -> [egui::Color32; 8] {
+/// Eleven colours for phases, in turn.
+pub(crate) fn colour_cycle(dark: bool) -> [egui::Color32; 11] {
     let p = theme::palette(dark);
     // A yellow of its own: in the dark theme the warning colour is the same orange as iron.
-    let yellow = theme::rgb(if dark { 0xFFE14D } else { 0xA88B00 });
+    let yellow = theme::rgb(if dark { 0xFFE14D } else { 0x8F7600 });
     // Lighter than the blue of the tiles: circles of this colour lie on grey photos.
     let blue = if dark { theme::rgb(0x829BFF) } else { p.blue };
-    [p.teal, blue, p.iron, p.good, yellow, p.bad, egui::Color32::from_rgb(0xB0, 0x7C, 0xF5), egui::Color32::from_rgb(0xE8, 0x79, 0xC4)]
+    [p.teal, blue, p.iron, p.good, yellow, p.bad, theme::rgb(if dark { 0xB07CF5 } else { 0x9A5FE8 }), theme::rgb(if dark { 0xE879C4 } else { 0xC2519B }),
+     theme::rgb(if dark { 0xB0855A } else { 0x9C7347 }), theme::rgb(if dark { 0xD7D7DB } else { 0x3A3A3C }), theme::rgb(if dark { 0xB5E61D } else { 0x6B8E00 })]
 }
 
 /// A colour for each phase name, the same on every page: the usual phases have a fixed place in the cycle,
@@ -169,7 +170,7 @@ impl App {
         let c = theme::pal(ui);
         ui.horizontal_wrapped(|ui| {
             if !self.picked.is_empty() {
-                theme::pill(ui, &format!("{} selected", self.picked.len()), c.accent);
+                theme::pill(ui, &format!("{} selected", self.picked.len()), c.link);
                 let mut name = None;
                 crate::theme::combo("bulk phase").selected_text("Name as...").width(170.0).show_ui(ui, |ui| {
                     for (choice, _) in qc::CHOICES {
@@ -344,7 +345,7 @@ impl App {
             if import(ui).on_hover_text("Reads every *_QNT folder below the chosen folder (elem.qnt, wt.qnt, stg.qnt, summary.qnt) and its BSE images. The files stay on this computer.").clicked() {
                 self.pick_folder(ui.ctx());
             }
-            if ui.button("Open table (CSV, Excel)").on_hover_text("JEOL *_mass.csv, a Cameca-style point table, or any CSV, tab-separated or Excel table whose header row names the oxides. Several files can be chosen; every sheet of a workbook is read. Mean, SD, min and max rows are left out. A picture (PNG, TIFF, JPEG, BMP) chosen here goes to Images, to be placed by its centre and width.").clicked() {
+            if ui.button("Open table (CSV, Excel)").on_hover_text("JEOL *_mass.csv, a Cameca-style point table, or any CSV, tab-separated or Excel table that names the oxides in its header row or first column. Several files can be chosen; every sheet of a workbook is read. Cells copied from a spreadsheet can also be pasted on this page. Mean, SD, min and max rows are left out. A picture (PNG, TIFF, JPEG, BMP) chosen here goes to Images, to be placed by its centre and width.").clicked() {
                 self.pick(Pick::Table, ui.ctx());
             }
             // Every button keeps its place: one that does not apply is greyed out, never removed,
@@ -413,7 +414,7 @@ impl App {
                 ui.label("Drop a JEOL session folder on this window, or press Import JEOL session folder.");
                 #[cfg(target_arch = "wasm32")]
                 ui.label("Press Import JEOL session folder and choose the session folder; the files are read in this browser and never leave the computer.");
-                ui.label("Every *_QNT folder below it is read, together with its BSE images and point positions. A CSV or Excel table (JEOL, Cameca or any table whose header names the oxides, or the elements in wt.%) opens with Open table.");
+                ui.label(theme::keys("Every *_QNT folder below it is read, together with its BSE images and point positions. A CSV or Excel table (JEOL, Cameca or any table that names the oxides, or the elements in wt.%) opens with Open table, or paste its cells here with Ctrl+V."));
                 ui.add_space(6.0);
                 for (n, t) in [
                     ("1", "Name the phase of each analysis: accept the suggestion or choose from the list."),
@@ -421,7 +422,7 @@ impl App {
                     ("3", "Build phase means, then describe the charge and calculate."),
                 ] {
                     ui.horizontal(|ui| {
-                        theme::pill(ui, n, c.accent);
+                        theme::pill(ui, n, c.link);
                         ui.add(egui::Label::new(t).wrap());
                     });
                 }
@@ -839,14 +840,15 @@ impl App {
             ui.label(RichText::new(theme::keys(if theme::touch(ui) { "Rows shown in the table are plotted. Tap a point to select its row." } else { "Rows shown in the table are plotted. Click a point to select its row; drag to pan, Ctrl + scroll to zoom, double-click to reset." })).size(13.0).color(c.weak));
         });
         let spots = &self.doc.spots;
+        let unit = |a: &str| if a == "Mg#" { a.to_string() } else { format!("{a} (wt.%)") };
         let xy = |i: usize| Some([axis(&spots[i], &self.chart_x)?, axis(&spots[i], &self.chart_y)?]);
         let colors = phase_colors(spots, ui.visuals().dark_mode);
         let mut export = None;
         let scope = ui.scope(|ui| { ui.visuals_mut().override_text_color = Some(c.weak); Plot::new("spot chart")
             .height(250.0)
             .legend(Legend::default())
-            .x_axis_label(crate::theme::sci_job(&self.chart_x, 14.0, c.weak, false))
-            .y_axis_label(crate::theme::sci_job(&self.chart_y, 14.0, c.weak, false))
+            .x_axis_label(crate::theme::sci_job(&unit(&self.chart_x), 14.0, c.weak, false))
+            .y_axis_label(crate::theme::sci_job(&unit(&self.chart_y), 14.0, c.weak, false))
             .x_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps))
             .x_axis_formatter(crate::charts::nice_tick)
             .y_grid_spacer(egui_plot::uniform_grid_spacer(crate::charts::nice_steps))
@@ -879,7 +881,6 @@ impl App {
             }
             s
         };
-        let unit = |a: &str| if a == "Mg#" { a.to_string() } else { format!("{a} (wt.%)") };
         let drawing = || {
             let series = colors
                 .iter()

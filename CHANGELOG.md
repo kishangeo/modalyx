@@ -1,3 +1,32 @@
+## 0.4.29
+
+- Open table: an Excel workbook with a stray cell in the far corner of a sheet ended the program (it asked for hundreds of gigabytes of memory). Sheets are now read cell by cell.
+- Open table: a table with the oxides down the first column and an analysis in each further column, as papers print them, is turned round and read. Names in capitals (SIO2(WT%)) and more spellings of total iron (FeO tot, Fe2O3 total) are known; where a database gives total iron beside FeO and Fe2O3, it counts once. "40.12 ± 0.05" and "40.12(5)" are read as 40.12, and columns headed SD or 1σ are no analyses. Unicode Text files of Excel (UTF-16) and files with old Western encoding are read.
+- Unsaved work comes back after a crash or a power cut: the desktop program keeps a copy while a project has unsaved changes and opens it at the next start, as the web version already did.
+- Saving: a file that cannot be written (open in Excel, a full disk, no permission) is told in a dialog; before, exports failed without a word. A file is replaced only when the new one is complete. The status line gives the full path of every saved file.
+- A double-click on a damaged project file says why it does not open; before, an empty window came up.
+- Images: quick again when hundreds of points share one picture (slow since 0.4.27); a wrapping toolbar keeps the word "tool" with its buttons, and the two Save buttons together.
+- Command line: modalyx-cli import quotes sample names that hold a comma.
+- Paste a composition: database names (SIO2(WT%)) are known and total iron beside FeO and Fe2O3 counts once. A line that names no oxide (LOI, Sum) is refused or passed over; before, its number went into Other without a word.
+- Analyses: cells copied from a spreadsheet are pasted as a table with Ctrl+V, without a file in between.
+- On a phone, the Run card of the Charge page fits the screen.
+- Many phases: the text and diagrams of the Phases page keep to the screen beside a table that runs past it, and up to eleven phases have a colour of their own.
+- Mass balance: the residual chart labels its axis also when every residual is below 1 wt.%.
+- Run series: the names of many runs no longer lie over each other; the P-T diagram, also when saved, then shows the runs' names, and pointing at a marker gives its phases.
+- Excel workbook: no empty Final sheet while there are no phase means.
+- Mass balance: an apparent gain of iron is called one, with the note on the sum of yields that goes with it, and the four tiles keep one height when the fit needs a check.
+- Analyses: the axes of the chart give their unit (wt.%), as in the saved figure.
+- Colours: links, the numbers of the result tiles and the phase colours have the contrast that WCAG 2.1 asks for, in both themes; several were too pale.
+- Keyboard: the ring around the focused button or box is easy to see, and the list of shortcuts names Ctrl and +, - or 0 for a larger or smaller interface.
+- Monte Carlo and layered charges: much faster with many phases (12 phases: 0.4 s instead of 8 s; 15 phases: under a second instead of a minute and a half, during which the window did not answer). The results are the same.
+- Run series: a pressure or duration with an uncertainty or a range before its unit ("15 ± 0.5 kbar", "15-20 kbar") is converted; before, it was plotted, and written for Thermobar, as 15 GPa. atm, weeks, decimal commas ("1,5 GPa") and "1,250 °C" are read. Sort by run name puts R2 before R10.
+- Mass balance: two phases with the same name make the Fit tile say Check: tables, charts and the run series find a phase by its name and showed the numbers of the first for both.
+- Excel workbook: a sample or run called 0045 or 5E3 stays a name; before, it became the number 45 or 5000.
+- Open table: a date and a time in two columns are both kept. Standards whose dates are written day first are compared in the order of the table.
+- Save manual as PDF: when the download fails, a file of that name is left alone; before, it was deleted.
+- Command line: options may stand before the file, and an unknown one is told.
+- Sidebar: in a small window its rows move closer together, so that every action stays in sight.
+
 ## 0.4.28
 
 - On macOS, and in a browser there, the hints name the Command key (Cmd+S) instead of Ctrl.

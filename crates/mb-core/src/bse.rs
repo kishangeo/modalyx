@@ -85,7 +85,7 @@ const MARK_UM: f64 = 20.0;
 fn apart(a: &str, b: &str) -> bool {
     match (minutes(a), minutes(b)) {
         (Some(a), Some(b)) => (a - b).abs() as f64 > SESSION_HOURS * 60.0,
-        _ => a.len() >= 10 && b.len() >= 10 && a[..10] != b[..10],
+        _ => a.get(..10).zip(b.get(..10)).is_some_and(|(a, b)| a != b),
     }
 }
 
@@ -95,7 +95,7 @@ fn median(v: &mut [f64]) -> f64 {
 }
 
 /// Minutes since 0000-03-01 of a "YYYY/MM/DD HH:MM[:SS]" time (any separators); None for other layouts.
-fn minutes(t: &str) -> Option<i64> {
+pub fn minutes(t: &str) -> Option<i64> {
     let n: Vec<i64> = t.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse().ok()).collect::<Option<_>>()?;
     let (y, m, d, hh, mm) = (*n.first()?, *n.get(1)?, *n.get(2)?, *n.get(3)?, *n.get(4)?);
     if y < 1900 || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
@@ -351,6 +351,7 @@ mod tests {
         assert_eq!(im.status(&at("2023/04/10 02:39:43")), Status::InField);
         assert_eq!(im.status(&at("2023/04/10 06:30:00")), Status::OtherDate);
         assert_eq!(im.status(&at("2023/04/09 05:00:00")), Status::OtherDate);
+        assert!(!apart("123456789\u{e9} 2026", "1234567890 2026")); // a letter of two bytes at the cut
         // Without a readable time the calendar date still decides.
         assert_eq!(im.status(&at("2023/04/09")), Status::InField);
         assert_eq!(im.status(&at("2023/04/10")), Status::OtherDate);

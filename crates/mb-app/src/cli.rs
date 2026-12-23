@@ -59,14 +59,32 @@ fn xlsx_out(args: &[String]) -> Result<Option<&String>, String> {
     }
 }
 
+/// The files of a command, wherever its options stand; an option it does not have is an error.
+fn files<'a>(args: &'a [String], options: &[&str]) -> Result<Vec<&'a String>, String> {
+    let mut out = vec![];
+    let mut rest = args[2..].iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--xlsx" => {
+                rest.next();
+            }
+            o if o.starts_with("--") && !options.contains(&o) => return Err(format!("{o} is not an option of {}; see modalyx-cli --help", args[1])),
+            o if o.starts_with("--") => {}
+            _ => out.push(a),
+        }
+    }
+    Ok(out)
+}
+
 fn write_xlsx(out: &str, doc: &Doc, r: &Results) -> Result<(), String> {
     let bytes = xlsx::workbook(doc, r).map_err(|e| format!("Excel export failed: {e}"))?;
-    std::fs::write(out, bytes).map_err(|e| format!("cannot write {out}: {e}"))
+    crate::io::replace_file(std::path::Path::new(out), &bytes).map_err(|e| format!("cannot write {out}: {e}"))
 }
 
 fn report(args: &[String]) -> Result<(), String> {
-    let path = args.get(2).ok_or("run needs a project file: modalyx-cli run project.json")?;
     let out = xlsx_out(args)?;
+    let files = files(args, &["--mc"])?;
+    let path = *files.first().ok_or("run needs a project file: modalyx-cli run project.json")?;
     let body = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     let doc: Doc = serde_json::from_str(&body).map_err(|e| format!("{path} is not a Modalyx project file: {e}"))?;
     let r = project::run(&doc.project, args.iter().any(|a| a == "--mc"));
@@ -79,7 +97,8 @@ fn report(args: &[String]) -> Result<(), String> {
 
 /// Batch listing of a session folder with the RockMin ID suggestion and total rule per analysis.
 fn import(args: &[String]) -> Result<(), String> {
-    let dir = args.get(2).map(std::path::Path::new).ok_or("import needs a session folder: modalyx-cli import folder")?;
+    let files = files(args, &[])?;
+    let dir = files.first().map(std::path::Path::new).ok_or("import needs a session folder: modalyx-cli import folder")?;
     if !dir.is_dir() {
         return Err(format!("{} is not a folder", dir.display()));
     }
@@ -103,31 +122,32 @@ fn import(args: &[String]) -> Result<(), String> {
         app.build_means();
         write_xlsx(out, &app.doc, &project::run(&app.doc.project, false))?;
     }
-    println!("sample,no,total,suggested,mineral,formula_check,beam_um,total_rule,mg_number,evidence");
+    let head = "sample,no,total,suggested,mineral,formula_check,beam_um,total_rule,mg_number,evidence".split(',').map(String::from).collect();
+    let mut rows: Vec<Vec<String>> = vec![head];
     for s in &spots {
         let h = hints(s);
         let (choice, why) = h.first().cloned().unwrap_or_default();
-        println!(
-            "{},{},{:.3},{},{},\"{}\",{},{},{},\"{}\"",
-            s.sample,
-            s.no,
-            s.total,
-            choice,
+        rows.push(vec![
+            s.sample.clone(),
+            s.no.to_string(),
+            format!("{:.3}", s.total),
+            choice.clone(),
             mb_core::mineral::name(&choice, &s.comp()).unwrap_or_default(),
-            s.unread_note().into_iter().chain(mb_core::mineral::warning(&choice, &s.comp())).collect::<Vec<_>>().join("; ").replace('"', "'"),
+            s.unread_note().into_iter().chain(mb_core::mineral::warning(&choice, &s.comp())).collect::<Vec<_>>().join("; "),
             s.beam_um.map_or(String::new(), |b| b.to_string()),
-            qc::total_flag(&choice, s.total).label(),
+            qc::total_flag(&choice, s.total).label().to_string(),
             formula::mg_number(&s.comp()).map_or(String::new(), |m| format!("{m:.1}")),
-            why
-        );
+            why,
+        ]);
     }
+    print!("{}", project::csv(rows));
     Ok(())
 }
 
 /// The run series table of several projects or saved series, as the Run series page saves it.
 fn series(args: &[String]) -> Result<(), String> {
     let out = xlsx_out(args)?;
-    let files: Vec<&String> = args[2..].iter().filter(|a| *a != "--xlsx" && Some(*a) != out).collect();
+    let files = files(args, &[])?;
     if files.is_empty() {
         return Err("series needs project files: modalyx-cli series run1.json run2.json".into());
     }
@@ -139,7 +159,7 @@ fn series(args: &[String]) -> Result<(), String> {
     print!("{}", series::csv(&runs));
     if let Some(out) = out {
         let bytes = series::workbook(&runs).map_err(|e| format!("Excel export failed: {e}"))?;
-        std::fs::write(out, bytes).map_err(|e| format!("cannot write {out}: {e}"))?;
+        crate::io::replace_file(std::path::Path::new(out), &bytes).map_err(|e| format!("cannot write {out}: {e}"))?;
     }
     Ok(())
 }
@@ -163,6 +183,9 @@ mod tests {
         assert_eq!(super::run(&args(&["modalyx", "series"])), Some(1));
         assert_eq!(super::run(&args(&["modalyx", "series", "Cargo.toml"])), Some(1));
         assert!(super::xlsx_out(&args(&["modalyx", "run", "p.json", "--xlsx"])).is_err());
+        // Options may stand before the file; one that does not exist is told.
+        assert_eq!(super::files(&args(&["modalyx", "run", "--mc", "--xlsx", "o.xlsx", "p.json"]), &["--mc"]), Ok(vec![&"p.json".to_string()]));
+        assert!(super::files(&args(&["modalyx", "run", "p.json", "--xslx"]), &["--mc"]).is_err());
         assert!(super::xlsx_out(&args(&["modalyx", "run", "p.json", "--xlsx", "--mc"])).is_err());
     }
 }

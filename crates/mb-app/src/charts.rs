@@ -165,6 +165,16 @@ pub(crate) fn nice_tick(mark: egui_plot::GridMark, range: &std::ops::RangeInclus
     format!("{:.*}", (-(s.log10() + 1e-9).floor()).max(0.0) as usize, mark.value)
 }
 
+/// True when a label standing to the upper right of a point meets no label drawn before it; its place is then taken.
+pub(crate) fn fits(taken: &mut Vec<egui::Rect>, at: egui::Pos2, text: &str) -> bool {
+    let r = egui::Rect::from_min_size(at - egui::vec2(0.0, 15.0), egui::vec2(6.6 * text.chars().count() as f32 + 6.0, 14.0));
+    let free = !taken.iter().any(|t| t.intersects(r));
+    if free {
+        taken.push(r);
+    }
+    free
+}
+
 /// A plot that leaves the mouse wheel to the page.
 fn plot(id: &str, height: f32) -> Plot<'_> {
     Plot::new(id).height(height).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false).show_x(false).grid_spacing(GRID)
@@ -192,6 +202,8 @@ pub fn residuals(ui: &mut egui::Ui, f: &Fit, drill: &mut Option<String>, out: &m
         // Labels from 12 pixels apart: a range below 1 wt.% would otherwise show only its zero.
         .custom_y_axes(vec![egui_plot::AxisHints::new_y().label_spacing(egui::Rangef::new(12.0, 18.0))])
         .show_grid([false, true])
+        .y_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps))
+        .y_axis_formatter(nice_tick)
         .x_axis_formatter(move |mark, _| {
             let k = mark.value.round();
             if (mark.value - k).abs() < 1e-6 && k >= 0.0 { axis.get(k as usize).cloned().unwrap_or_default() } else { String::new() }

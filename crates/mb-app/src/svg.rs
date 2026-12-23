@@ -48,6 +48,8 @@ pub struct Chart {
     pub range: Option<[f64; 4]>,
     /// Text beside a point.
     pub labels: Vec<(f64, f64, String)>,
+    /// Many points: every label rises at 45 degrees from its own point, so none can be taken for a neighbour's.
+    pub tilt: bool,
     /// Names of fields, small and grey, centred on their point.
     pub names: Vec<(f64, f64, String)>,
     /// Corner names of a ternary: bold, centred on their point.
@@ -274,6 +276,13 @@ fn frame(c: &Chart) -> Frame {
         // Equal scales on both axes: the frame takes the height the drawing needs.
         height = (yh - yl) * (r - l) / (xh - xl);
     }
+    if c.tilt {
+        // Room over the highest and beside the last point for its label.
+        let need = 12.0 + 0.72 * c.labels.iter().map(|q| width(&q.2, SMALL) + SMALL).fold(0.0, f64::max);
+        let more = |span: f64, length: f64| span * (need / length).min(0.6) / (1.0 - (need / length).min(0.6));
+        yh += more(yh - yl, height);
+        xh += 0.6 * more(xh - xl, r - l);
+    }
     let names = c.cats.iter().map(|n| width(n, SMALL)).fold(0.0, f64::max);
     let ticks = if slanted { 12.0 + 0.72 * (names + SMALL) } else { 17.0 };
     let below = if c.plain { 6.0 } else { ticks + if c.x.is_empty() { 4.0 } else { 18.0 } };
@@ -419,7 +428,14 @@ fn panel(s: &mut String, c: &Chart, x0: f64, top: f64, letter: Option<char>) {
     }
     let radius = |x: f64, y: f64| taken.iter().filter(|b| (b[0] + b[2] - 2.0 * x).abs() < 0.1 && (b[1] + b[3] - 2.0 * y).abs() < 0.1).map(|b| (b[2] - b[0]) / 2.0).fold(0.0, f64::max);
     let at: Vec<(f64, f64, f64, f64)> = c.labels.iter().map(|q| (px(q.0), py(q.1), width(&q.2, SMALL), radius(px(q.0), py(q.1)))).collect();
-    for (q, (x, y)) in c.labels.iter().zip(place_labels(&at, &taken, [l, r, t, b])) {
+    if c.tilt {
+        for (q, p) in c.labels.iter().zip(&at) {
+            let d = 0.71 * p.3 + 2.0;
+            let _ = write!(s, "<text {FONT} font-size=\"{SMALL}\" fill=\"{INK}\" {HALO} transform=\"translate({:.1} {:.1}) rotate(-45)\">{}</text>", p.0 + d + 2.0, p.1 - d + 2.0, rich(&q.2));
+        }
+    }
+    let placed = if c.tilt { vec![] } else { place_labels(&at, &taken, [l, r, t, b]) };
+    for (q, (x, y)) in c.labels.iter().zip(placed) {
         let _ = write!(s, "<text x=\"{x:.1}\" y=\"{y:.1}\" {FONT} font-size=\"{SMALL}\" fill=\"{INK}\" {HALO}>{}</text>", rich(&q.2));
     }
     if !c.x.is_empty() {
@@ -578,6 +594,11 @@ mod tests {
         assert_eq!(s.matches("stroke-dasharray=\"5 3\"").count(), 2);
         let at = place_labels(&[(100.0, 100.0, 40.0, 4.0), (103.0, 101.0, 40.0, 4.0)], &[[96.0, 96.0, 104.0, 104.0], [99.0, 97.0, 107.0, 105.0]], [50.0, 330.0, 10.0, 230.0]);
         assert!((at[0].1 - at[1].1).abs() >= SMALL || (at[0].0 - at[1].0).abs() >= 40.0, "{at:?}");
+        // Tilted labels start at their own points and leave room above.
+        let runs = |tilt| Chart { tilt, series: vec![Series { name: String::new(), color: [0, 0, 0], kind: Kind::Points(3.0), pts: vec![[1.0, 1.0], [2.0, 1.0]] }], labels: vec![(1.0, 1.0, "KT-1".into()), (2.0, 1.0, "KT-2".into())], ..Default::default() };
+        let (plain, tilted) = (frame(&runs(false)), frame(&runs(true)));
+        assert!(tilted.y[1] > plain.y[1] && tilted.x[1] > plain.x[1]);
+        assert_eq!(chart(&[runs(true)]).matches("rotate(-45)").count(), 2);
         // A filled band reaches down to zero.
         let s = chart(&[Chart { series: vec![Series { name: "Melt".into(), color: [200, 30, 30], kind: Kind::Area, pts: vec![[1.0, 40.0], [2.0, 60.0]] }], ..Default::default() }]);
         assert_eq!(s.matches("<polygon").count(), 1);

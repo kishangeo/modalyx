@@ -66,10 +66,13 @@ pub fn names(doc: &Doc) -> Vec<String> {
     out
 }
 
-/// Analyses of one standard in acquisition order (time, then sample and point number).
+/// Analyses of one standard in acquisition order (time, then sample and point number);
+/// in the order of the table when a time is written in a way that does not sort (day first, month names).
 fn analyses(doc: &Doc, name: &str) -> Vec<Comp> {
     let mut rows: Vec<_> = doc.spots.iter().filter(|r| r.phase == qc::STANDARD && name_of(&r.population) == name).collect();
-    rows.sort_by(|a, b| (&a.spot.time, &a.spot.sample, a.spot.no).cmp(&(&b.spot.time, &b.spot.sample, b.spot.no)));
+    if rows.iter().all(|r| r.spot.time.is_empty() || mb_core::bse::minutes(&r.spot.time).is_some()) {
+        rows.sort_by(|a, b| (&a.spot.time, &a.spot.sample, a.spot.no).cmp(&(&b.spot.time, &b.spot.sample, b.spot.no)));
+    }
     rows.iter().map(|r| r.spot.comp()).collect()
 }
 
@@ -200,6 +203,11 @@ mod tests {
         assert_eq!(names(&app.doc), vec!["SC olivine".to_string()]);
         // Reference = first analysis: its recovery is the mean over the first, the drift is last minus first.
         let a = analyses(&app.doc, "SC olivine");
+        let first = app.doc.spots[picked[0]].spot.time.clone();
+        app.doc.spots[picked[0]].spot.time = "31/12/2025".into();
+        app.doc.spots[picked[1]].spot.time = "02/01/2026".into();
+        assert!(analyses(&app.doc, "SC olivine")[0] == app.doc.spots[picked[0]].spot.comp());
+        app.doc.spots[picked[0]].spot.time = first;
         app.doc.standards.push(Standard { name: "SC olivine".into(), reference: a[0] });
         let rows = recovery(&a[0], &a);
         let mg = rows.iter().find(|r| NAMES[r.oxide] == "MgO").unwrap();
