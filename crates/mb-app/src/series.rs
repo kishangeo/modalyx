@@ -23,7 +23,8 @@ pub(crate) struct Run {
 
 impl Run {
     /// Calculates the project as saved, with Monte Carlo for the error bars (where it has something to propagate).
-    pub(crate) fn new(file: &str, project: Project) -> Run {
+    pub(crate) fn new(file: &str, mut project: Project) -> Run {
+        crate::mend(&mut project);
         let path = file.to_string();
         let file = file_name(file).to_string();
         let id = project.meta.run_id.trim();
@@ -64,11 +65,24 @@ fn in_unit(s: &str, kind: usize) -> Option<f64> {
     let start = s.find(|c: char| c.is_ascii_digit())?;
     // The first word after the number, also behind an uncertainty or a range: "15 \u{b1} 0.5 kbar", "15-20 kbar".
     let unit = s[start..].chars().skip_while(|c| !c.is_alphabetic()).take_while(|c| c.is_alphabetic()).collect::<String>().to_lowercase();
+    if kind == 2 {
+        // "2 h 30 min": the next number counts too, when it has a time unit of its own.
+        if let Some(rest) = s.find(char::is_alphabetic).filter(|a| *a > start).map(|a| s[a..].trim_start_matches(char::is_alphabetic).trim_start()) {
+            let next = rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.').trim_start();
+            let next = &next[..next.find(|c: char| !c.is_alphabetic()).unwrap_or(next.len())];
+            if rest.starts_with(|c: char| c.is_ascii_digit()) && matches!(next, "h" | "min" | "mins" | "minutes" | "m" | "s" | "sec" | "hours" | "hr" | "hrs") {
+                return Some(in_unit(&s[..s.len() - rest.len()], 2)? + in_unit(rest, 2)?);
+            }
+        }
+    }
     Some(match (kind, unit.as_str()) {
         (0, "k") => v - 273.15,
         (1, "atm") => v * 1.01325e-4,
         (1, "kbar" | "kbars" | "kb" | "kilobar" | "kilobars") => v / 10.0,
         (1, "mpa") => v / 1000.0,
+        (1, "kpa") => v * 1e-6,
+        (1, "hpa" | "mbar") => v * 1e-7,
+        (1, "pa") => v * 1e-9,
         (1, "bar" | "bars") => v / 10000.0,
         (2, "min" | "mins" | "minute" | "minutes" | "m") => v / 60.0,
         (2, "s" | "sec" | "seconds") => v / 3600.0,
@@ -83,13 +97,32 @@ fn leading(s: &str) -> Option<f64> {
     let start = s.find(|c: char| c.is_ascii_digit())?;
     let end = s[start..].find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).map_or(s.len(), |e| start + e);
     let n = s[start..end].trim_end_matches(['.', ',']);
+    let tail = &s[start + n.len()..];
+    // "1e-4 GPa"; a power written out (10^-4, 1 x 10^-4) is not read rather than read wrongly.
+    if let Some(e) = tail.strip_prefix(['e', 'E']) {
+        let digits = e.trim_start_matches(['+', '-']);
+        let k = e.len() - digits.len() + digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+        if let Ok(v) = format!("{}e{}", n.replace(',', "."), &e[..k]).parse() {
+            return Some(v);
+        }
+    }
+    if tail.starts_with('^') || tail.trim_start().strip_prefix(['x', '\u{d7}', '*']).is_some_and(|t| t.trim_start().starts_with("10")) {
+        return None;
+    }
+    // "1 250": a space between the thousands.
+    if (1..=3).contains(&n.len()) && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()) {
+        let t: Vec<char> = tail.chars().take(5).collect();
+        if t.len() >= 4 && matches!(t[0], ' ' | '\u{a0}' | '\u{2009}' | '\u{202f}') && t[1..4].iter().all(char::is_ascii_digit) && !t.get(4).is_some_and(char::is_ascii_digit) {
+            return format!("{n}{}", t[1..4].iter().collect::<String>()).parse().ok();
+        }
+    }
     // "1,250" is 1250; "1,5" and "0,125" have a decimal comma.
     let thousands = n.split_once(',').is_some_and(|(a, b)| a != "0" && b.split('.').next().is_some_and(|b| b.len() == 3));
     n.replace(',', if thousands { "" } else { "." }).parse().ok()
 }
 
 /// Sort key that puts R2 before R10: text in small letters and numbers in turn.
-fn natural(s: &str) -> Vec<(String, u64)> {
+pub(crate) fn natural(s: &str) -> Vec<(String, u64)> {
     let mut key = vec![];
     let mut rest = s;
     while !rest.is_empty() {
@@ -448,7 +481,7 @@ impl App {
             {
                 {
                     use egui_plot::{Line, Plot, PlotPoint, Points, Text};
-                    let mut plot = Plot::new("series chart").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(crate::theme::sci(ui, &cols[self.series_y].0)).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
+                    let mut plot = Plot::new("series chart").custom_x_axes(crate::charts::x_axes()).height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.12, 0.12)).x_axis_label(X_AXES[ax]).y_axis_label(crate::theme::sci(ui, &cols[self.series_y].0)).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
                     if ax == 0 {
                         // The order of the rows is not a quantity: no grid lines between the runs.
                         plot = plot.show_grid([false, true]).x_axis_formatter(move |mark, _| {
@@ -512,7 +545,7 @@ impl App {
                 ui.label(RichText::new(format!("The modes of each run as bands that add up to 100 wt.%, the melt at the bottom, against {}: where a phase comes in or goes out and what melting consumes. Runs without that value or without a solved fit are left out.", X_AXES[ax][..1].to_lowercase() + &X_AXES[ax][1..])).size(13.0).color(c.weak));
                 let cols = crate::spots::colours_of(&names, self.dark);
                 let labels: Vec<String> = runs.iter().map(|r| r.label.clone()).collect();
-                let mut plot = Plot::new("stacked modes").height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).include_y(0.0).include_y(100.0).x_axis_label(X_AXES[ax]).y_axis_label("Mode (wt.%)").legend(egui_plot::Legend::default()).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
+                let mut plot = Plot::new("stacked modes").custom_x_axes(crate::charts::x_axes()).height(260.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).include_y(0.0).include_y(100.0).x_axis_label(X_AXES[ax]).y_axis_label("Mode (wt.%)").legend(egui_plot::Legend::default()).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
                 // Hover anywhere in a band gives that phase's own mode at the nearest run, not the top of its band.
                 let (hn, hs, hl) = (names.clone(), stack.clone(), labels.clone());
                 plot = plot.label_formatter(move |_, v| {
@@ -560,7 +593,7 @@ impl App {
                 ui.add_space(14.0);
                 theme::section(ui, "Phase assemblages in P\u{2013}T");
                 ui.label(RichText::new("Each run with a temperature and a pressure among its run details, labelled with the phases of its fit (modes above 0.5 wt.%; Ol olivine, Cpx clinopyroxene and the other abbreviations of Whitney & Evans 2010). The larger the marker, the more melt. Among many runs only their names are shown: point at a marker for its phases.").size(13.0).color(c.weak));
-                let plot = Plot::new("pt chart").label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]).x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(charts::nice_tick).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
+                let plot = Plot::new("pt chart").custom_x_axes(crate::charts::x_axes()).label_formatter(|name, v| if name.is_empty() { format!("{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) } else { format!("{name}\n{:.0} \u{b0}C, {:.2} GPa", v.x, v.y) }).height(300.0).width(ui.available_width().min(820.0)).allow_scroll(false).allow_drag(!crate::theme::touch(ui)).allow_zoom(!crate::theme::touch(ui)).set_margin_fraction(egui::vec2(0.3, 0.15)).x_axis_label(X_AXES[1]).y_axis_label(X_AXES[2]).x_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).x_axis_formatter(charts::nice_tick).y_grid_spacer(egui_plot::uniform_grid_spacer(charts::nice_steps)).y_axis_formatter(charts::nice_tick).grid_spacing(charts::GRID);
                 // Runs all at one pressure (or temperature) would leave a range of zero, which the plot stretches to hundreds.
                 let (lo, hi) = pt.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q.0), lo[1].min(q.1)], [hi[0].max(q.0), hi[1].max(q.1)]));
                 let plot = plot.include_x(lo[0] - 25.0).include_x(hi[0] + 25.0).include_y(lo[1] - 0.25).include_y(hi[1] + 0.25);
@@ -768,6 +801,10 @@ mod tests {
         let mut names = ["R10", "r2", "R2b", "MB-1", "R1"];
         names.sort_by_key(|n| natural(n));
         assert_eq!(names, ["MB-1", "R1", "r2", "R2b", "R10"]);
+        assert!(close(in_unit("101.325 kPa", 1), 1.01325e-4) && close(in_unit("1e-4 GPa", 1), 1e-4) && close(in_unit("1.0E-4GPa", 1), 1e-4));
+        assert!(in_unit("10^-4 GPa", 1).is_none() && in_unit("1 x 10^-4 GPa", 1).is_none());
+        assert!(close(in_unit("1 250 \u{b0}C", 0), 1250.0) && close(in_unit("1\u{a0}523 K", 0), 1249.85) && close(in_unit("1250 \u{b0}C / 1523 K", 0), 1250.0));
+        assert!(close(in_unit("2 h 30 min", 2), 2.5) && close(in_unit("1 d 12 h", 2), 36.0) && close(in_unit("48 h (2 days)", 2), 48.0) && close(in_unit("24-48 h", 2), 24.0) && close(in_unit("48 h 2 stages", 2), 48.0));
         assert!(close(in_unit("90 min", 2), 1.5) && close(in_unit("2 d", 2), 48.0) && close(in_unit("48 h.", 2), 48.0) && in_unit("n/a", 2).is_none());
         // A phase with an entered SD gives the run Monte Carlo error bars; the series file brings both runs back.
         let mut three = app.doc.project.clone();

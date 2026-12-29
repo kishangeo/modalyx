@@ -514,14 +514,21 @@ impl App {
                     _ => String::new(),
                 }
             };
-            view.sort_by(|&a, &b| {
+            if key == Key::Spot {
+                // R2 before R10.
+                view.sort_by_cached_key(|&i| (crate::series::natural(&spots[i].spot.sample), spots[i].spot.no));
+                if !asc {
+                    view.reverse();
+                }
+            } else {
+              view.sort_by(|&a, &b| {
                 let o = match &key {
-                    Key::Spot => (&spots[a].spot.sample, spots[a].spot.no).cmp(&(&spots[b].spot.sample, spots[b].spot.no)),
                     Key::Rule | Key::Suggested | Key::Phase | Key::Population => txt(a).cmp(&txt(b)),
                     _ => num(a).total_cmp(&num(b)),
                 };
                 if asc { o } else { o.reverse() }
-            });
+              });
+            }
         }
 
         // Keys for a quick pass through the rows shown, when no field has the keyboard: Up and Down move,
@@ -556,7 +563,11 @@ impl App {
             if key(egui::Key::Space) && !rows.is_empty() {
                 let on = !rows.iter().all(|&i| self.doc.spots[i].include);
                 for &i in &rows {
-                    self.doc.spots[i].include = on;
+                    let r = &mut self.doc.spots[i];
+                    if let Some(m) = put_back(r).filter(|_| on && !r.include) {
+                        self.status = m;
+                    }
+                    r.include = on;
                 }
             }
             if key(egui::Key::A) {
@@ -844,7 +855,7 @@ impl App {
         let xy = |i: usize| Some([axis(&spots[i], &self.chart_x)?, axis(&spots[i], &self.chart_y)?]);
         let colors = phase_colors(spots, ui.visuals().dark_mode);
         let mut export = None;
-        let scope = ui.scope(|ui| { ui.visuals_mut().override_text_color = Some(c.weak); Plot::new("spot chart")
+        let scope = ui.scope(|ui| { ui.visuals_mut().override_text_color = Some(c.weak); Plot::new("spot chart").custom_x_axes(crate::charts::x_axes())
             .height(250.0)
             .legend(Legend::default())
             .x_axis_label(crate::theme::sci_job(&unit(&self.chart_x), 14.0, c.weak, false))
@@ -872,14 +883,14 @@ impl App {
         let resp = scope.inner;
         theme::pan_page(ui, &resp.response);
         let table = || {
-            let mut s = format!("analysis,phase,population,included,{},{}\n", self.chart_x, self.chart_y);
+            let mut s = vec![["analysis", "phase", "population", "included", &self.chart_x, &self.chart_y].map(String::from).to_vec()];
             for &i in view {
                 if let Some(p) = xy(i) {
                     let r = &spots[i];
-                    s += &format!("\"{}\",\"{}\",\"{}\",{},{},{}\n", r.spot.id(), r.phase, r.population, if r.include { "yes" } else { "no" }, p[0], p[1]);
+                    s.push(vec![r.spot.id(), r.phase.clone(), r.population.clone(), if r.include { "yes" } else { "no" }.into(), p[0].to_string(), p[1].to_string()]);
                 }
             }
-            s
+            mb_core::project::csv(s)
         };
         let drawing = || {
             let series = colors

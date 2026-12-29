@@ -86,7 +86,9 @@ fn report(args: &[String]) -> Result<(), String> {
     let files = files(args, &["--mc"])?;
     let path = *files.first().ok_or("run needs a project file: modalyx-cli run project.json")?;
     let body = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-    let doc: Doc = serde_json::from_str(&body).map_err(|e| format!("{path} is not a Modalyx project file: {e}"))?;
+    let mut doc: Doc = serde_json::from_str(&body).map_err(|e| format!("{path} is not a Modalyx project file: {e}"))?;
+    // The same repairs of older projects as in the window.
+    rehint(&mut doc);
     let r = project::run(&doc.project, args.iter().any(|a| a == "--mc"));
     if let Some(out) = out {
         write_xlsx(out, &doc, &r)?;

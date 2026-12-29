@@ -1,3 +1,30 @@
+## 0.4.30
+
+- Monte Carlo: a note names every phase with fewer than five analyses. Resampling so few gives intervals that are too narrow (with two analyses, a 95 % interval holds the true mean only about half the time); the numbers themselves are unchanged. The manual has the table.
+- Run series: kPa, Pa and mbar, "1e-4 GPa", "1 250 °C" and "2 h 30 min" are read. A pressure written as 10^-4 is left out of the chart; before, it was plotted as 10 GPa.
+- Report (CSV and Excel): the standard deviations of the phases are listed, so that a Monte Carlo result can be calculated again from the report; single-analysis draws are named as such; a single charge no longer says that its loads were solved from the chemistry.
+- Mass balance: no CIPW norm full of NaN for a melt without a composition.
+- Charts: the numbers of the x axis stay when a chart is narrow, as the scatter of the Monte Carlo draws is; they could all be missing. In a narrow window the two Monte Carlo charts stand one below the other; the right one was cut off.
+- Import: two analyses with the same sample, point number and total are both kept when their oxides differ; one was skipped as already present, for example where the point numbers start again for each mineral.
+- Import: a row whose comment is "std" (a standard) is kept; it was taken for a standard deviation. "Average (n = 5)" and "Std. dev." rows are left out; they came in as analyses.
+- Import: point names such as ol-3a are kept as the comment, a Phase and a Comment column are joined, and the columns Analysis, Mineral, Run, Sample no., Notes and Sum are recognised.
+- JEOL sessions: a cell without a number in wt.qnt is reported like one in a table; it could make a project that did not open again. Such projects open now. A line missing in one of the files no longer drops the points after it.
+- Phase suggestions: the comments sp and cal no longer name a point spinel or calcite; they also stand for spot and calibration, and the chemistry finds both minerals.
+- Analyses: sorting by spot puts R2 before R10; the saved chart data is valid CSV whatever the names hold.
+- Images: a picture larger than the graphics card takes, such as a stitched mosaic, is shown reduced; it ended the program. Fit shows the whole of a photo of 5120 pixels and more: the zoom now goes down to 0.02.
+- Images: a distance measured on a picture whose width is not typed in says "no scale" and not 0.0 µm.
+- Import: an analysis with an unreadable cell is replaced only by a better reading of the same analysis, no longer by another mineral with the same point number.
+- Import: a sum of cations beside the oxide total is not taken for the total, and a Sample column counts before Run, Experiment or Name.
+- Import: files in the older Windows encoding keep their dashes and quotes (a dash is an oxide not detected), in tables and in JEOL sessions.
+- Run series and modalyx-cli run: older projects get the same repairs as when opened in the window.
+- Copy table as LaTeX: a phase name with {, }, $ or \ no longer breaks the table.
+- Analyses: two analyses with the same sample and point number get names of their own, R10/1 and R10/1 (2). Before, removing one from an image or listing the analyses of a mean took both.
+- Images: a distance measured on a picture shown reduced stays in place on another computer and in the annotated picture.
+- Phases: the TAS diagram shows no starting bulk when the loads are solved from the chemistry; it stood at the masses left on the form.
+- Check the columns before import: Enter imports and Esc cancels.
+- Opening another project no longer keeps the image and the analysis selected in the last one, and a file that cannot be read when picked is named; nothing happened before.
+- Methods paragraph: the Selected_norm fit is described as brought to 100 % of its oxides.
+
 ## 0.4.29
 
 - Open table: an Excel workbook with a stray cell in the far corner of a sheet ended the program (it asked for hundreds of gigabytes of memory). Sheets are now read cell by cell.

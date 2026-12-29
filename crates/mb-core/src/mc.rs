@@ -60,6 +60,10 @@ fn quant(mut v: Vec<f64>) -> Quant {
     Quant { median: q(0.5), lo68: q(0.16), hi68: q(0.84), lo95: q(0.025), hi95: q(0.975) }
 }
 
+/// How often a nominal 95 % percentile interval of a resampled mean holds the true mean (normal scatter);
+/// see the test `few_analyses_are_covered_less`.
+pub const FEW: &str = "for the mean of one oxide, the 95 % interval holds the true value about 50 % of the time with 2 analyses, 70 % with 3 and 80 % with 4";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct McOut {
     pub mode: Mode,
@@ -170,6 +174,10 @@ pub fn run(
         "Intervals describe uncertainty in the phase means, not phase heterogeneity.".to_string()
     });
     }
+    let few: Vec<String> = central.idx.iter().filter(|&&j| (2..5).contains(&spots.get(j).map_or(0, Vec::len))).map(|&j| format!("{} ({})", phases[j].name, spots[j].len())).collect();
+    if !single && !few.is_empty() {
+        notes.push(format!("Few analyses: {}. Resampling so few gives intervals that are too narrow: {FEW}. Measure more points, or treat the intervals as a lower limit.", few.join(", ")));
+    }
     let fixed: Vec<&str> = central
         .idx
         .iter()
@@ -215,6 +223,25 @@ pub fn run(
 mod tests {
     use super::*;
     use crate::balance::Extra;
+
+    /// The percentages of `FEW`, and the note that carries them.
+    #[test]
+    fn few_analyses_are_covered_less() {
+        let mut rng = Rng(3);
+        for (n, share) in [(2, 0.50), (3, 0.70), (4, 0.80)] {
+            let hits = (0..4000).filter(|_| {
+                let x: Vec<f64> = (0..n).map(|_| rng.normal()).collect();
+                let q = quant((0..300).map(|_| (0..n).map(|_| x[(rng.uniform() * n as f64) as usize]).sum::<f64>() / n as f64).collect());
+                q.lo95 <= 0.0 && q.hi95 >= 0.0
+            }).count();
+            assert!((hits as f64 / 4000.0 - share).abs() < 0.03, "{n}: {hits}");
+        }
+        let c = |si: f64, mg: f64| comp::from_pairs([("SiO2", si), ("MgO", mg), ("FeO", 100.0 - si - mg)]);
+        let phases: Vec<Phase> = [("Olivine", c(40.0, 45.0)), ("Melt", c(55.0, 20.0))].map(|(n, comp)| Phase { name: n.into(), comp, active: true, restore: true, k_override: None }).into();
+        let spots = vec![vec![c(39.8, 45.1), c(40.2, 44.9)], (0..6).map(|k| c(54.5 + 0.2 * k as f64, 20.0)).collect()];
+        let notes = |single| run(&c(47.0, 33.0), None, &phases, &spots, &[], &Spec::default(), Mode::Dry, 7, 100, single).unwrap().notes.join(" ");
+        assert!(notes(false).contains("Few analyses: Olivine (2). ") && !notes(true).contains("Few analyses"), "{}", notes(false));
+    }
 
     /// A fitted minor-oxide row with scatter widens the intervals; without scatter it is held fixed.
     #[test]

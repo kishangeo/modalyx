@@ -267,7 +267,7 @@ pub fn melt_norms(p: &Project) -> Vec<(String, Norm)> {
     p.phases
         .iter()
         .enumerate()
-        .filter(|(j, e)| crate::qc::is_melt(&e.choice) || p.melt == Some(*j))
+        .filter(|(j, e)| (crate::qc::is_melt(&e.choice) || p.melt == Some(*j)) && crate::comp::dry_total(&e.phase.comp) > 0.0)
         .map(|(_, e)| (e.phase.name.clone(), cipw::norm(&cipw::Input::from_comp(&e.phase.comp, p.cipw_fe3))))
         .collect()
 }
@@ -325,7 +325,7 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
         line(vec![k.into(), v.clone()]);
     }
     line(vec!["Charge".into(), p.charge.geometry.label().into()]);
-    line(vec!["Loads".into(), if p.charge.loads_known { "weighed".into() } else { "solved from chemistry".into() }]);
+    line(vec!["Loads".into(), if p.charge.loads_known || p.charge.geometry.n_materials() == 1 { "weighed".into() } else { "solved from chemistry".into() }]);
     if let Some(Ok(j)) = &r.joint {
         for (k, m) in p.charge.materials.iter().take(j.s.len()).enumerate() {
             line(vec![format!("Load fraction {}", m.name), num(j.s[k]), num(j.range[k].0), num(j.range[k].1)]);
@@ -354,6 +354,12 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
         line(std::iter::once(format!("{} [{}; n={}{}]", e.phase.name, e.choice, e.spots.len(), if e.any_edited() { "; edited by hand" } else { "" }))
             .chain(e.phase.comp.iter().map(|v| num(*v)))
             .collect());
+        // Monte Carlo rests on these: with them the report can be calculated again.
+        if e.sd.is_some() {
+            line(std::iter::once(format!("1 SD of {} ({}, wt.%)", e.phase.name, if e.spots.len() < 2 { "entered" } else { "of the analyses" }))
+                .chain((0..crate::comp::N).map(|i| e.sd_of(i).map_or(String::new(), num)))
+                .collect());
+        }
     }
     if p.phases.iter().any(|e| !e.minor.is_empty()) {
         line(vec![]);
@@ -458,7 +464,7 @@ pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {
     }
     if let Some(Ok(m)) = &r.mc {
         line(vec![]);
-        line(vec![format!("Monte Carlo on {} (uncertainty of the means)", m.mode.label())]);
+        line(vec![format!("Monte Carlo on {} ({})", m.mode.label(), if p.mc_single { "one analysis per phase and draw: heterogeneity" } else { "uncertainty of the means" })]);
         line(vec!["Seed".into(), m.seed.to_string()]);
         line(vec!["Draws attempted / feasible".into(), m.attempted.to_string(), m.feasible.to_string()]);
         line(vec!["Boundary fraction".into(), num(m.boundary)]);

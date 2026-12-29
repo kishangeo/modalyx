@@ -15,8 +15,13 @@ pub struct Spot {
     pub sample: String,
     pub no: u32,
     /// Oxides in the instrument's own order and naming, wt.%, as reported.
+    /// Earlier analyses of the project with the same sample and number, so that every one has a name of its own.
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub copy: u32,
+    #[serde(deserialize_with = "or_left_out")]
     pub oxides: Vec<(String, f64)>,
     /// As-reported, unnormalised total.
+    #[serde(deserialize_with = "or_zero")]
     pub total: f64,
     pub comment: String,
     /// Stage X, Y, Z in mm when the export carries them.
@@ -38,7 +43,10 @@ pub fn beam_diameter(cnd: &str) -> Option<f64> {
 
 impl Spot {
     pub fn id(&self) -> String {
-        format!("{}/{}", self.sample, self.no)
+        match self.copy {
+            0 => format!("{}/{}", self.sample, self.no),
+            k => format!("{}/{} ({})", self.sample, self.no, k + 1),
+        }
     }
     pub fn comp(&self) -> Comp {
         comp::from_pairs(self.oxides.iter().map(|(k, v)| (k.as_str(), *v)))
@@ -53,6 +61,29 @@ impl Spot {
 fn below_detection(cell: &str) -> bool {
     let c = cell.to_lowercase().replace(['.', ' '], "");
     c.starts_with('<') || c.chars().all(|c| "-\u{2013}\u{2014}".contains(c)) || ["bdl", "bd", "dl", "lod", "nd", "tr"].contains(&c.as_str())
+}
+
+/// The label of a statistic of a worked table: "Mean", "Average (n = 5)", "Std. dev.", "2SD". "Average glass" is none:
+/// published tables give such rows as compositions.
+fn is_summary(cell: &str) -> bool {
+    const WORDS: [&str; 24] = [
+        "mean", "average", "avg", "sd", "stdev", "stddev", "stdv", "standarddeviation", "1s", "2s", "1sd", "2sd", "1\u{3c3}", "2\u{3c3}", "\u{3c3}", "1sigma", "2sigma", "\u{b1}", "min", "max", "minimum", "maximum", "median", "rsd",
+    ];
+    let c = cell.to_lowercase().replace(['.', ' ', '_', '%'], "");
+    WORDS.iter().filter_map(|w| c.strip_prefix(w)).any(|r| r.is_empty() || r.starts_with("n=") || r.strip_prefix('(').is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit() || c == ')') || r.starts_with("n=") || r.starts_with("wt")))
+}
+
+/// Null, as versions up to 0.4.29 wrote a value that was no number, is read as 0.
+fn or_zero<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(0.0))
+}
+
+fn is_first(copy: &u32) -> bool {
+    *copy == 0
+}
+
+fn or_left_out<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<(String, f64)>, D::Error> {
+    Ok(Vec::<(String, Option<f64>)>::deserialize(d)?.into_iter().filter_map(|(k, v)| Some((k, v?))).collect())
 }
 
 /// Split a line on whitespace, keeping "quoted strings" as one field.
@@ -88,17 +119,27 @@ fn fields(line: &str) -> Vec<String> {
 /// `summary.qnt` the comment and acquisition time.
 pub fn parse_qnt(elem: &str, wt: &str, stg: Option<&str>, summary: Option<&str>, source: &str) -> Vec<Spot> {
     let mut spots = vec![];
-    for (el, w) in elem.lines().zip(wt.lines()) {
-        let (e, w) = (fields(el), fields(w));
+    let wt: Vec<Vec<String>> = wt.lines().map(fields).collect();
+    for e in elem.lines().map(fields) {
+        // By point number, so that a line missing in one file does not shift the rest.
+        let Some(w) = e.first().and_then(|no| wt.iter().find(|w| w.first() == Some(no))) else { continue };
         let Some(n) = e.get(1).and_then(|v| v.parse::<usize>().ok()) else { continue };
-        if e.len() < 2 + n || w.len() < 3 + n || e[0] != w[0] {
+        if e.len() < 2 + n || w.len() < 3 + n {
             continue;
         }
-        let val = |s: &String| s.parse::<f64>().unwrap_or(f64::NAN);
+        let (mut oxides, mut unread) = (vec![], vec![]);
+        for (name, cell) in e[2..].iter().zip(&w[2..2 + n]) {
+            match comp::number(cell) {
+                Some(v) => oxides.push((name.clone(), v)),
+                None if below_detection(cell) => {}
+                None => unread.push(format!("{name} \"{cell}\"")),
+            }
+        }
         spots.push(Spot {
             no: e[0].parse().unwrap_or(0),
-            oxides: (0..n).map(|i| (e[2 + i].clone(), val(&w[2 + i]))).collect(),
-            total: val(&w[2 + n]),
+            total: comp::number(&w[2 + n]).unwrap_or_else(|| oxides.iter().map(|o| o.1).sum()),
+            oxides,
+            unread,
             source: source.to_string(),
             ..Default::default()
         });
@@ -226,12 +267,12 @@ fn column(header: &str, mass_only: bool, elements: bool) -> Col {
     let lower = header.to_ascii_lowercase();
     // Spaces do not matter: "DataSet / Point" and "Sample Name" are the same columns.
     match lower.trim_end_matches("(mass%)").replace(' ', "").as_str() {
-        "no." | "no" | "point" | "spot" | "id" | "point#" | "#" => Col::No,
-        "comment" | "phase" | "label" => Col::Comment,
-        "dataset/point" | "sample" | "samplename" | "name" => Col::Sample,
+        "no." | "no" | "point" | "spot" | "id" | "point#" | "#" | "pointno" | "pointno." | "spotno" | "spotno." | "spot#" | "analysis" | "analysisno" | "analysisno." | "analysis#" => Col::No,
+        "comment" | "comments" | "phase" | "label" | "mineral" | "note" | "notes" | "remark" | "remarks" | "description" => Col::Comment,
+        "dataset/point" | "sample" | "samplename" | "name" | "sampleid" | "sampleno" | "sampleno." | "sample#" | "run" | "runno" | "runno." | "runid" | "experiment" => Col::Sample,
         "group" => Col::Group,
         "date" | "time" | "date/time" => Col::Time,
-        "total" | "total(wt.%)" | "total(wt%)" | "totalwt.%" | "totalwt%" => Col::Total,
+        "total" | "total(wt.%)" | "total(wt%)" | "totalwt.%" | "totalwt%" | "totals" | "sum" | "sum(wt.%)" | "sum(wt%)" => Col::Total,
         "x" => Col::Stage(0),
         "y" => Col::Stage(1),
         "z" => Col::Stage(2),
@@ -346,24 +387,41 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
             continue;
         };
         // Summary rows of a worked table are not analyses.
-        if f.iter().any(|c| matches!(c.to_ascii_lowercase().as_str(), "mean" | "average" | "avg" | "sd" | "stdev" | "std" | "std dev" | "s.d." | "1s" | "2s" | "1sd" | "2sd" | "1\u{3c3}" | "2\u{3c3}" | "\u{b1}" | "min" | "max" | "minimum" | "maximum" | "median")) {
+        if f.iter().any(|c| is_summary(c)) {
             continue;
         }
         let mass_only = h.iter().any(|c| c.ends_with("(Mass%)"));
         let elements = elements_only(h);
         let mut s = Spot { group: group.clone(), sample: sample.clone(), source: source.to_string(), ..Default::default() };
         let mut xyz = [f64::NAN; 3];
+        let (mut label, mut named, mut sum) = ("", false, None);
         for (name, cell) in h.iter().zip(&f) {
             // "40.12 \u{b1} 0.05" and "40.12(5)" are the value before its uncertainty.
             let num = crate::comp::number(cell).or_else(|| crate::comp::number(cell.split(['\u{b1}', '(']).next()?));
             match column(name, mass_only, elements) {
-                Col::No => s.no = cell.parse().unwrap_or(spots.len() as u32 + 1),
-                Col::Comment => s.comment = cell.clone(),
-                Col::Sample if !cell.is_empty() => s.sample = cell.clone(),
+                // A point called "ol-3a" keeps its name as the comment, below.
+                Col::No => match cell.parse() {
+                    Ok(n) => (s.no, label) = (n, ""),
+                    Err(_) if s.no == 0 => label = cell,
+                    Err(_) => {}
+                },
+                // Phase and Comment may stand in two columns.
+                Col::Comment if cell.is_empty() || s.comment.split("; ").any(|c| c == cell) => {}
+                Col::Comment => s.comment = if s.comment.is_empty() { cell.clone() } else { format!("{}; {cell}", s.comment) },
+                // A column called Sample counts before one called Run, Experiment or Name.
+                Col::Sample if !cell.is_empty() => {
+                    let first = ["sample", "dataset"].iter().any(|w| name.to_ascii_lowercase().starts_with(w));
+                    if first || !named {
+                        s.sample = cell.clone();
+                    }
+                    named |= first;
+                }
                 Col::Group if !cell.is_empty() => s.group = cell.clone(),
                 // Date and time may stand in two columns.
                 Col::Time => s.time = format!("{} {cell}", s.time).trim().to_string(),
-                Col::Total => s.total = num.unwrap_or(f64::NAN),
+                // Tables with a formula beside the oxides have a second total or sum, of the cations.
+                Col::Total if name.to_ascii_lowercase().starts_with("sum") => sum = sum.or(num),
+                Col::Total if s.total == 0.0 || s.total.is_nan() => s.total = num.unwrap_or(f64::NAN),
                 Col::Stage(k) => xyz[k] = num.unwrap_or(f64::NAN),
                 Col::Beam => s.beam_um = num.filter(|d| *d > 0.0),
                 Col::Oxide(a, k) => {
@@ -373,7 +431,7 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
                         s.unread.push(format!("{a} \"{cell}\""));
                     }
                 }
-                Col::Sample | Col::Group | Col::Ignored => {}
+                Col::Sample | Col::Group | Col::Total | Col::Ignored => {}
             }
         }
         // Databases give total iron beside FeO and Fe2O3: it counts once.
@@ -382,11 +440,19 @@ pub fn parse_table(text: &str, source: &str) -> Vec<Spot> {
         if s.oxides.len() < 3 {
             continue;
         }
+        // "Std" is the standard deviation in one table and a standard in another: the sum of the row tells.
+        if f.iter().any(|c| c.eq_ignore_ascii_case("std")) && s.oxides.iter().map(|o| o.1).sum::<f64>() < 40.0 {
+            continue;
+        }
         if s.no == 0 {
             s.no = spots.len() as u32 + 1;
         }
+        if s.comment.is_empty() && label != s.sample {
+            s.comment = label.to_string();
+        }
         if !s.total.is_finite() || s.total == 0.0 {
-            s.total = s.oxides.iter().map(|(_, v)| v).sum();
+            let all: f64 = s.oxides.iter().map(|(_, v)| v).sum();
+            s.total = sum.filter(|t| (t - all).abs() < 0.3 * all).unwrap_or(all);
         }
         if xyz.iter().all(|v| v.is_finite()) {
             s.stage = Some(xyz);
@@ -426,6 +492,42 @@ mod tests {
         assert_eq!(s[0].comment, "cpx core");
         assert_eq!(s[0].time, "2024/02/10 04:40:23");
         assert_eq!(s[1].comp()[crate::comp::FE], 2.436);
+    }
+
+    /// A cell without a number must not make a project that cannot be opened again (JSON has no NaN).
+    #[test]
+    fn unreadable_cells_of_a_session_survive_saving() {
+        let elem = " 1 3 FeO MgO SiO2\n 2 3 FeO MgO SiO2\n 3 3 FeO MgO SiO2\n";
+        // The line of point 2 is missing: point 3 keeps its own values.
+        let s = parse_qnt(elem, " 1 3 ***** 45.0 40.0 *****\n 3 3 9.0 46.0 41.0 96.0\n", None, None, "t");
+        assert_eq!(s.iter().map(|s| (s.no, s.total, s.unread.len())).collect::<Vec<_>>(), [(1, 85.0, 1), (3, 96.0, 0)]);
+        let back: Vec<Spot> = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back[0].oxides, s[0].oxides);
+        // Projects saved with such a value by earlier versions open too.
+        let old = r#"{"group":"","sample":"A","no":1,"oxides":[["FeO",null],["MgO",45.0]],"total":null,"comment":"","stage":null,"time":"","source":""}"#;
+        let old: Spot = serde_json::from_str(old).unwrap();
+        assert_eq!((old.oxides.len(), old.total), (1, 0.0));
+    }
+
+    #[test]
+    fn labels_statistics_and_standards_of_a_table() {
+        let t = "Analysis,Phase,Comment,SiO2,MgO,FeO,Sum\nol-3a,,,40,45,15,100\n7,Olivine,rim,40,45,15,100\nAverage (n = 2),,,40,45,15,100\nStd. dev.,,,0.1,0.2,0.1,\nStd,,,0.1,0.2,0.1,\n9,std,,41,49,10,100\nAverage glass,,,50,8,10,68\n";
+        let s = parse_table(t, "t");
+        assert_eq!(s.iter().map(|s| (s.no, s.comment.as_str(), s.total)).collect::<Vec<_>>(), [(1, "ol-3a", 100.0), (7, "Olivine; rim", 100.0), (9, "std", 100.0), (4, "Average glass", 68.0)]);
+        for (c, want) in [("Mean", true), ("2\u{3c3}", true), ("s.d.", true), ("Mean (5)", true), ("Max", true), ("Maxwell 3", false), ("Minas", false), ("sd-12", false), ("", false)] {
+            assert_eq!(is_summary(c), want, "{c}");
+        }
+    }
+
+    #[test]
+    fn cation_sums_and_run_columns_do_not_take_over() {
+        let one = |t: &str| parse_table(t, "t").remove(0);
+        let s = one("Sample,Run,SiO2,MgO,FeO,Total,Si,Mg,Sum\nA,R7,40,45,14,99.5,1.0,2.0,3.0\n");
+        assert_eq!((s.sample.as_str(), s.total), ("A", 99.5));
+        let s = one("Run,Sample,SiO2,MgO,FeO,Sum\nR7,A,40,45,14,3.0\n");
+        assert_eq!((s.sample.as_str(), s.total), ("A", 99.0));
+        let s = one("Run,SiO2,MgO,FeO,Sum\nR7,40,45,14,99.2\n");
+        assert_eq!((s.sample.as_str(), s.total), ("R7", 99.2));
     }
 
     #[test]

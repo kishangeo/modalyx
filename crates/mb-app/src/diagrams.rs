@@ -176,7 +176,7 @@ impl Diagram {
         names.extend(self.bulk.iter().map(|b| format!("starting bulk: {}", self.field_of(b))));
         ui.label(theme::sci(ui, &format!("{} {}.", self.note, names.join("; "))));
         let closed = |f: &[[f64; 2]]| f.iter().chain(f.first()).copied().collect::<Vec<_>>();
-        let mut plot = Plot::new(self.id).height(if self.ternary { 300.0 } else { 320.0 }).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false)
+        let mut plot = Plot::new(self.id).custom_x_axes(crate::charts::x_axes()).height(if self.ternary { 300.0 } else { 320.0 }).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false)
             // As in the saved figure: grid lines would hide the field boundaries.
             .show_grid(false);
         // Hovering a point names it with its own numbers; plane coordinates of a ternary mean nothing.
@@ -273,7 +273,9 @@ fn diagrams(p: &Project) -> Vec<Diagram> {
         (spots, means)
     };
     let (spots, means) = pick(&|c| mb_core::qc::is_melt(c) && c != "Carbonate melt", &|c| tas(c).map(|xy| (xy.to_vec(), xy, None)));
-    let bulk = p.charge.bulk().ok().and_then(|(b, _)| tas(&b)).map(|xy| Pt { phase: "charge".into(), id: "starting bulk".into(), vals: xy.to_vec(), xy, outside: None });
+    // Loads solved from the chemistry have no weighed bulk: the masses on the form mean nothing then.
+    let weighed = p.charge.loads_known || p.charge.geometry.n_materials() == 1;
+    let bulk = p.charge.bulk().ok().filter(|_| weighed).and_then(|(b, _)| tas(&b)).map(|xy| Pt { phase: "charge".into(), id: "starting bulk".into(), vals: xy.to_vec(), xy, outside: None });
     if !means.is_empty() {
         out.push(Diagram {
             id: "tas_diagram",
@@ -384,6 +386,10 @@ mod tests {
         let ex = diagrams(&app.doc.project);
         let bulk = ex.iter().find(|d| d.id == "tas_diagram").and_then(|d| d.bulk.as_ref()).expect("starting bulk on TAS");
         assert!(ex[0].csv().contains("charge,starting bulk,") && ex[0].svg().contains(">starting bulk<"), "{:?}", bulk.vals);
+        // Loads solved from the chemistry: no diamond at the masses left on the form.
+        app.doc.project.charge.geometry = mb_core::charge::Geometry::ALL.into_iter().find(|g| g.n_materials() > 1).unwrap();
+        app.doc.project.charge.loads_known = false;
+        assert!(diagrams(&app.doc.project).iter().all(|d| d.bulk.is_none()));
         // A melt composition reaches the diagram volatile-free.
         let melt = comp::from_pairs([("SiO2", 47.0), ("Na2O", 2.0), ("K2O", 0.5), ("MgO", 45.5), ("H2O", 5.0)]);
         let p = tas(&melt).unwrap();

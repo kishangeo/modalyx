@@ -162,6 +162,10 @@ pub(crate) const GRID: std::ops::RangeInclusive<f32> = 8.0..=900.0;
 /// Tick labels with the decimals of the labelled step, so an axis reads 19.8, 20.0 and not 19.8, 20.
 pub(crate) fn nice_tick(mark: egui_plot::GridMark, range: &std::ops::RangeInclusive<f64>) -> String {
     let s = nice_steps(egui_plot::GridInput { bounds: (*range.start(), *range.end()), base_step_size: 0.0 })[1];
+    // The fine lines between carry no number.
+    if mark.step_size < 0.9 * s {
+        return String::new();
+    }
     format!("{:.*}", (-(s.log10() + 1e-9).floor()).max(0.0) as usize, mark.value)
 }
 
@@ -175,9 +179,15 @@ pub(crate) fn fits(taken: &mut Vec<egui::Rect>, at: egui::Pos2, text: &str) -> b
     free
 }
 
+/// The x axis of every chart. The library leaves out numbers whose steps are closer than 60 points, which empties
+/// the axis of a chart in a narrow column; numbers that would touch are still left out.
+pub(crate) fn x_axes() -> Vec<egui_plot::AxisHints<'static>> {
+    vec![egui_plot::AxisHints::new_x().label_spacing(30.0..=31.0)]
+}
+
 /// A plot that leaves the mouse wheel to the page.
 fn plot(id: &str, height: f32) -> Plot<'_> {
-    Plot::new(id).height(height).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false).show_x(false).grid_spacing(GRID)
+    Plot::new(id).custom_x_axes(x_axes()).height(height).allow_scroll(false).allow_zoom(false).allow_drag(false).allow_boxed_zoom(false).show_x(false).grid_spacing(GRID)
 }
 
 /// Calculated minus loaded, per oxide: which oxide carries the misfit. Fe is not fitted, so its bar is the deficit.
@@ -311,8 +321,8 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
     if np > 1 && pair.0 == pair.1 {
         *pair = (0, 1);
     }
-    // Beside each other, or one below the other on a phone.
-    let n = if theme::narrow(ui) { 1 } else { 2 };
+    // Beside each other, or one below the other in a narrow window: the two lists above the right chart need the room.
+    let n = if ui.available_width() < 720.0 { 1 } else { 2 };
     ui.columns(n, |col| {
         col[0].label(RichText::new("Fe deficit over the draws (%). Solid line: median. Dashed lines: 2.5 % and 97.5 %.").size(13.0).color(c.weak));
         theme::ink(&mut col[0], |ui| plot("mc fe", 200.0).x_grid_spacer(egui_plot::uniform_grid_spacer(nice_steps)).x_axis_formatter(nice_tick).show(ui, |pu| {
@@ -377,6 +387,12 @@ pub fn monte_carlo(ui: &mut egui::Ui, m: &McOut, pair: &mut (usize, usize), out:
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_main_steps_are_numbered() {
+        let mark = |step_size| super::nice_tick(egui_plot::GridMark { value: 25.4, step_size }, &(25.2..=25.7));
+        assert_eq!((mark(0.1), mark(0.02)), ("25.4".to_string(), String::new()));
+    }
+
     #[test]
     fn olivine_in_equilibrium_with_a_melt_of_mg_number_60() {
         // K_D 0.30: (Fe/Mg)ol = 0.3 x 40/60 = 0.2, so Mg# ol = 1 / 1.2.

@@ -108,7 +108,8 @@ fn total_window(choice: &str) -> (f64, f64) {
 /// "Silicate glass/melt" when no mineral fits both chemistry and formula.
 /// The phase an operator wrote in a point's comment ("ol", "cpx core", "glass", "ol rim?"), when it is one of
 /// the choices of `qc::CHOICES`. The first word that names one counts, with or without a number after it
-/// ("ol1", "cpx2"). The operator saw the texture; the chemistry cannot always separate glass from amphibole or mica.
+/// ("ol1", "cpx2"). "sp" (also spot) and "cal" (also calibration) are left to the chemistry.
+/// The operator saw the texture; the chemistry cannot always separate glass from amphibole or mica.
 pub fn from_comment(comment: &str) -> Option<&'static str> {
     comment.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).find_map(|w| {
         Some(match w.trim_end_matches(|c: char| c.is_ascii_digit()) {
@@ -119,7 +120,7 @@ pub fn from_comment(comment: &str) -> Option<&'static str> {
             "grt" | "gt" | "garnet" => "Garnet",
             "pl" | "plag" | "plagioclase" => "Plagioclase",
             "kfs" | "afs" | "sanidine" => "Alkali feldspar",
-            "sp" | "spl" | "spinel" => "Mg-Al spinel",
+            "spl" | "spinel" => "Mg-Al spinel",
             "chr" | "chromite" => "Chromite/Cr-spinel",
             "mt" | "mag" | "magnetite" => "Magnetite series",
             "ilm" | "ilmenite" => "Ilmenite",
@@ -128,7 +129,7 @@ pub fn from_comment(comment: &str) -> Option<&'static str> {
             "amp" | "amph" | "hbl" | "amphibole" | "hornblende" => "Amphibole",
             "bt" | "bio" | "biotite" | "phl" | "phlogopite" => "Biotite group",
             "ap" | "apatite" => "Apatite",
-            "cal" | "calcite" => "Calcite",
+            "calcite" => "Calcite",
             "std" | "standard" => crate::qc::STANDARD,
             _ => return None,
         })
@@ -230,7 +231,7 @@ mod tests {
             assert_eq!(from_comment(c), want, "{c}");
         }
         // Every name is one of the choices.
-        for c in ["gl", "ol", "opx", "cpx", "grt", "pl", "kfs", "sp", "chr", "mt", "ilm", "rt", "qz", "amp", "bt", "ap", "cal", "std"] {
+        for c in ["gl", "ol", "opx", "cpx", "grt", "pl", "kfs", "spl", "chr", "mt", "ilm", "rt", "qz", "amp", "bt", "ap", "calcite", "std"] {
             let n = from_comment(c).unwrap();
             assert!(crate::qc::CHOICES.iter().any(|(k, _)| *k == n), "{n}");
         }

@@ -87,6 +87,17 @@ fn auto_levels(rgba: &[u8]) -> (f32, f32) {
     (-128.0 - (lo - 128.0) * contrast, contrast)
 }
 
+/// A picture larger than the graphics card takes (stitched mosaics), reduced to fit: drawing it whole would end the program.
+fn shrink((size, rgba): ([usize; 2], Vec<u8>), max: usize) -> ([usize; 2], Vec<u8>) {
+    let long = size[0].max(size[1]);
+    if long <= max {
+        return (size, rgba);
+    }
+    let new = size.map(|n| (n * max / long).max(1));
+    let Some(im) = image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, rgba) else { return ([1, 1], vec![0; 4]) };
+    (new, image::imageops::thumbnail(&im, new[0] as u32, new[1] as u32).into_raw())
+}
+
 fn texture(ctx: &egui::Context, path: &str, size: [usize; 2], rgba: &[u8], bright: f32, contrast: f32) -> egui::TextureHandle {
     ctx.load_texture(path, egui::ColorImage::from_rgba_unmultiplied(size, &levels(rgba, bright, contrast)), egui::TextureOptions::LINEAR)
 }
@@ -188,7 +199,7 @@ fn inside(poly: &[egui::Vec2], p: egui::Vec2) -> bool {
 }
 
 fn length_label(um: f64) -> String {
-    if um >= 1000.0 { format!("{:.3} mm", um / 1000.0) } else { format!("{um:.1} \u{b5}m") }
+    if !(um > 0.0) { "no scale".into() } else if um >= 1000.0 { format!("{:.3} mm", um / 1000.0) } else { format!("{um:.1} \u{b5}m") }
 }
 
 /// Uncompressed 8-bit palette or greyscale TIFF (first image only) to RGBA.
@@ -295,8 +306,8 @@ fn um_per_pixel(im: &Image, picture_width: f64) -> f64 {
 /// The picture with everything the viewer draws on it, as a drawing: the photo (with the display levels),
 /// analysis points and numbers, scale bar, measured distances and a legend strip under the photo.
 /// Vector marks stay sharp at any size; the photo keeps its own pixels. With `by_phase` the marks take the
-/// colour of their phase, as on screen, and the legend names the phases.
-fn annotated(doc: &Doc, im: &Image, size: [usize; 2], mut rgba: Vec<u8>, linked_only: bool, by_phase: bool) -> Result<String, String> {
+/// colour of their phase, as on screen, and the legend names the phases. `shrunk`: file pixels per pixel of `rgba`.
+fn annotated(doc: &Doc, im: &Image, size: [usize; 2], mut rgba: Vec<u8>, shrunk: f32, linked_only: bool, by_phase: bool) -> Result<String, String> {
     use std::fmt::Write as _;
     // The calibrated frame only: the instrument's label bar under some photos would repeat the scale bar.
     let rows = ((size[0] as f64 * im.full[1] / im.full[0]).round() as usize).min(size[1]);
@@ -377,6 +388,7 @@ fn annotated(doc: &Doc, im: &Image, size: [usize; 2], mut rgba: Vec<u8>, linked_
         }
         let _ = write!(s, "<text x=\"{:.1}\" y=\"{:.1}\" {font} font-size=\"{:.1}\" font-weight=\"bold\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"{:.2}\" stroke-linejoin=\"round\" paint-order=\"stroke\" text-anchor=\"middle\">{}</text>", x + bar / 2.0, y - 11.0 * u, 18.0 * u, 3.2 * u, svg::esc(&label));
         for (k, r) in doc.rulers.iter().filter(|r| r.image == im.name).enumerate() {
+            let r = Ruler { image: String::new(), a: r.a.map(|v| v / shrunk), b: r.b.map(|v| v / shrunk) };
             let len = ((r.b[0] - r.a[0]).hypot(r.b[1] - r.a[1])) as f64 * um;
             for (col, wd) in [("#000000", 5.0), ("#ffffff", 2.4)] {
                 let _ = write!(s, "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\"/>", r.a[0], r.a[1], r.b[0], r.b[1], wd * u);
@@ -449,7 +461,7 @@ impl App {
             // A wrapping row must not part a word from its box or buttons.
             let together = |ui: &mut egui::Ui, width: f32| if ui.available_size_before_wrap().x < width { ui.end_row() };
             together(ui, 260.0);
-            crate::theme::slider(ui, &mut self.zoom, 0.2..=4.0, false, Some(2));
+            crate::theme::slider(ui, &mut self.zoom, 0.02..=4.0, false, Some(2));
             ui.label("zoom");
             if ui.button("fit").on_hover_text("Show the whole image.").clicked() {
                 self.fit = true;
@@ -565,7 +577,7 @@ impl App {
                 if ui.button(label).on_hover_text("The whole image as shown here, whatever the zoom, without the instrument's label bar: points and numbers, scale bar, measured distances and a legend. SVG keeps the marks as vectors over the photo; PNG has at least the photo's own resolution and prints 180 mm wide at 300 dpi or better.").clicked() {
                     let im = &self.doc.images[self.img];
                     let stem = crate::file_name(&im.name).rsplit_once('.').map_or(crate::file_name(&im.name), |x| x.0).to_string();
-                    match self.pix.as_ref().ok_or("The picture is not loaded.".to_string()).and_then(|(size, rgba)| annotated(&self.doc, im, *size, levels(rgba, self.bright, self.contrast), self.linked_only, self.by_phase)) {
+                    match self.pix.as_ref().ok_or("The picture is not loaded.".to_string()).and_then(|(size, rgba)| annotated(&self.doc, im, *size, levels(rgba, self.bright, self.contrast), self.shrunk, self.linked_only, self.by_phase)) {
                         Ok(drawing) if vector => self.export = Some(charts::Export::Data(format!("{stem}_annotated.svg"), drawing)),
                         Ok(drawing) => {
                             // A journal page is 180 mm wide: 2126 pixels at 300 dpi.
@@ -664,7 +676,12 @@ impl App {
             ui.colored_label(warn, "Rotated scan: if the points sit turned about the centre (in the resin, off their grains), choose rotation \"not applied\" above.");
         }
         if self.tex.as_ref().map(|t| t.0.as_str()) != Some(im.path.as_str()) {
-            let loaded = load(&im.path);
+            let loaded = load(&im.path).map(|p| {
+                let long = p.0[0].max(p.0[1]);
+                let p = shrink(p, ui.input(|i| i.max_texture_side));
+                self.shrunk = long as f32 / p.0[0].max(p.0[1]).max(1) as f32;
+                p
+            });
             self.tex = Some((im.path.clone(), loaded.as_ref().map(|(size, rgba)| texture(ui.ctx(), &im.path, *size, rgba, self.bright, self.contrast)).map_err(|e| e.clone())));
             self.pix = loaded.ok();
             self.fit = true;
@@ -839,11 +856,12 @@ impl App {
         };
         if self.fit {
             let (room, size) = (ui.available_size(), tex.size_vec2());
-            self.zoom = (room.x / size.x).min(room.y / size.y).clamp(0.2, 4.0);
+            self.zoom = (room.x / size.x).min(room.y / size.y).clamp(0.02, 4.0);
             self.fit = false;
         }
-        let (tool, zoom) = (self.tool, self.zoom);
-        let tex_w = tex.size_vec2().x as f64;
+        // Lasso and distances are kept in pixels of the picture file, whatever this graphics card shows of it.
+        let (tool, zoom, px) = (self.tool, self.zoom, self.zoom / self.shrunk);
+        let file_w = (tex.size_vec2().x * self.shrunk) as f64;
         // With a tool in hand a drag draws; it must not pan the image.
         egui::ScrollArea::both().drag_to_scroll(tool == 0).show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(tex.size_vec2() * zoom, if tool == 0 { egui::Sense::click() } else { egui::Sense::click_and_drag() });
@@ -905,8 +923,8 @@ impl App {
                 painter.line_segment([a, a + egui::vec2(w, 0.0)], egui::Stroke::new(3.0_f32, egui::Color32::WHITE));
                 painter.text(a + egui::vec2(w / 2.0, -4.0), egui::Align2::CENTER_BOTTOM, label, egui::FontId::proportional(13.0), egui::Color32::WHITE);
             }
-            let to_img = |p: egui::Pos2| (p - rect.min) / zoom;
-            let to_screen = |v: egui::Vec2| rect.min + v * zoom;
+            let to_img = |p: egui::Pos2| (p - rect.min) / px;
+            let to_screen = |v: egui::Vec2| rect.min + v * px;
             let moving = tool != 0 && (resp.drag_started() || resp.dragged() || resp.drag_stopped());
             if let Some(p) = resp.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.latest_pos())).filter(|_| moving) {
                 let p = to_img(p);
@@ -950,7 +968,7 @@ impl App {
             }
             for (k, r) in self.doc.rulers.iter().filter(|r| r.image == im.name).enumerate() {
                 let (a, b) = (egui::Vec2::from(r.a), egui::Vec2::from(r.b));
-                let um = (b - a).length() as f64 * um_per_pixel(im, tex_w);
+                let um = (b - a).length() as f64 * um_per_pixel(im, file_w);
                 let (a, b) = (to_screen(a), to_screen(b));
                 painter.line_segment([a, b], egui::Stroke::new(4.0_f32, egui::Color32::from_black_alpha(170)));
                 painter.line_segment([a, b], egui::Stroke::new(2.0_f32, egui::Color32::WHITE));
@@ -1056,6 +1074,12 @@ mod tests {
         drag(&ctx, &mut app, &[(100.0, 500.0), (200.0, 500.0), (300.0, 500.0)]);
         let r = app.doc.rulers.last().expect("ruler").clone();
         assert!(((r.b[0] - r.a[0]) - 200.0 / app.zoom).abs() < 0.5 && (r.b[1] - r.a[1]).abs() < 1e-3);
+        // The same drag on a picture shown at half its size covers twice the file's pixels.
+        app.shrunk = 2.0;
+        drag(&ctx, &mut app, &[(100.0, 500.0), (200.0, 500.0), (300.0, 500.0)]);
+        let half = app.doc.rulers.pop().expect("ruler");
+        assert!(((half.b[0] - half.a[0]) - 400.0 / app.zoom).abs() < 1.0);
+        app.shrunk = 1.0;
         // Three are kept per image: the fourth replaces the first.
         for y in [520.0, 540.0, 560.0] {
             drag(&ctx, &mut app, &[(100.0, y), (150.0, y), (200.0, y)]);
@@ -1067,19 +1091,23 @@ mod tests {
         let (size, rgba) = app.pix.clone().expect("picture");
         let n = visible(&app.doc, &im, false, None).len();
         assert!(n > 0);
-        let s = annotated(&app.doc, &im, size, rgba.clone(), false, false).unwrap();
+        let s = annotated(&app.doc, &im, size, rgba.clone(), 1.0, false, false).unwrap();
         assert!(s.contains("data:image/png;base64,iVBOR") && s.contains("\u{b5}m") && s.contains(">3: "));
         // A number per point, the scale bar and three distances have the dark edge.
         assert_eq!(s.matches("paint-order").count(), n + 4);
+        // Of a picture reduced to half, the ruler ends lie at half their file pixels.
+        let end = |k: f32| format!("x1=\"{:.1}\"", app.doc.rulers[0].a[0] / k);
+        let reduced = annotated(&app.doc, &im, size, rgba.clone(), 2.0, false, false).unwrap();
+        assert!(s.contains(&end(1.0)) && reduced.contains(&end(2.0)) && !reduced.contains(&end(1.0)));
         // The beam circle is to scale: a 100 um beam is as wide as 100 um on the picture, and the legend names it.
         app.doc.beam_um = 100.0;
-        let b = annotated(&app.doc, &im, size, rgba.clone(), false, false).unwrap();
+        let b = annotated(&app.doc, &im, size, rgba.clone(), 1.0, false, false).unwrap();
         let r = 50.0 / um_per_pixel(&im, size[0] as f64);
         assert!(b.contains(&format!("r=\"{r:.1}\"")) && b.contains("beam diameter 100 \u{b5}m"), "{r}");
         app.doc.beam_um = 0.0;
         // Coloured by phase: the legend names the phase of a point on the picture.
         let first = &app.doc.spots[visible(&app.doc, &im, false, None)[0].0].phase;
-        let t = annotated(&app.doc, &im, size, rgba.clone(), false, true).unwrap();
+        let t = annotated(&app.doc, &im, size, rgba.clone(), 1.0, false, true).unwrap();
         assert!(t.contains(&format!(">{}</text>", svg::esc(first))) && !s.contains(&format!(">{}</text>", svg::esc(first))), "{first}");
         let png = svg::png(&s, 1.0, Some(180.0)).unwrap();
         let out = image::load_from_memory(&png).unwrap();
@@ -1122,6 +1150,10 @@ mod tests {
 
     #[test]
     fn levels_and_scale_bar() {
+        let (size, rgba) = shrink(([400, 100], vec![90; 160_000]), 100);
+        assert!(size == [100, 25] && rgba.len() == 10_000 && rgba.iter().all(|v| *v == 90));
+        assert_eq!(shrink(([2, 1], vec![7; 8]), 100).0, [2, 1]);
+        assert_eq!(length_label(0.0), "no scale");
         // Unchanged at brightness 0 and contrast 1; alpha is never touched.
         assert_eq!(levels(&[10, 128, 250, 77], 0.0, 1.0), vec![10, 128, 250, 77]);
         assert_eq!(levels(&[100, 128, 156, 9], 0.0, 2.0), vec![72, 128, 184, 9]);

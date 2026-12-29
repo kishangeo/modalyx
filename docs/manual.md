@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.29_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.30_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -193,7 +193,7 @@ The header row must contain a SiO2 column. Capitals (SIO2(WT%)) do not matter. A
 
 A table of element wt.% instead of oxides is converted to oxides, all Fe as FeO (SiO2 = 2.1393 Si, Al2O3 = 1.8894 Al, FeO = 1.2865 Fe, MgO = 1.6583 Mg, CaO = 1.3992 Ca, Na2O = 1.3480 Na, K2O = 1.2046 K, and the same for Ti, Cr, Mn, P, Ni, Ba, Sr); its columns must carry a weight unit (Si wt%, Si(Mass%)), because a bare Si may hold atom % or cations per formula unit, and the O column is left out. Element columns beside oxide columns are not read, so that nothing counts twice. Check the factors in the list of columns before the import. A sheet may hold several blocks, each under its own header row. Rows labelled Mean, Average, SD, Min, Max or Median are skipped, and so is any row with fewer than three oxide values, so a worked table with its statistics can be opened as it is.
 
-Before anything is imported, the window Check the columns before import lists each column of the file that is read and what it is read as, for example SiO2 wt% as SiO2 (wt.%) or Point# as the point number. Below the list it names the columns that are not read, says how iron is treated when the file gives Fe2O3, and says when the total is summed because the file has no Total column. Stage positions are in mm; when the file holds values above 1000 they are taken as micrometres. The number of analyses and the first analysis with its total are shown at the top. A cell that holds text instead of a number (n.a., #VALUE!) counts as 0 when other rows have a number for that oxide: the window names such cells in amber, and their analyses are marked to review, with "no number" in the Outlier / formula column. Marks for below detection (bdl, n.d., a dash, <0.02) are zeros without a warning. Import adds the analyses; Cancel leaves the project as it was. With several files chosen, the window comes up once for each.
+Before anything is imported, the window Check the columns before import (Enter imports, Esc cancels) lists each column of the file that is read and what it is read as, for example SiO2 wt% as SiO2 (wt.%) or Point# as the point number. Below the list it names the columns that are not read, says how iron is treated when the file gives Fe2O3, and says when the total is summed because the file has no Total column. Stage positions are in mm; when the file holds values above 1000 they are taken as micrometres. The number of analyses and the first analysis with its total are shown at the top. A cell that holds text instead of a number (n.a., #VALUE!) counts as 0 when other rows have a number for that oxide: the window names such cells in amber, and their analyses are marked to review, with "no number" in the Outlier / formula column. Marks for below detection (bdl, n.d., a dash, <0.02) are zeros without a warning. Import adds the analyses; Cancel leaves the project as it was. With several files chosen, the window comes up once for each.
 
 ![The columns of a table, checked before the import](img/24-import-preview.png)
 
@@ -201,13 +201,15 @@ Only oxide columns are read as analyses: a formula such as SiO2 or Al2O3, with o
 
 | Column name | Meaning |
 |---|---|
-| No., Point, Point#, Spot or ID | The point number. |
-| Sample, Sample name, Name or DataSet/Point | The sample name. |
+| No., Point, Point#, Point no., Spot, Spot no., Analysis or ID | The point number. A name instead of a number, such as ol-3a, becomes the comment when the row has no other. Where numbers start again for each mineral, the second R10/1 is named R10/1 (2). |
+| Sample, Sample name, Sample no., Sample ID, Name, Run, Run no., Experiment or DataSet/Point | The sample name. With several of them, the one called Sample counts. |
 | Group | The group. |
 | Date or Time | When the point was measured. |
-| Comment, Phase or Label | A free comment. |
-| Total | The total as reported. When it is missing, the oxides are summed. |
+| Comment, Phase, Mineral, Label, Notes, Remarks or Description | A free comment. Several of them are joined. |
+| Total or Sum | The total as reported. A Sum far from the sum of the oxides (cations per formula unit) is not used. When it is missing, the oxides are summed. |
 | X, Y, Z | The stage position in mm. |
+
+Rows that hold a statistic (Mean, Average (n = 5), Std. dev., 1SD, Min, Max, Median) are not imported. A row called Average glass is: papers give compositions that way.
 
 Iron may be given as FeO, FeOT or Fe2O3; it is carried once as total FeO (Fe2O3 is multiplied by 0.89981). Do not give both FeO and FeOT for the same analysis. Oxides outside the fourteen components of the balance, such as NiO, ZnO or V2O3, are summed into Other for the balance; their own means are still reported for each phase (Minor analytes, section 7). Any of them can be given a balance row of its own (Minor oxides on their own rows, section 8).
 
@@ -433,7 +435,7 @@ Read it with care. Melts are left out, because quench crystals are finer than th
 | Control | What it does |
 |---|---|
 | Image list | Chooses the image. Each entry shows the magnification and how many points are linked or in the field. |
-| zoom and fit | Enlarges or reduces the picture; fit shows the whole image again. Scroll to move around an enlarged image. |
+| zoom and fit | Enlarges or reduces the picture; fit shows the whole image again. A picture with more pixels than the graphics card takes is shown reduced. Scroll to move around an enlarged image. |
 | mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
 | rotation: as recorded, reversed, not applied | Shown for rotated scans. Some sessions record a scan rotation that the microscope did not apply; Modalyx finds these itself (see the note below) and sets not applied for them. Change the setting only when the points of a rotated image still sit turned about its centre, for example in the resin beside the charge. The choice is made for every image of the same day with the same recorded rotation, and is kept. |
 | linked points only | Ticked at the start. Shows the points that the image's position file names, and hides the yellow and grey ones. An image with no linked points (an overview, say) shows the points of its own session that fall in its field and that no other image names, and a note beside the box says so: a point that the position files place on another image is not drawn on a picture that has nothing to do with it. Untick it to see every analysis whose stage position falls in the field, other sessions included. |
@@ -527,7 +529,7 @@ Below the table, Classification diagrams shows up to three diagrams, each with t
 - Pyroxene quadrilateral, for orthopyroxene and clinopyroxene: Wo, En and Fs from Ca, Mg and Fe + Mn in mol%, with the fields of Morimoto (1988). All iron is counted, as Morimoto does.
 - Feldspar ternary, for plagioclase and alkali feldspar: An, Ab and Or from Ca, Na and K, with the names of Deer, Howie and Zussman (1992).
 
-When the charge is weighed in on the Charge page, the starting material is a diamond on TAS, so the melt can be read against what was loaded. A composition on a field boundary, or an end-member such as pure diopside or Or 100, takes the name of the field it touches.
+When the charge is weighed in on the Charge page, the starting material is a diamond on TAS, so the melt can be read against what was loaded. It is left out when the loads are solved from the chemistry. A composition on a field boundary, or an end-member such as pure diopside or Or 100, takes the name of the field it touches.
 
 The pyroxene fields apply to Ca-Mg-Fe pyroxenes only. A pyroxene with Q/(Q + J) below 0.8 (Q = Ca + Mg + Fe, J = 2 Na; Morimoto, 1988), such as omphacite or aegirine-augite, is still plotted but reported as Na-rich, outside the fields, not given a quadrilateral name.
 
@@ -769,6 +771,18 @@ The table gives the median, the 68 % interval and the 95 % interval of each mode
 
 The intervals describe the uncertainty of the phase means. When uncertainties of the starting compositions or of the weighing are entered on the Charge page (section 8), every draw also gets its own starting bulk, and the intervals include those errors; otherwise the starting composition is held fixed, and a note says so. A phase with a single analysis is held fixed and is named in a note.
 
+Few analyses make the intervals too narrow, not too wide. Resampling can only repeat the values that were measured, and two or three points rarely show the full scatter. In a test on synthetic data, the 95 % interval for the mean of one oxide held the true value as often as this:
+
+| Analyses of the phase | Share of the 95 % intervals that hold the true mean |
+|---|---|
+| 2 | about 50 % |
+| 3 | about 70 % |
+| 4 | about 80 % |
+| 6 | about 85 % |
+| 10 | about 90 % |
+
+A note under the table names every phase with fewer than five analyses. Measure more points on such a phase, or report its intervals as a lower limit.
+
 The calculation needs something to vary: a phase with two or more analyses or an entered standard deviation, or an uncertainty of the starting composition.
 
 Two charts under the table show the draws themselves.
@@ -920,10 +934,10 @@ Under the table, the chart plots any column against the order in the table, agai
 | Axis | Unit | Also understood |
 |---|---|---|
 | Temperature | degrees C | K |
-| Pressure | GPa | kbar, MPa, bar, atm |
+| Pressure | GPa | kbar, MPa, kPa, bar, mbar, atm |
 | Duration | hours | min, s, d, weeks |
 
-So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. The first number counts and the first word after it is the unit: 15 ± 0.5 kbar is 1.5. A number without a unit is taken as already in the unit of the axis. Runs without a number there are left out, and a line says how many. The CSV table carries the converted values beside the text.
+So 1523 K is plotted at 1249.85, 15 kbar at 1.5 and 90 min at 1.5. The first number counts and the first word after it is the unit: 15 ± 0.5 kbar is 1.5. 1e-4 GPa and 1 250 °C are read as well, and 2 h 30 min is 2.5 h; a power written out, such as 10^-4 GPa, is not read. A number without a unit is taken as already in the unit of the axis. Runs without a number there are left out, and a line says how many. The CSV table carries the converted values beside the text.
 
 Runs with both a temperature and a pressure are also placed on a P-T diagram, Phase assemblages in P-T: each run at its temperature and pressure, labelled with the phases of its fit (modes above 0.5 wt.%, minerals abbreviated as Ol, Opx, Cpx, Grt, Pl and so on after Whitney and Evans, 2010), with a marker that grows with the mode of the melt. Runs at the same temperature and pressure, such as a time series or a reversal, share one marker, and their labels are joined. Among many runs the whole labels would lie over each other: the diagram then writes only the names of the runs, and the saved figure does so from seven markers on. Hovering a marker gives its runs, temperature, pressure and melt mode. It can be saved as SVG or PNG like the other charts.
 

@@ -178,7 +178,7 @@ fn printed(wb: &mut Workbook, doc: &Doc, r: &Results) -> Result<(), XlsxError> {
     }
     ws.set_row_height(end + 2, 28)?;
     ws.set_column_width(0, 30)?;
-    text(ws, end + 3, 0, "FeOT: all Fe as FeO. Mg# = 100 Mg/(Mg + Fe) in mol, with all Fe. SD: sample standard deviation of the n analyses.", &note)?;
+    text(ws, end + 3, 0, "FeOT: all Fe as FeO. Mg# = 100 Mg/(Mg + Fe) in mol, with all Fe. SD: sample standard deviation of the n analyses, or the value entered for a phase typed in by hand.", &note)?;
     let rows = crate::copy::summary(p, r);
     let top = end + 6;
     if !rows.is_empty() {

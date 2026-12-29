@@ -84,6 +84,9 @@ pub fn methods(p: &Project, r: &Results, left_out: usize) -> String {
         f.mode.label(),
         if f.dry_basis { "volatile-free (dry) recalculated" } else { "analysed" },
     );
+    if f.mode == mb_core::balance::Mode::SelectedNorm {
+        s += " brought to 100 % of these oxides";
+    }
     let scaled: Vec<String> = (0..N).filter(|&i| held(i) && p.spec.scale[i] != 1.0).map(|i| format!("{} {}", NAMES[i], p.spec.scale[i])).collect();
     if !scaled.is_empty() {
         s += &format!(", with row scales of {}", list(scaled));
@@ -179,11 +182,14 @@ pub fn latex(rows: &Rows) -> String {
                 crate::theme::Script::Normal => {
                     for ch in piece.chars() {
                         match ch {
-                            '%' | '&' | '#' | '_' => {
+                            '%' | '&' | '#' | '_' | '$' | '{' | '}' => {
                                 t.push('\\');
                                 t.push(ch);
                             }
                             '\u{b1}' => t += "$\\pm$",
+                            '\\' => t += "\\textbackslash{}",
+                            '~' => t += "\\textasciitilde{}",
+                            '^' => t += "\\textasciicircum{}",
                             _ => t.push(ch),
                         }
                     }
@@ -227,6 +233,8 @@ mod tests {
         assert!(tsv(&ph).starts_with("wt.%, mean \u{b1} 1 SD\tMelt\tOlivine\nSiO2\t60.00\t40.00 \u{b1} 0.25\n"));
         let s = summary(p, &mb_core::project::run(p, false));
         assert_eq!((s[1][1].as_str(), s[2][1].as_str(), s[3][1].as_str(), s[5][1].as_str()), ("0.600", "0.360", "0.960", "23.3"));
+        // Characters that LaTeX would take as commands.
+        assert!(latex(&vec![vec!["Px_{core} $1 a\\b".into()]]).contains("$1") && latex(&vec![vec!["a{b}$c\\d".into()]]).contains("a\\{b\\}\\$c\\textbackslash{}d"));
         // The Methods paragraph names the version, the phases with their analyses and the Fe deficit.
         let m = methods(p, &mb_core::project::run(p, false), 2);
         assert!(m.contains(env!("CARGO_PKG_VERSION")) && m.contains("Melt (") && m.contains("deficit") && m.contains("23.3 %") && !m.contains("Monte Carlo") && m.contains("2 further analyses"), "{m}");

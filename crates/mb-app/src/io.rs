@@ -66,7 +66,14 @@ pub fn decode(bytes: &[u8]) -> String {
     match bytes {
         [0xFF, 0xFE, ..] => wide(u16::from_le_bytes),
         [0xFE, 0xFF, ..] => wide(u16::from_be_bytes),
-        _ => String::from_utf8(bytes.to_vec()).unwrap_or_else(|_| bytes.iter().map(|&b| b as char).collect()),
+        // Bytes 80 to 9F hold the dashes and quotes of Windows.
+        _ => String::from_utf8(bytes.to_vec()).unwrap_or_else(|_| {
+            const HIGH: [char; 32] = [
+                '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}',
+                '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}', '\u{17e}', '\u{178}',
+            ];
+            bytes.iter().map(|&b| if (0x80..0xA0).contains(&b) { HIGH[b as usize - 0x80] } else { b as char }).collect()
+        }),
     }
 }
 
@@ -114,7 +121,7 @@ pub fn read_entries(
     images: &mut Vec<bse::Image>,
 ) {
     let find = |n: &str| names.iter().find(|m| m.eq_ignore_ascii_case(n));
-    let text = |n: &str| find(n).and_then(|m| read(m)).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let text = |n: &str| find(n).and_then(|m| read(m)).map(|b| decode(&b));
     let folder = dir.rsplit(['/', '\\']).next().unwrap_or(dir);
     // A picture with a JEOL sidecar (.txt) is a calibrated BSE image; .ipr and *_PosInfo.xml refine it.
     for txt in names.iter().filter(|n| n.to_ascii_lowercase().ends_with(".txt")) {
@@ -143,7 +150,9 @@ pub fn read_entries(
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_folder(dir: &std::path::Path, out: &mut Vec<Spot>, images: &mut Vec<bse::Image>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let entries: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    let mut entries: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    // Not every system lists a folder by name.
+    entries.sort();
     let names: Vec<String> =
         entries.iter().filter(|p| p.is_file()).filter_map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).collect();
     let (read, path) = (|n: &str| std::fs::read(dir.join(n)).ok(), |n: &str| dir.join(n).display().to_string());
@@ -277,7 +286,11 @@ pub fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
         let names = wb.sheet_names();
         let own = ["Raw data", "Manifest"].iter().all(|n| names.iter().any(|s| s == n));
         for sheet in names.into_iter().filter(|s| !own || s == "Raw data") {
-            let Some(text) = sheet_text(&mut wb, &sheet) else { continue };
+            let Some(mut text) = sheet_text(&mut wb, &sheet) else { continue };
+            if own {
+                // The mineral name was worked out by Modalyx: it is no comment of the analyst.
+                text = text.replacen("\tMineral\t", "\tMineral name\t", 1);
+            }
             let mut spots = jeol::parse_table(&text, &format!("{name} [{sheet}]"));
             // Only sheets that give analyses count: a notes sheet with an SiO2 heading would only confuse.
             if !spots.is_empty() {
@@ -319,6 +332,55 @@ mod tests {
             let p = table_preview("t.txt", &b).unwrap_or_else(|e| panic!("{e}"));
             assert_eq!((p.spots.len(), p.spots[0].sample.as_str(), p.spots[0].total), (1, "r\u{e9}f", 100.0));
         }
+        // The dash of Windows stands for an oxide not detected.
+        let p = table_preview("t.csv", b"Sample,SiO2,MgO,FeO,CaO\nr\xe9f,40,50,10,\x96\nb,40,50,9,1\n").unwrap_or_else(|e| panic!("{e}"));
+        assert!(p.spots[0].unread.is_empty(), "{:?}", p.spots[0].unread);
+    }
+
+    /// The workbook Modalyx wrote, read again: the comments stay those of the analyst.
+    #[test]
+    fn own_workbook_reads_back() {
+        let mut app = App::default();
+        let t = b"Sample,Point,Comment,SiO2,MgO,FeO,Total\nA,1,rim,40,45,15,100\nA,2,core,40,46,14,100\n";
+        app.add_spots(table_preview("t.csv", t).unwrap_or_else(|e| panic!("{e}")).spots);
+        app.doc.spots.iter_mut().for_each(|r| assign(r, "Olivine"));
+        app.build_means();
+        let wb = xlsx::workbook(&app.doc, &project::run(&app.doc.project, false)).unwrap();
+        let back = table_preview("w.xlsx", &wb).unwrap_or_else(|e| panic!("{e}")).spots;
+        assert_eq!(back.iter().map(|s| (s.sample.as_str(), s.no, s.comment.as_str())).collect::<Vec<_>>(), [("A", 1, "Olivine; rim"), ("A", 2, "Olivine; core")]);
+        app.add_spots(back);
+        assert_eq!(app.doc.spots.len(), 2);
+    }
+
+    /// Only the same analysis, read better, replaces one with an unreadable cell.
+    #[test]
+    fn a_corrected_table_replaces_only_its_own_analysis() {
+        let mut app = App::default();
+        for (t, n) in [
+            ("Point,Comment,SiO2,MgO,FeO,CaO\n1,ol,40,45,x5,0\n1,cpx,53,17,8,22\n", 2),
+            ("Point,Comment,SiO2,MgO,FeO,CaO\n1,ol,40,45,15,0\n1,cpx,53,17,8,22\n", 2),
+        ] {
+            app.add_spots(table_preview("t.csv", t.as_bytes()).unwrap_or_else(|e| panic!("{e}")).spots);
+            assert_eq!(app.doc.spots.len(), n);
+        }
+        assert!(app.doc.spots[0].spot.unread.is_empty() && app.doc.spots[0].spot.comment == "ol" && app.doc.spots[1].spot.comment == "cpx");
+    }
+
+    /// Point numbers that start again for each mineral, and totals that happen to agree: two analyses, not one twice.
+    #[test]
+    fn analyses_that_share_number_and_total_are_both_kept() {
+        let mut app = App::default();
+        let t = b"Point,Comment,SiO2,MgO,FeO,CaO,Total\n1,ol,40,45,15,0,100\n1,cpx,53,17,8,22,100\n";
+        for n in [2, 2] {
+            app.add_spots(table_preview("t.csv", t).unwrap_or_else(|e| panic!("{e}")).spots);
+            assert_eq!(app.doc.spots.len(), n);
+        }
+        // Each has a name of its own, which a saved project keeps; a single analysis is stored as before.
+        let ids: Vec<String> = app.doc.spots.iter().map(|r| r.spot.id()).collect();
+        assert!(ids[1] == format!("{} (2)", ids[0]), "{ids:?}");
+        let text = app.snapshot();
+        let back: Doc = serde_json::from_str(&text).unwrap();
+        assert!(back.spots[1].spot.id() == ids[1] && text.matches("\"copy\"").count() == 1);
     }
 
     #[test]

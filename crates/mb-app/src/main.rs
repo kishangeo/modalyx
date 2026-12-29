@@ -103,9 +103,9 @@ struct Decision {
 }
 
 /// Suggestions are not stored in the project: work them out again after loading one.
-fn rehint(doc: &mut Doc) {
-    // A scale of 0 once took an oxide out of the fit while its box stayed ticked: now the box says it.
-    let spec = &mut doc.project.spec;
+/// A scale of 0 once took an oxide out of the fit while its box stayed ticked: now the box says it.
+fn mend(p: &mut Project) {
+    let spec = &mut p.spec;
     for i in 0..N {
         if !(spec.scale[i] > 0.0) {
             (spec.full[i], spec.subset[i], spec.scale[i]) = (false, false, 1.0);
@@ -114,7 +114,15 @@ fn rehint(doc: &mut Doc) {
     for x in spec.extra.iter_mut().filter(|x| !(x.scale > 0.0)) {
         (x.fit, x.scale) = (false, 1.0);
     }
+}
+
+fn rehint(doc: &mut Doc) {
+    mend(&mut doc.project);
     for r in &mut doc.spots {
+        // A total that was no number, from a version that saved it as nothing.
+        if r.spot.total == 0.0 {
+            r.spot.total = r.spot.oxides.iter().map(|o| o.1).sum();
+        }
         r.hint = hints(&r.spot);
         // Projects saved before the beam diameter was read get it from the session folder, where that is still there.
         #[cfg(not(target_arch = "wasm32"))]
@@ -260,6 +268,8 @@ struct App {
     img: usize,
     sel: Option<usize>,
     zoom: f32,
+    /// Image viewer: pixels of the picture file per pixel shown, above 1 for one too large for the graphics card.
+    shrunk: f32,
     /// Image viewer: fit the picture to the page on the next frame.
     fit: bool,
     linked_only: bool,
@@ -365,6 +375,7 @@ impl Default for App {
             img: 0,
             sel: None,
             zoom: 0.75,
+            shrunk: 1.0,
             fit: true,
             linked_only: true,
             by_phase: false,
@@ -515,7 +526,8 @@ impl App {
     /// Another project came in: a selection or table filter left from the last one would hide its rows.
     fn fresh_view(&mut self) {
         self.picked.clear();
-        self.anchor = None;
+        self.lasso.clear();
+        (self.anchor, self.sel, self.img) = (None, None, 0);
         self.show_rows(0);
     }
 
@@ -742,8 +754,9 @@ impl App {
             .add_filter("All files", &["*"]);
             let paths = if many { d.pick_files().unwrap_or_default() } else { d.pick_file().into_iter().collect() };
             for p in paths {
-                if let Ok(b) = std::fs::read(&p) {
-                    let _ = tx.send((what, p.display().to_string(), b));
+                match std::fs::read(&p) {
+                    Ok(b) => drop(tx.send((what, p.display().to_string(), b))),
+                    Err(e) => WRITTEN.set(Some(format!("Cannot read {}: {e}.", p.display()))),
                 }
             }
         }
@@ -866,22 +879,26 @@ impl App {
 
     fn add_spots(&mut self, new: Vec<Spot>) {
         let (mut added, mut dup, mut mended) = (0, 0, 0);
-        for s in new {
+        for mut s in new {
             // A table opened again after its unreadable cells were corrected: the analysis is replaced, its name and note stay.
-            let same = |r: &&mut SpotRow| !r.spot.unread.is_empty() && s.unread.len() < r.spot.unread.len() && (&r.spot.group, &r.spot.sample, r.spot.no) == (&s.group, &s.sample, s.no);
+            let same = |r: &&mut SpotRow| !r.spot.unread.is_empty() && s.unread.len() < r.spot.unread.len() && (&r.spot.group, &r.spot.sample, r.spot.no) == (&s.group, &s.sample, s.no)
+                && r.spot.oxides.iter().all(|(n, v)| s.oxides.iter().any(|(m, w)| m == n && (v - w).abs() < 0.02));
             if let Some(r) = self.doc.spots.iter_mut().find(same) {
+                s.copy = r.spot.copy;
                 (r.hint, r.spot) = (hints(&s), s);
                 mended += 1;
                 continue;
             }
             // The same acquisition reached through two paths or exports is one analytical event.
             let seen = self.doc.spots.iter().any(|r| {
-                r.spot.group == s.group && r.spot.sample == s.sample && r.spot.no == s.no && (r.spot.total - s.total).abs() < 1e-3
+                r.spot.group == s.group && r.spot.sample == s.sample && r.spot.no == s.no && (r.spot.total - s.total).abs() < 1e-3 && r.spot.comp().iter().zip(s.comp()).all(|(a, b)| (a - b).abs() < 0.02)
             });
             if seen {
                 dup += 1;
                 continue;
             }
+            // Point numbers that start again for each mineral: the second R10/1 is called R10/1 (2).
+            s.copy = self.doc.spots.iter().filter(|r| r.spot.no == s.no && r.spot.sample == s.sample).map(|r| r.spot.copy + 1).max().unwrap_or(0);
             let hint = hints(&s);
             self.doc.spots.push(SpotRow {
                 spot: s,
@@ -1167,7 +1184,7 @@ impl App {
                         let even = if !e.spots.is_empty() && e.phase.comp[i] != 0.0 { 4 } else { 0 };
                         let r = theme::num(ui, Some(NUM.into()), dv(&mut e.phase.comp[i]).min_decimals(even));
                         if let Some(sd) = sd {
-                            r.on_hover_text(format!("sample SD {sd:.3} (n = {})", e.spots.len()));
+                            r.on_hover_text(if e.spots.len() < 2 { format!("entered SD {sd:.3}") } else { format!("sample SD {sd:.3} (n = {})", e.spots.len()) });
                         }
                     }
                     ui.end_row();
@@ -2215,7 +2232,7 @@ impl App {
             let c = theme::pal(ui);
             ui.label(egui::RichText::new("Check the columns before import").font(theme::bold(16.0)));
             ui.add_space(4.0);
-            ui.label(egui::RichText::new(format!("{}: {} analyses", file_name(&p.name), p.spots.len())).strong());
+            ui.label(egui::RichText::new(format!("{}: {}", file_name(&p.name), spots::count(p.spots.len()))).strong());
             if let Some(s) = p.spots.first() {
                 ui.label(egui::RichText::new(format!("First analysis: {}, total {:.2} wt.%", s.id(), s.total)).color(c.weak));
             }
@@ -2267,6 +2284,12 @@ impl App {
                 }
             });
         });
+        let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+        if key(egui::Key::Escape) {
+            choice = Some(false);
+        } else if key(egui::Key::Enter) && choice.is_none() {
+            choice = Some(true);
+        }
         if let Some(go) = choice {
             let p = self.preview.remove(0);
             if go {
