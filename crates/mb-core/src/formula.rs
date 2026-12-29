@@ -87,7 +87,7 @@ pub fn stoich_error(choice: &str, c: &Comp) -> Option<f64> {
 /// Molar Mg# = 100 Mg / (Mg + Fe_total).
 pub fn mg_number(c: &Comp) -> Option<f64> {
     let (mg, fe) = (c[MG] / OX[MG].0, c[FE] / OX[FE].0);
-    (mg + fe > 0.0).then(|| 100.0 * mg / (mg + fe))
+    (mg + fe > 0.0).then_some(100.0 * mg / (mg + fe))
 }
 
 /// Ternary proportions in %: pyroxene [Wo, En, Fs] with Fs = Fe + Mn (Morimoto 1988), feldspar [An, Ab, Or];
@@ -108,7 +108,7 @@ pub fn ternary(choice: &str, c: &Comp) -> Option<[f64; 3]> {
 pub fn quad_fraction(c: &Comp) -> Option<f64> {
     let m = |i: usize| c[i].max(0.0) / OX[i].0 * OX[i].1;
     let (q, j) = (m(CA) + m(MG) + m(FE), 2.0 * m(NA));
-    (q + j > 0.0).then(|| q / (q + j))
+    (q + j > 0.0).then_some(q / (q + j))
 }
 
 /// One-line formula summary for the review tables.
