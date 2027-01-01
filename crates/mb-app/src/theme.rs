@@ -153,6 +153,43 @@ pub fn wide<R>(ui: &mut egui::Ui, salt: &str, add: impl FnOnce(&mut egui::Ui) ->
     out.inner
 }
 
+/// What the desktop program keeps from one start to the next, in one line: "light 1.2 1400 900 max".
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub dark: bool,
+    /// Size of the whole interface (Ctrl++ and Ctrl+-).
+    pub zoom: f32,
+    /// Window size, and whether the window filled the screen.
+    pub size: [f32; 2],
+    pub max: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Default for Look {
+    fn default() -> Self {
+        Look { dark: true, zoom: 1.0, size: [1280.0, 760.0], max: false }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Look {
+    /// Whatever cannot be read, or is no sensible size, takes its usual value.
+    pub fn read(line: &str) -> Look {
+        let (mut words, usual) = (line.split_whitespace(), Look::default());
+        let dark = words.next() != Some("light");
+        let mut number = |lo: f32, hi: f32, usual: f32| words.next().and_then(|v| v.parse().ok()).filter(|v| (lo..=hi).contains(v)).unwrap_or(usual);
+        let zoom = number(0.5, 3.0, usual.zoom);
+        let size = [number(980.0, 10000.0, usual.size[0]), number(680.0, 10000.0, usual.size[1])];
+        Look { dark, zoom, size, max: words.next() == Some("max") }
+    }
+
+    pub fn text(&self) -> String {
+        // Whole points: 979.9999 would be under the smallest size and read as nonsense.
+        format!("{} {} {} {}{}\n", if self.dark { "dark" } else { "light" }, self.zoom, self.size[0].round(), self.size[1].round(), if self.max { " max" } else { "" })
+    }
+}
+
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
@@ -556,7 +593,6 @@ pub fn drag<T: egui::emath::Numeric>(value: &mut T, range: std::ops::RangeInclus
 /// A number box drawn as a text field (field fill, hairline edge), not as a raised button: egui
 /// paints a DragValue with the button colours, which in dark mode made it a grey key among dark fields.
 pub fn num(ui: &mut egui::Ui, size: Option<egui::Vec2>, w: egui::DragValue<'_>) -> egui::Response {
-
     // Swapped in and back rather than drawn in a child scope: a scope in a Grid cell sat a pixel low.
     let dark = ui.visuals().dark_mode;
     let field = pal(ui).field;
@@ -833,6 +869,19 @@ mod tests {
                 }
             }
             assert!(contrast(p.on_accent, p.accent) >= 4.45);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_window_comes_back_as_it_was() {
+        use super::Look;
+        let l = Look { dark: false, zoom: 1.2, size: [979.99994, 900.0], max: true };
+        let l = Look { size: [980.0, 900.0], ..Look::read(&l.text()) };
+        assert_eq!((Look::read(&l.text()), l.dark, l.zoom, l.max), (l.clone(), false, 1.2, true));
+        assert_eq!(Look::read(&Look::default().text()), Look::default());
+        for bad in ["", "dark NaN 5 -3 maybe", "dark 90 0 0"] {
+            assert_eq!(Look::read(bad), Look::default(), "{bad}");
         }
     }
 

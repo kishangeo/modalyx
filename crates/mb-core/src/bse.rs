@@ -80,13 +80,15 @@ pub const SESSION_HOURS: f64 = 12.0;
 /// (Marks that agree lie within 20 um and the rest beyond 27 um in the one such session at hand.)
 const MARK_UM: f64 = 20.0;
 
-/// More than SESSION_HOURS apart (a run through midnight stays one session);
-/// the calendar date decides when a time cannot be read.
+/// More than SESSION_HOURS apart (a run through midnight stays one session); the calendar date decides when one
+/// of the times holds no hour. Times that cannot be read, or that agree in one of their readings, are not apart.
 fn apart(a: &str, b: &str) -> bool {
-    match (minutes(a), minutes(b)) {
-        (Some(a), Some(b)) => (a - b).abs() as f64 > SESSION_HOURS * 60.0,
-        _ => a.get(..10).zip(b.get(..10)).is_some_and(|(a, b)| a != b),
-    }
+    let (a, b) = (readings(a), readings(b));
+    let near = |x: &(i64, Option<i64>), y: &(i64, Option<i64>)| match (x.1, y.1) {
+        (Some(p), Some(q)) => ((x.0 - y.0) * 1440 + p - q).abs() as f64 <= SESSION_HOURS * 60.0,
+        _ => x.0 == y.0,
+    };
+    !a.is_empty() && !b.is_empty() && !a.iter().any(|x| b.iter().any(|y| near(x, y)))
 }
 
 fn median(v: &mut [f64]) -> f64 {
@@ -94,18 +96,66 @@ fn median(v: &mut [f64]) -> f64 {
     v[v.len() / 2]
 }
 
-/// Minutes since 0000-03-01 of a "YYYY/MM/DD HH:MM[:SS]" time (any separators); None for other layouts.
-pub fn minutes(t: &str) -> Option<i64> {
-    let n: Vec<i64> = t.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse().ok()).collect::<Option<_>>()?;
-    let (y, m, d, hh, mm) = (*n.first()?, *n.get(1)?, *n.get(2)?, *n.get(3)?, *n.get(4)?);
-    if y < 1900 || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
+/// The day (counted from 0000-03-01) and the minute of a written time, in any usual order: "2026/01/05 10:30:00",
+/// "05.01.2026 10:30", "5-Jan-26 2:30 PM", "Mon Jan 5 10:30:00 2026". Where day and month cannot be told apart
+/// ("05/01/2026") both readings are given, day first. Empty when no date can be read.
+fn readings(t: &str) -> Vec<(i64, Option<i64>)> {
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    let t = t.to_ascii_lowercase();
+    // The T of "2026-01-05T10:30".
+    let c: Vec<char> = t.chars().collect();
+    let digit = |k: Option<usize>| k.and_then(|k| c.get(k)).is_some_and(char::is_ascii_digit);
+    let t: String = c.iter().enumerate().map(|(k, &x)| if x == 't' && digit(k.checked_sub(1)) && digit(Some(k + 1)) { ' ' } else { x }).collect();
+    let (mut month, mut nums, mut clock) = (None, vec![], None);
+    for word in t.split(|c: char| c.is_whitespace() || c == ',') {
+        if let Some((h, m)) = word.split_once(':') {
+            let m: String = m.chars().take_while(char::is_ascii_digit).collect();
+            clock = clock.or(h.parse::<i64>().ok().zip(m.parse::<i64>().ok()));
+            continue;
+        }
+        for part in word.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()) {
+            match part.parse::<i64>() {
+                Ok(n) => nums.push(n),
+                Err(_) => month = month.or(MONTHS.iter().position(|m| part.starts_with(m)).map(|m| m as i64 + 1)),
+            }
+        }
     }
-    // Days from the civil date (H. Hinnant's algorithm).
-    let y = if m <= 2 { y - 1 } else { y };
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let days = y * 365 + y / 4 - y / 100 + y / 400 + doy;
-    Some(days * 1440 + hh * 60 + mm)
+    // "2026.01.05 10.30.15"
+    if clock.is_none() && month.is_none() && nums.len() >= 5 {
+        clock = Some((nums[3], nums[4]));
+    }
+    let half = |w: &str| t.contains(w) || t.contains(&format!("{}.m", &w[..1]));
+    let minute = clock.map(|(h, m)| match h {
+        12 if half("am") => m,
+        1..=11 if half("pm") => (h + 12) * 60 + m,
+        _ => h * 60 + m,
+    });
+    let tries: Vec<[i64; 3]> = match (month, &nums[..]) {
+        (Some(m), &[a, b, ..]) => vec![[b, m, a], [a, m, b]],
+        (None, &[a, b, c, ..]) => vec![[a, b, c], [c, b, a], [c, a, b]],
+        _ => vec![],
+    };
+    let mut out: Vec<(i64, Option<i64>)> = vec![];
+    for [y, m, d] in tries {
+        // "26" is 2026; a year of four digits leaves no doubt which number it is.
+        let y = if (0..100).contains(&y) && !nums.iter().any(|n| *n >= 1900) { y + 2000 } else { y };
+        if !(1900..3000).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+            continue;
+        }
+        // Days from the civil date (H. Hinnant's algorithm).
+        let y = if m <= 2 { y - 1 } else { y };
+        let day = y * 365 + y / 4 - y / 100 + y / 400 + (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+        if !out.iter().any(|o| o.0 == day) {
+            out.push((day, minute));
+        }
+    }
+    out
+}
+
+/// Minutes since 0000-03-01 of a written date and time (see `readings`); None without a date or an hour.
+pub fn minutes(t: &str) -> Option<i64> {
+    let (day, minute) = readings(t).into_iter().next()?;
+    Some(day * 1440 + minute?)
 }
 
 /// Scan rotation (degrees) written in a JEOL image sidecar.
@@ -356,6 +406,21 @@ mod tests {
         assert_eq!(im.status(&at("2023/04/09")), Status::InField);
         assert_eq!(im.status(&at("2023/04/10")), Status::OtherDate);
         assert_eq!(best(&[im], &spot(8, Some([-25.0, 23.8, 0.0]))), None);
+    }
+
+    #[test]
+    fn dates_in_every_usual_layout() {
+        let jeol = "2026/01/05 14:30:00";
+        for t in ["2026-01-05T14:30:00Z", "05/01/2026 14:30", "1/5/2026 2:30:15 PM", "05.01.2026 14:30", "5-Jan-26 14:30", "Mon Jan 5 14:30:00 2026", "14:30:00 05-01-2026", "2026.01.05 14.30.15", "5 January 2026, 2:30 p.m.", "2026-01-05", "05/01/2026"] {
+            assert!(!apart(t, jeol), "{t}");
+            assert!(minutes(t).is_none_or(|m| [minutes(jeol).unwrap(), minutes("2026/05/01 14:30").unwrap()].contains(&m)), "{t}");
+        }
+        for t in ["2026/01/07 14:30", "07/01/2026 14:30", "5-Mar-26 14:30", "5-Jan-2025 14:30", "2026-01-04"] {
+            assert!(apart(t, jeol), "{t}");
+        }
+        assert_eq!(minutes("1/13/2026 12:05 AM").unwrap() - minutes("2026-01-12 23:55").unwrap(), 10);
+        // Nothing to compare: not taken for another session.
+        assert!(["", "46027.4375", "10:30:00", "run 5", "12", "99/99/2026 10:00"].iter().all(|t| !apart(t, jeol) && minutes(t).is_none()));
     }
 
     #[test]

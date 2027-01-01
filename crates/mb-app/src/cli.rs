@@ -13,7 +13,7 @@ Usage:
   modalyx-cli run <project.json> [--mc] [--xlsx out.xlsx]
                                             prints the full report as CSV (--mc adds the Monte Carlo
                                             calculation; --xlsx also writes the Excel workbook)
-  modalyx-cli import <folder> [--xlsx out.xlsx]
+  modalyx-cli import <folder | table.csv | table.xlsx> [--xlsx out.xlsx]
                                             lists every analysis with its suggested phase, mineral name,
                                             formula check, beam diameter, total rule and Mg number (--xlsx accepts every first suggestion, builds
                                             the means and writes the workbook)
@@ -51,6 +51,22 @@ pub fn run(args: &[String]) -> Option<i32> {
     })
 }
 
+/// Prints a table. A reader that has seen enough (`| head`) closes the pipe, which is no error.
+fn say(text: &str) {
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(text.as_bytes()).and_then(|_| out.flush());
+}
+
+/// The one file a command works on. Two are often one path with a space in it.
+fn only<'a>(files: &[&'a String], missing: &str) -> Result<&'a String, String> {
+    match files {
+        [] => Err(missing.into()),
+        [f] => Ok(f),
+        more => Err(format!("one path is expected, not {}: put a path with spaces in quotes ({})", more.len(), more.iter().map(|f| f.as_str()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 /// The file named after `--xlsx`, if given; an error if the flag has no file after it.
 fn xlsx_out(args: &[String]) -> Result<Option<&String>, String> {
     match args.iter().position(|a| a == "--xlsx") {
@@ -84,7 +100,7 @@ fn write_xlsx(out: &str, doc: &Doc, r: &Results) -> Result<(), String> {
 fn report(args: &[String]) -> Result<(), String> {
     let out = xlsx_out(args)?;
     let files = files(args, &["--mc"])?;
-    let path = *files.first().ok_or("run needs a project file: modalyx-cli run project.json")?;
+    let path = only(&files, "run needs a project file: modalyx-cli run project.json")?;
     let body = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     let mut doc: Doc = serde_json::from_str(&body).map_err(|e| format!("{path} is not a Modalyx project file: {e}"))?;
     // The same repairs of older projects as in the window.
@@ -93,20 +109,27 @@ fn report(args: &[String]) -> Result<(), String> {
     if let Some(out) = out {
         write_xlsx(out, &doc, &r)?;
     }
-    print!("{}", project::csv(crate::spots::report_rows(&doc, &r)));
+    say(&project::csv(crate::spots::report_rows(&doc, &r)));
     Ok(())
 }
 
 /// Batch listing of a session folder with the RockMin ID suggestion and total rule per analysis.
 fn import(args: &[String]) -> Result<(), String> {
     let files = files(args, &[])?;
-    let dir = files.first().map(std::path::Path::new).ok_or("import needs a session folder: modalyx-cli import folder")?;
-    if !dir.is_dir() {
-        return Err(format!("{} is not a folder", dir.display()));
-    }
+    let path = only(&files, "import needs a session folder or a table: modalyx-cli import folder")?;
+    let dir = std::path::Path::new(path);
     let out = xlsx_out(args)?;
     let (mut spots, mut images) = (vec![], vec![]);
-    read_folder(dir, &mut spots, &mut images);
+    if dir.is_dir() {
+        read_folder(dir, &mut spots, &mut images);
+    } else {
+        // A table, as the window opens it.
+        let p = crate::io::table_preview(path, &std::fs::read(dir).map_err(|e| format!("cannot read {path}: {e}"))?)?;
+        for (name, role) in &p.cols {
+            eprintln!("{name}: {}", if role.is_empty() { "not read" } else { role });
+        }
+        spots = p.spots;
+    }
     if spots.is_empty() {
         return Err(format!("no analyses found in {} (JEOL .qnt or summary .txt files)", dir.display()));
     }
@@ -142,7 +165,7 @@ fn import(args: &[String]) -> Result<(), String> {
             why,
         ]);
     }
-    print!("{}", project::csv(rows));
+    say(&project::csv(rows));
     Ok(())
 }
 
@@ -158,7 +181,7 @@ fn series(args: &[String]) -> Result<(), String> {
         let body = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
         runs.extend(series::runs_of(path, &body)?);
     }
-    print!("{}", series::csv(&runs));
+    say(&series::csv(&runs));
     if let Some(out) = out {
         let bytes = series::workbook(&runs).map_err(|e| format!("Excel export failed: {e}"))?;
         crate::io::replace_file(std::path::Path::new(out), &bytes).map_err(|e| format!("cannot write {out}: {e}"))?;
@@ -189,5 +212,8 @@ mod tests {
         assert_eq!(super::files(&args(&["modalyx", "run", "--mc", "--xlsx", "o.xlsx", "p.json"]), &["--mc"]), Ok(vec![&"p.json".to_string()]));
         assert!(super::files(&args(&["modalyx", "run", "p.json", "--xslx"]), &["--mc"]).is_err());
         assert!(super::xlsx_out(&args(&["modalyx", "run", "p.json", "--xlsx", "--mc"])).is_err());
+        // A path with a space and no quotes arrives as two.
+        let two = args(&["modalyx", "run", "My", "project.json"]);
+        assert!(super::only(&super::files(&two, &[]).unwrap(), "").is_err_and(|e| e.contains("quotes")));
     }
 }

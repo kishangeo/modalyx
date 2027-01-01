@@ -68,11 +68,14 @@ fn sheet(wb: &mut Workbook, name: &str, rows: &Rows, cap: usize) -> Result<(), X
     let header = |row: &Vec<String>| (row.len() > 2 || (row.len() == 2 && row[0].ends_with("%)"))) && row.iter().all(|x| x.parse::<f64>().is_err()) && row[0] != "Note";
     let one_table = rows.first().is_some_and(header) && !rows[1..].iter().any(header);
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    // Columns of names: a sample called 1.10 or 12e3 stays as it is written.
+    let names: Vec<bool> = (0..cols).map(|c| one_table && rows[0].get(c).is_some_and(|h| matches!(h.as_str(), "Spot" | "Sample" | "Sample_ID" | "Group" | "Run" | "File" | "Phase" | "Population" | "Standard" | "Image" | "Comment"))).collect();
+    let number = |c: usize, s: &String| number(s).filter(|_| !names[c] || !s.contains(['.', 'e']));
     // A table too wide to read on one sheet of paper prints over several, each with the first column.
     if one_table && cols > 26 {
         ws.set_print_fit_to_pages(cols.div_ceil(16) as u16, 0).set_repeat_columns(0, 0)?;
     }
-    let places: Vec<usize> = (0..cols).map(|c| decimals(rows.iter().filter_map(|r| r.get(c)), cap)).collect();
+    let places: Vec<usize> = (0..cols).map(|c| if names[c] { 0 } else { decimals(rows.iter().filter_map(|r| r.get(c)), cap) }).collect();
     let (plain, head, title) = (base().set_indent(1), heading(), base().set_bold().set_font_size(12));
     let (first, top) = (base(), base().set_align(FormatAlign::Top));
     for (r, row) in rows.iter().enumerate() {
@@ -80,7 +83,10 @@ fn sheet(wb: &mut Workbook, name: &str, rows: &Rows, cap: usize) -> Result<(), X
         let long = row.len() == 2 && row[1].chars().count() > 60;
         for (c, cell) in row.iter().enumerate() {
             let (r, at) = (r as u32, c as u16);
-            match number(cell) {
+            // One cell holds 32767 characters: the names of thousands of analyses are cut, not the workbook refused.
+            let cut = (cell.len() > 32000).then(|| cell.chars().take(32000).collect::<String>() + " ...");
+            let cell = cut.as_ref().unwrap_or(cell);
+            match number(c, cell) {
                 _ if cell.is_empty() && !is_head => continue,
                 // A remark or a list is set as a paragraph across the sheet; the project text stays in its cell.
                 None if c == 1 && long => {
@@ -98,7 +104,7 @@ fn sheet(wb: &mut Workbook, name: &str, rows: &Rows, cap: usize) -> Result<(), X
                 Some(v) => ws.write_number_with_format(r, at, v, &base().set_num_format(if places[c] == 0 { "0".to_string() } else { format!("0.{}", "0".repeat(places[c])) }))?,
                 // Headings of number columns stand over their numbers, at the right.
                 None if is_head => {
-                    let over = rows[r as usize + 1..].iter().find_map(|q| q.get(c).filter(|x| !x.is_empty())).is_some_and(|x| number(x).is_some());
+                    let over = rows[r as usize + 1..].iter().find_map(|q| q.get(c).filter(|x| !x.is_empty())).is_some_and(|x| number(c, x).is_some());
                     text(ws, r, at, cell, &if over { head.clone().set_align(FormatAlign::Right) } else if c > 0 { head.clone().set_indent(1) } else { head.clone() })?;
                     continue;
                 }
@@ -117,7 +123,7 @@ fn sheet(wb: &mut Workbook, name: &str, rows: &Rows, cap: usize) -> Result<(), X
         // A heading wraps, so it counts by its longest word; a long remark runs on into the empty cells beside it.
         let width = rows.iter().filter_map(|row| {
             let s = row.get(c).filter(|_| row.len() > 1)?;
-            Some(match number(s) {
+            Some(match number(c, s) {
                 Some(v) => format!("{v:.*}", places[c]).len(),
                 None if header(row) => s.split(' ').map(|w| w.chars().count()).max().unwrap_or(0).max(s.chars().count().div_ceil(3)),
                 None => s.chars().count(),
@@ -472,4 +478,21 @@ pub fn workbook(doc: &Doc, r: &Results) -> Result<Vec<u8>, XlsxError> {
     .collect();
     sheet(&mut wb, "Manifest", &manifest, 4)?;
     wb.save_to_buffer()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    #[test]
+    fn names_keep_their_form_and_a_long_list_is_cut() {
+        use calamine::{Data, Reader};
+        let row = |a: &str, b: &str, c: &str| vec![a.to_string(), b.to_string(), c.to_string()];
+        let rows = vec![row("Sample", "Reason", "SiO2 (wt.%)"), row("1.10", &"R1/1; ".repeat(9000), "50.10"), row("12e3", "", "49"), row("19", "", "1.5e-7")];
+        let bytes = super::tables(&[("T", rows)]).expect("a workbook in spite of the long cell");
+        let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes)).unwrap();
+        let t = wb.worksheet_range("T").unwrap();
+        let at = |r, c| t.get_value((r, c)).cloned().unwrap();
+        assert_eq!((at(1, 0), at(2, 0), at(3, 0)), (Data::String("1.10".into()), Data::String("12e3".into()), Data::Float(19.0)));
+        assert_eq!((at(1, 2), at(3, 2)), (Data::Float(50.1), Data::Float(1.5e-7)));
+        assert!(at(1, 1).to_string().ends_with(" ..."));
+    }
 }

@@ -26,7 +26,7 @@ Modalyx is free software under the MIT License (the LICENSE file of the reposito
 
 ### Windows installer
 
-Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.30_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
+Run the Windows installer (modalyx-setup.exe from the website, modalyx_0.4.31_x64-setup.exe on GitHub) and follow the steps. The installer is not signed, so Windows SmartScreen shows a warning the first time: choose More info, then Run anyway. Modalyx then appears in the Start menu, and a double-click on a project file (.modalyx) opens it in Modalyx.
 
 ### macOS
 
@@ -84,7 +84,7 @@ Below the steps, Manual opens this text (Save the manual as PDF, above its conte
 | Open recent | Lists the last project files you opened or saved. |
 | Demo session | Loads a synthetic microprobe session that is built into the program: 25 analyses, one BSE image and the starting composition. Use it to try every step (section 4). |
 | Example | Loads a two-phase case with a known answer, calculates it and opens the Mass balance page. |
-| Light theme / Dark theme | Switches the colours. |
+| Light theme / Dark theme | Switches the colours. The choice is kept for the next start; the desktop application also keeps the size of the interface and of its window. |
 | Updates | Desktop application only; in the browser this button is Website. Checks for updates: asks the website for the newest version number and shows the answer on the Methods page. When a newer version exists, Windows offers Download and install: the installer is downloaded, checked against the SHA-256 the website lists (a download that does not match is not started), and started from inside Modalyx, which then closes (asking first about unsaved changes) so that the installer can replace it. On macOS and Linux a link opens the download page. Nothing is sent, and nothing is asked unless the button is pressed. |
 
 You can also drop a session folder, a project file, a saved run series or a table (CSV or Excel) onto the window.
@@ -114,11 +114,11 @@ On macOS the Command key takes the place of Ctrl.
 
 ### Undo and redo
 
-Every change to the project can be undone: a phase name, a tick, a typed composition, a cleared table, even loading another project. Undo and Redo at the foot of the sidebar, or Ctrl+Z and Ctrl+Y, step back through the last 50 states and forward again; a button is grey when there is nothing to undo or redo. While the cursor is in a text box, Ctrl+Z undoes the typing in that box instead; click outside the box first to undo a project change. Undo does not touch files: a saved project stays as it was saved.
+Every change to the project can be undone: a phase name, a tick, a typed composition, a cleared table, even loading another project (its file name then comes back too, so that Save writes it to its own file). Undo and Redo at the foot of the sidebar, or Ctrl+Z and Ctrl+Y, step back through the last 50 states and forward again; a button is grey when there is nothing to undo or redo. While the cursor is in a text box, Ctrl+Z undoes the typing in that box instead; click outside the box first to undo a project change. Undo does not touch files: a saved project stays as it was saved.
 
 ### Unsaved changes
 
-Modalyx asks before it discards work. If the project has changes that are not saved and you close the window, open another project (also by dropping a project file on the window) or load an example, a small window offers three choices: Save first, Discard changes, or Cancel.
+Modalyx asks before it discards work. If the project has changes that are not saved and you close the window, open another project (also by dropping a project file on the window) or load an example, a small window offers three choices: Save first, Discard changes, or Cancel. It also asks before the window closes on a run series with a run that is in no file: one that was added with Add the open project before that project was saved.
 
 Unsaved work also survives a crash or a power cut. While a project has unsaved changes, Modalyx keeps a copy of it, and when it did not end normally, the next start (without a file to open) brings that copy back and says so in the status bar. Press Save to keep it. A project that is saved or discarded leaves no copy.
 
@@ -189,7 +189,7 @@ Without a file, copy the cells in the spreadsheet, names of the oxides included,
 | .csv, .tsv, .txt | A table separated by commas, semicolons or tabs, also Excel's Unicode Text. A decimal comma is read as a point. |
 | .xlsx, .xlsm, .xlsb, .xls, .ods | Every sheet of the workbook that holds such a table. Analyses without a sample name get the name of their sheet. |
 
-The header row must contain a SiO2 column. Capitals (SIO2(WT%)) do not matter. A table printed the other way round, as in most papers, with the oxides down the first column and an analysis in each further column, is turned before it is read: the row above the oxides gives the sample names, and a column headed SD or 1σ is left out. A value with its uncertainty, 40.12 ± 0.05 or 40.12(5), is read as 40.12. When a table gives total iron (FeOT, Fe2O3T) beside FeO and Fe2O3, only the total is taken.
+The header row must contain a SiO2 column. Capitals (SIO2(WT%)) do not matter. A table printed the other way round, as in most papers, with the oxides down the first column and an analysis in each further column, is turned before it is read: the row above the oxides gives the sample names, and a column headed SD or 1σ is left out. A value with its uncertainty, 40.12 ± 0.05 or 40.12(5), is read as 40.12, and so is one with a footnote mark (40.12*); a footnote letter after an oxide (SiO2a) does not matter either. When a table gives total iron (FeOT, Fe2O3T) beside FeO and Fe2O3, only the total is taken.
 
 A table of element wt.% instead of oxides is converted to oxides, all Fe as FeO (SiO2 = 2.1393 Si, Al2O3 = 1.8894 Al, FeO = 1.2865 Fe, MgO = 1.6583 Mg, CaO = 1.3992 Ca, Na2O = 1.3480 Na, K2O = 1.2046 K, and the same for Ti, Cr, Mn, P, Ni, Ba, Sr); its columns must carry a weight unit (Si wt%, Si(Mass%)), because a bare Si may hold atom % or cations per formula unit, and the O column is left out. Element columns beside oxide columns are not read, so that nothing counts twice. Check the factors in the list of columns before the import. A sheet may hold several blocks, each under its own header row. Rows labelled Mean, Average, SD, Min, Max or Median are skipped, and so is any row with fewer than three oxide values, so a worked table with its statistics can be opened as it is.
 
@@ -197,21 +197,23 @@ Before anything is imported, the window Check the columns before import (Enter i
 
 ![The columns of a table, checked before the import](img/24-import-preview.png)
 
-Only oxide columns are read as analyses: a formula such as SiO2 or Al2O3, with or without a wt% unit. Columns of element percentages, atomic proportions and beam conditions are ignored, except the beam (or probe) diameter, which gives the size of the circles on the Images page. These column names are recognised besides the oxides.
+Only oxide columns are read as analyses: a formula such as SiO2 or Al2O3, with or without a wt% unit before or after it, also with lowered figures (SiO₂) as copied from a paper. An oxide that stands in two columns, for example measured and normalised to 100, is read from the first. Columns of element percentages, atomic proportions and beam conditions are ignored, except the beam (or probe) diameter, which gives the size of the circles on the Images page. These column names are recognised besides the oxides.
 
 | Column name | Meaning |
 |---|---|
-| No., Point, Point#, Point no., Spot, Spot no., Analysis or ID | The point number. A name instead of a number, such as ol-3a, becomes the comment when the row has no other. Where numbers start again for each mineral, the second R10/1 is named R10/1 (2). |
-| Sample, Sample name, Sample no., Sample ID, Name, Run, Run no., Experiment or DataSet/Point | The sample name. With several of them, the one called Sample counts. |
+| No., Nr., Number, Point, Pt., Point#, Point no., Point ID, Spot, Spot no., Analysis, Analysis ID or ID | The point number. A name instead of a number, such as ol-3a, is kept in the comment. Where numbers start again for each mineral, the second R10/1 is named R10/1 (2). |
+| Sample, Sample name, Sample no., Sample ID, Name, Run, Run no., Experiment, Mount, Specimen or DataSet/Point | The sample name. With several of them, the one called Sample counts. An empty cell takes the name above it, as in merged cells. |
 | Group | The group. |
-| Date or Time | When the point was measured. |
-| Comment, Phase, Mineral, Label, Notes, Remarks or Description | A free comment. Several of them are joined. |
-| Total or Sum | The total as reported. A Sum far from the sum of the oxides (cations per formula unit) is not used. When it is missing, the oxides are summed. |
-| X, Y, Z | The stage position in mm. |
+| Date, Time, Date & Time, Acquisition date and similar | When the point was measured, in any usual order, or as a date cell of Excel. Where day and month cannot be told apart (05/01/2026), both readings are compared with the time of a picture. |
+| Comment, Phase, Mineral, Mineral name, Label, Notes, Remarks, Description, Point name, Location, Domain or Texture | A free comment. Several of them are joined. |
+| Total, Oxide total, Analytical total or Sum | The total as reported. A Sum far from the sum of the oxides (cations per formula unit) is not used. When it is missing, the oxides are summed. |
+| X, Y, Z | The stage position in mm, or in µm when the header says so: X (mm), X (µm), Stage X or X-Pos. Without a unit, values above 1000 are taken as µm. Z may be missing. |
 
-Rows that hold a statistic (Mean, Average (n = 5), Std. dev., 1SD, Min, Max, Median) are not imported. A row called Average glass is: papers give compositions that way.
+Names that stand one row above the oxides (Run, Phase, Oxides (wt%)) are read as well. A line that holds only the name of a phase (Olivine, Basaltic glass) over a block of analyses goes into their comments, unless a comment names a phase itself.
 
-Iron may be given as FeO, FeOT or Fe2O3; it is carried once as total FeO (Fe2O3 is multiplied by 0.89981). Do not give both FeO and FeOT for the same analysis. Oxides outside the fourteen components of the balance, such as NiO, ZnO or V2O3, are summed into Other for the balance; their own means are still reported for each phase (Minor analytes, section 7). Any of them can be given a balance row of its own (Minor oxides on their own rows, section 8).
+Rows that hold a statistic (Mean, Average (n = 5), Std. dev., 1SD, Min, Max, Median, n, LOD, Detection limit) are not imported, nor is a row of small numbers without any name under an analysis: those are its standard deviations. A row called Average glass is: papers give compositions that way.
+
+Iron may be given as FeO, FeOT (also written FeO*, FeOtot, TFeO, ΣFeO or Total Fe as FeO) or Fe2O3; it is carried once as total FeO (Fe2O3 is multiplied by 0.89981). Do not give both FeO and FeOT for the same analysis. Oxides outside the fourteen components of the balance, such as NiO, ZnO or V2O3, are summed into Other for the balance; their own means are still reported for each phase (Minor analytes, section 7). Any of them can be given a balance row of its own (Minor oxides on their own rows, section 8).
 
 > The reader for tables from other instruments was written from the usual layout of such exports and has been tested on synthetic tables only. Check the first import from a new instrument in the preview window and against the original file: the columns read, the number of analyses, the totals, and one or two rows.
 
@@ -282,7 +284,7 @@ A flag is a prompt to look at the point, not a rejection. Typical causes are a b
 
 ### The chart
 
-Chart shows a scatter plot of the rows currently in the table, coloured by phase. Choose the two axes from Total, Mg# and the oxides. Groups that should be separate, and single points that fall between groups, are easy to see here.
+Chart shows a scatter plot of the rows currently in the table, coloured by phase. Choose the two axes from Total, Mg#, FeOT (all iron as FeO, whichever iron column the table has) and the oxides. Groups that should be separate, and single points that fall between groups, are easy to see here.
 
 ![The chart, with a mixed analysis selected](img/13-analyses-chart.png)
 
@@ -374,7 +376,7 @@ Where the reference is at least 1 wt.%, a deviation within 2 % is shown in green
 
 ### Building the phase means
 
-Build phase means averages the ticked analyses of each phase (and population) and opens the Phases page. The mean is the arithmetic mean, and the standard deviation of each oxide is kept for the Monte Carlo calculation.
+Build phase means averages the ticked analyses of each phase (and population) and opens the Phases page. A mean renamed there (Melt for Silicate glass/melt) keeps its name and settings when the means are built again. The mean is the arithmetic mean, and the standard deviation of each oxide is kept for the Monte Carlo calculation.
 
 When ticked analyses are outliers of their phase, do not fit its formula or have a cell without a number, and have nothing in Reason / note, Build phase means first names them and asks: Show them lists them with the Outliers and formula filter, Build anyway builds the means with them, Cancel does nothing. An outlier left in a mean does not make the balance fail: the fit can still be Solved, with a small residual, and wrong modes. The Outlier / formula column gives the oxide that sets the analysis apart and its modified z-score (beyond 3.5 is an outlier; far high or far low means off the scale).
 
@@ -435,7 +437,7 @@ Read it with care. Melts are left out, because quench crystals are finer than th
 | Control | What it does |
 |---|---|
 | Image list | Chooses the image. Each entry shows the magnification and how many points are linked or in the field. |
-| zoom and fit | Enlarges or reduces the picture; fit shows the whole image again. A picture with more pixels than the graphics card takes is shown reduced. Scroll to move around an enlarged image. |
+| zoom and fit | Enlarges or reduces the picture; fit shows the whole image again. A picture with more pixels than the graphics card takes is shown reduced. Hold Ctrl and scroll, or use two fingers on a touch screen, to zoom at the pointer. Scroll to move around an enlarged image. |
 | mirror X, mirror Y | Flips the direction in which stage X or Y runs across the picture. The default suits the JEOL JXA-8530F. Change it only if landmarks show that your instrument is set up the other way. |
 | rotation: as recorded, reversed, not applied | Shown for rotated scans. Some sessions record a scan rotation that the microscope did not apply; Modalyx finds these itself (see the note below) and sets not applied for them. Change the setting only when the points of a rotated image still sit turned about its centre, for example in the resin beside the charge. The choice is made for every image of the same day with the same recorded rotation, and is kept. |
 | linked points only | Ticked at the start. Shows the points that the image's position file names, and hides the yellow and grey ones. An image with no linked points (an overview, say) shows the points of its own session that fall in its field and that no other image names, and a note beside the box says so: a point that the position files place on another image is not drawn on a picture that has nothing to do with it. Untick it to see every analysis whose stage position falls in the field, other sessions included. |
@@ -925,7 +927,7 @@ Each row is one run. The run details (pressure, temperature, duration) come from
 | Restored melt FeOT/MgO | From the Fe restoration, when it could be calculated. |
 | One column per phase (wt.%) | The retained mode. Phases are matched by name, so give the same phase the same name in every project. |
 
-Sort by run name orders the rows, remove takes one out, and open loads that run's project in the workspace in place of the open one (you are asked first if it has unsaved changes; a run from a saved series comes without its analyses and images, and Save then asks for a file name). Save table (CSV) writes the table, and Save workbook (Excel) writes it with two more sheets: every phase of every run with its mode and composition, and the Thermobar columns. The columns end with the melt of each run, its oxides and Mg#, so the chart below can follow the liquid line of descent against temperature or pressure.
+Sort by run name orders the rows, and remove takes one out. Bring back returns the run removed last, all runs after Clear, or the runs shown before a saved series was opened. The link open loads that run's project in the workspace in place of the open one (you are asked first if it has unsaved changes; a run from a saved series comes without its analyses and images, and Save then asks for a file name). Save table (CSV) writes the table, and Save workbook (Excel) writes it with two more sheets: every phase of every run with its mode and composition, and the Thermobar columns. The columns end with the melt of each run, its oxides and Mg#, so the chart below can follow the liquid line of descent against temperature or pressure.
 
 Save for Thermobar (CSV) writes one row per run for the Python package Thermobar (Wieser et al., 2022): the run, P in kbar and T in K from the run details, the melt as _Liq columns with Fe3Fet_Liq, and the first phase of each mineral Thermobar knows as _Ol, _Opx, _Cpx, _Gt, _Plag, _Kspar, _Amp and _Sp columns, with FeOt for total Fe. Read it with Thermobar's import_excel to pair the phases for thermometry and barometry. The Phases page has the same button for the open project.
 
@@ -956,11 +958,12 @@ The desktop program also works without its window.
 | modalyx | Opens the window. |
 | modalyx folder | Opens the window with the session folder imported. |
 | modalyx folder --images | The same, starting on the Images page. |
+| modalyx table.csv | Opens a table (CSV, Excel) in the column check, as Open table does. A file dropped on the program's icon opens the same way. |
 | modalyx project.json | Opens the project with its results calculated. |
 | modalyx-cli run project.json | Prints the full report as CSV. |
 | modalyx-cli run project.json --mc | The same with the Monte Carlo calculation. |
 | modalyx-cli run project.json --xlsx out.xlsx | Also writes the Excel workbook. |
-| modalyx-cli import folder | Lists every analysis with its suggested phase, mineral name, formula check, beam diameter, total rule and Mg number. |
+| modalyx-cli import folder | The folder may also be a table (CSV, Excel). Lists every analysis with its suggested phase, mineral name, formula check, beam diameter, total rule and Mg number. |
 | modalyx-cli import folder --xlsx out.xlsx | Accepts every first suggestion, builds the means and writes the workbook. |
 | modalyx-cli series run1.json run2.json ... [--xlsx out.xlsx] | Prints the Run series table as CSV, as Save table (CSV) on the Run series page writes it. Saved series (.modalyx-series) can be given too. --xlsx also writes the workbook of Save workbook (Excel). |
 | modalyx-cli --help | Lists these commands. |

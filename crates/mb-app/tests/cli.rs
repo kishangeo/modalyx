@@ -21,6 +21,16 @@ fn cli_run_prints_the_report() {
     assert!(text.lines().count() > 50 && text.contains("Fe deficit"), "{text}");
 }
 
+#[test]
+fn cli_import_reads_a_table() {
+    let path = std::env::temp_dir().join(format!("modalyx-cli-table-{}.csv", std::process::id()));
+    std::fs::write(&path, "Olivine,,,\nPoint,SiO2,MgO,FeO\n1,40,49,10\n").unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_modalyx-cli")).arg("import").arg(&path).output().expect("modalyx-cli starts");
+    std::fs::remove_file(&path).unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success() && text.lines().count() == 2 && text.contains(",1,99.000,Olivine,"), "{text}");
+}
+
 /// The report of the demo project, Monte Carlo included, against the one stored in
 /// tests/examples/demo_report.csv. Numbers may differ in the last printed digit (the maths
 /// library of each system rounds its last bit its own way); everything else must be equal.

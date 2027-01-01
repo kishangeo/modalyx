@@ -107,11 +107,11 @@ pub fn from_text(text: &str) -> Result<Comp, String> {
     // A name that is no oxide must not end up in Other: a pasted sum or Mg# would count as weight.
     let mut read = vec![];
     for (n, v) in pairs.into_iter().filter(|(n, _)| !["total", "totals", "sum", "mg#", "mg-number"].contains(&n.trim_end_matches(':').to_ascii_lowercase().as_str())) {
-        let known = if index(n).is_some() { n } else { crate::jeol::analyte(n).ok_or(format!("\"{n}\" is not an oxide. Take that line out, or add its value to Other."))? };
+        let known = if index(n).is_some() { n.to_string() } else { crate::jeol::analyte(n).ok_or(format!("\"{n}\" is not an oxide. Take that line out, or add its value to Other."))? };
         read.push((known, v));
     }
     iron_once(&mut read);
-    Ok(from_pairs(read))
+    Ok(from_pairs(read.iter().map(|(n, v)| (n.as_str(), *v))))
 }
 
 /// `from_text`, which also takes a third column of standard deviations ("SiO2 49.95 0.22", "SiO2 49.95 \u{b1} 0.22"),

@@ -292,7 +292,7 @@ pub fn csv(rows: impl IntoIterator<Item = Vec<String>>) -> String {
     for cells in rows {
         let row: Vec<String> = cells
             .into_iter()
-            .map(|c| if c.contains([',', '"', '\n']) { format!("\"{}\"", c.replace('"', "\"\"")) } else { c })
+            .map(|c| if c.contains([',', '"', '\n', '\r']) { format!("\"{}\"", c.replace('"', "\"\"")) } else { c })
             .collect();
         s.push_str(&row.join(","));
         s.push('\n');
@@ -303,7 +303,7 @@ pub fn csv(rows: impl IntoIterator<Item = Vec<String>>) -> String {
 pub const SOFTWARE: &str = concat!("mb-core ", env!("CARGO_PKG_VERSION"));
 
 /// The program as named in exports, with the DOI of all versions.
-pub const CITE: &str = concat!("Modalyx ", env!("CARGO_PKG_VERSION"), " (Tiwari, 2026; https://doi.org/10.5281/zenodo.24786204)");
+pub const CITE: &str = concat!("Modalyx ", env!("CARGO_PKG_VERSION"), " (Tiwari, 2027; https://doi.org/10.5281/zenodo.24786204)");
 
 /// The report as rows of cells: the CSV and the Excel export are both written from this.
 pub fn report_rows(p: &Project, r: &Results) -> Vec<Vec<String>> {

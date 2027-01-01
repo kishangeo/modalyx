@@ -102,7 +102,6 @@ struct Decision {
     reason: String,
 }
 
-/// Suggestions are not stored in the project: work them out again after loading one.
 /// A scale of 0 once took an oxide out of the fit while its box stayed ticked: now the box says it.
 fn mend(p: &mut Project) {
     let spec = &mut p.spec;
@@ -116,6 +115,7 @@ fn mend(p: &mut Project) {
     }
 }
 
+/// Suggestions are not stored in the project: work them out again after loading one.
 fn rehint(doc: &mut Doc) {
     mend(&mut doc.project);
     for r in &mut doc.spots {
@@ -156,7 +156,7 @@ fn hints(s: &Spot) -> Vec<(String, String)> {
         })
         .collect();
     // A phase named in the point's comment comes first: the operator saw the texture.
-    if let Some(c) = phaseid::from_comment(&s.comment) {
+    if let Some(c) = phaseid::from_comment(&s.comment).map(|c| if c == "Mg-Al spinel" { phaseid::spinel_of(&s.comp()).unwrap_or(c) } else { c }) {
         let why = match out.iter().position(|h| h.0 == c) {
             Some(k) => format!("{c}: named in the point's comment \"{}\"; the chemistry agrees. {}", s.comment, out.remove(k).1),
             None => format!("{c}: named in the point's comment \"{}\"; the chemistry does not point to it, so check the point", s.comment),
@@ -201,6 +201,8 @@ enum Tab {
 #[derive(Clone, PartialEq)]
 enum Pending {
     Close,
+    /// Closing with runs in the series that are in no file.
+    CloseSeries,
     Open,
     Example,
     Demo,
@@ -277,6 +279,9 @@ struct App {
     by_phase: bool,
     baseline: Option<Baseline>,
     dark: bool,
+    /// Theme, zoom and window size as they are now, written at the end for the next start.
+    #[cfg(not(target_arch = "wasm32"))]
+    look: theme::Look,
     /// Theme the egui style was last built for.
     styled: Option<bool>,
     tex: Option<(String, Result<egui::TextureHandle, String>)>,
@@ -317,10 +322,14 @@ struct App {
     saving: String,
     dirty: bool,
     checked: f64,
-    /// Earlier and undone states of the project, and the state they are measured against.
-    undo: Vec<String>,
-    redo: Vec<String>,
-    last: String,
+    /// Earlier and undone states of the project, and the state they are measured against. Each has the number of the
+    /// project it belongs to: Undo also goes back over the opening of another one.
+    undo: Vec<(usize, String)>,
+    redo: Vec<(usize, String)>,
+    last: (usize, String),
+    /// The number of the open project, and `path` and `saved` of every project that was open before.
+    project: usize,
+    files: Vec<(Option<String>, String)>,
     /// Recalculate on the Mass balance page whenever the inputs change.
     auto: bool,
     confirm: Option<Pending>,
@@ -340,8 +349,8 @@ struct App {
     drill: Option<String>,
     /// Run series: the projects compared, and the chart axes.
     series: Vec<series::Run>,
-    /// The runs taken away by Clear, until they are brought back.
-    cleared: Vec<series::Run>,
+    /// The runs last taken away, each with its place in the table, until they are brought back.
+    cleared: Vec<(usize, series::Run)>,
     series_x: usize,
     /// The x axis of the Run series charts runs from high to low.
     series_rev: bool,
@@ -381,6 +390,8 @@ impl Default for App {
             by_phase: false,
             baseline: None,
             dark: true,
+            #[cfg(not(target_arch = "wasm32"))]
+            look: Default::default(),
             styled: None,
             tex: None,
             manual: 0,
@@ -411,7 +422,9 @@ impl Default for App {
             checked: 0.0,
             undo: vec![],
             redo: vec![],
-            last: String::new(),
+            last: Default::default(),
+            project: 0,
+            files: vec![Default::default()],
             auto: false,
             confirm: None,
             preview: vec![],
@@ -501,8 +514,8 @@ impl App {
         } else if !self.dirty && self.copy.is_some() {
             self.forget_copy();
         }
-        if snap != self.last && !typing {
-            if !self.last.is_empty() {
+        if snap != self.last.1 && !typing {
+            if !self.last.1.is_empty() {
                 self.undo.push(std::mem::take(&mut self.last));
                 // ponytail: whole-project snapshots, 50 deep; store diffs if sessions get large enough for this to hurt.
                 if self.undo.len() > 50 {
@@ -510,7 +523,7 @@ impl App {
                 }
                 self.redo.clear();
             }
-            self.last = snap;
+            self.last = (self.project, snap);
         }
     }
 
@@ -523,8 +536,14 @@ impl App {
         self.kept.clear();
     }
 
-    /// Another project came in: a selection or table filter left from the last one would hide its rows.
+    /// Another project came in: a selection or table filter left from the last one would hide its rows and a pinned
+    /// baseline would compare two charges. Called while `path` and `saved` are still those of the last project, which
+    /// are kept for Undo.
     fn fresh_view(&mut self) {
+        self.files[self.project] = (self.path.clone(), self.saved.clone());
+        self.files.push(Default::default());
+        self.project = self.files.len() - 1;
+        (self.baseline, self.drill) = (None, None);
         self.picked.clear();
         self.lasso.clear();
         (self.anchor, self.sel, self.img) = (None, None, 0);
@@ -541,19 +560,32 @@ impl App {
     fn step(&mut self, back: bool) {
         self.track(false);
         let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
-        let Some(state) = from.pop() else {
+        let Some((project, state)) = from.pop() else {
             self.status = if back { "Nothing to undo.".into() } else { "Nothing to redo.".into() };
             return;
         };
         if let Ok(mut doc) = serde_json::from_str::<Doc>(&state) {
-            to.push(std::mem::replace(&mut self.last, state));
+            to.push(std::mem::replace(&mut self.last, (project, state)));
+            let other = project != self.project;
+            if other {
+                // Its own file comes back with it: Save must not write this project over the other one.
+                self.files[self.project] = (self.path.take(), std::mem::take(&mut self.saved));
+                (self.path, self.saved) = self.files[project].clone();
+                self.project = project;
+                (self.results, self.baseline, self.drill) = (None, None, None);
+            }
             rehint(&mut doc);
             self.doc = doc;
+            if other {
+                self.recalculate();
+            }
             // As it will be compared: what reads back slightly differently is no new step.
-            self.last = self.snapshot();
+            self.last.1 = self.snapshot();
             self.picked.clear();
-            self.dirty = self.last != self.saved;
-            self.status = if back { theme::keys("Undone. Ctrl+Y brings it back.") } else { "Redone.".into() };
+            self.dirty = self.last.1 != self.saved;
+            self.status = if other {
+                format!("This is {} again.", self.path.as_deref().map_or("the project without a file that was open", file_name))
+            } else if back { theme::keys("Undone. Ctrl+Y brings it back.") } else { "Redone.".into() };
         }
     }
 
@@ -609,6 +641,7 @@ impl App {
         let done = { let _ = ask; self.saving = self.snapshot(); save_text(&self.file_stem(), text).then(String::new) };
         if let Some(p) = done {
             self.saved = self.snapshot();
+            self.run_in_file();
             self.dirty = false;
             self.status = if p.is_empty() { "Project saved.".into() } else { format!("Saved {p}.") };
             if !p.is_empty() {
@@ -695,7 +728,8 @@ impl App {
     fn proceed(&mut self, what: Pending, ctx: &egui::Context) {
         self.menu = false; // on a phone the menu covers the page that the action changes
         match what {
-            Pending::Close => {
+            Pending::Close if self.loose_run().is_some() => self.confirm = Some(Pending::CloseSeries),
+            Pending::Close | Pending::CloseSeries => {
                 self.quit = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -709,9 +743,9 @@ impl App {
                 self.path = None;
             }
             Pending::New => {
+                self.fresh_view();
                 self.doc = Doc::default();
                 (self.results, self.path) = (None, None);
-                self.fresh_view();
                 self.saved = self.snapshot();
                 self.tab = Tab::Spots;
                 self.status = "New, empty project.".into();
@@ -937,8 +971,20 @@ impl App {
         // Directly entered compositions are kept; spot-derived entries are rebuilt.
         p.phases = old.iter().filter(|e| e.spots.is_empty()).cloned().collect();
         let n = groups.len();
-        for ((name, choice, spots, ids), minor) in groups.into_iter().zip(minors) {
-            let prev = old.iter().find(|e| e.phase.name == name);
+        // A mean the user gave a name of its own ("Melt") keeps it, with its settings: known by its analyses, as long
+        // as they are still one group of the same phase.
+        let own: Vec<Option<&PhaseEntry>> = groups
+            .iter()
+            .map(|g| {
+                old.iter().find(|e| {
+                    let shares = |o: &(String, String, Vec<Comp>, Vec<String>)| o.3.iter().any(|i| e.spot_ids.contains(i));
+                    e.choice == g.1 && e.phase.name != g.1 && !e.phase.name.starts_with(&format!("{} (", g.1)) && groups.iter().all(|o| o.0 != e.phase.name && shares(o) == (o.0 == g.0))
+                })
+            })
+            .collect();
+        for (((name, choice, spots, ids), minor), own) in groups.into_iter().zip(minors).zip(own) {
+            let prev = old.iter().find(|e| e.phase.name == name).or(own);
+            let name = prev.map_or(name, |e| e.phase.name.clone());
             p.phases.push(PhaseEntry {
                 phase: Phase {
                     name,
@@ -949,7 +995,8 @@ impl App {
                 },
                 choice,
                 domain: prev.map_or(String::new(), |e| e.domain.clone()),
-                sd: comp::sd(&spots),
+                // One analysis has no scatter: the SD entered for it stays when the means are built again.
+                sd: comp::sd(&spots).or(prev.filter(|e| e.spots.len() == 1 && spots.len() == 1).and_then(|e| e.sd)),
                 spots,
                 spot_ids: ids,
                 minor,
@@ -1376,7 +1423,7 @@ impl App {
                     for (l, &k) in layers.iter().enumerate() {
                         ui.label(format!("Layer {}", l + 1));
                         ui.label(p.charge.materials[k].name.clone());
-                        theme::num(ui, Some(NUM.into()), dv(&mut p.charge.masses[l]));
+                        theme::num(ui, Some(NUM.into()), dv(&mut p.charge.masses[l]).max_decimals(6)); // a few mg, written in g
                         ui.end_row();
                     }
                 });
@@ -1506,7 +1553,7 @@ impl App {
                 if nk > 1 && p.charge.loads_known {
                     ui.horizontal(|ui| {
                         ui.label("Weighing error of each layer mass (1 SD, in the unit of the masses)");
-                        theme::num(ui, Some(NUM.into()), dv(&mut p.charge.weigh_sd));
+                        theme::num(ui, Some(NUM.into()), dv(&mut p.charge.weigh_sd).max_decimals(6));
                     });
                 } else if nk > 1 {
                     ui.label("Load fractions solved from the chemistry: Monte Carlo keeps the starting bulk fixed.");
@@ -1785,14 +1832,13 @@ impl App {
             if let Some(oxide) = jump {
                 // The scatter of the Analyses page, with this oxide on the y axis (as the analyses report it).
                 self.chart_on = true;
-                self.chart_y = if oxide == "FeOT" { "FeO".into() } else { oxide };
+                self.chart_y = oxide;
                 self.tab = Tab::Spots;
             }
         });
     }
 }
 
-/// Headline numbers of the fit that feeds restoration, and its retained modes as bars.
 /// A fit kept for comparison while trying changes ("Pin as baseline" on the Mass balance page).
 /// Only for this session: it is not saved with the project.
 #[derive(Clone)]
@@ -1835,6 +1881,7 @@ impl Baseline {
 
 const UNWEIGHED: &str = "Every layer mass is still 1.00. Enter the weighed masses on the Charge page, or untick \"Loaded masses were weighed\" to solve the loads from the chemistry; the result depends on them.";
 
+/// Headline numbers of the fit that feeds restoration, and its retained modes as bars.
 fn kpis(ui: &mut egui::Ui, p: &Project, r: &Results) {
     let Some(f) = r.fits.iter().find(|(m, _)| *m == p.source).and_then(|(_, f)| f.as_ref().ok()) else { return };
     let c = theme::pal(ui);
@@ -2153,7 +2200,7 @@ fn show_results(ui: &mut egui::Ui, p: &Project, r: &Results, pair: &mut (usize, 
 fn ui_about(ui: &mut egui::Ui) {
     theme::section(ui, theme::APP_NAME);
     ui.label(format!("Version {}. Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in).", env!("CARGO_PKG_VERSION")));
-    ui.label("Free software under the MIT License. To cite it: Tiwari, K. (2026), Modalyx, doi:10.5281/zenodo.24786204 (all versions); the DOI of each version is on the website. When the phase suggestions are used, cite Tiwari & Ghosh (2026) too, named below.");
+    ui.label("Free software under the MIT License. To cite it: Tiwari, K. (2027), Modalyx, doi:10.5281/zenodo.24786204 (all versions); the DOI of each version is on the website. When the phase suggestions are used, cite Tiwari & Ghosh (2026) too, named below.");
     #[cfg(not(target_arch = "wasm32"))]
     update::ui(ui);
     // The browser version: say when its files are kept (web/sw.js is in charge of the page).
@@ -2271,7 +2318,7 @@ impl App {
             let ignored: Vec<&str> = p.cols.iter().filter(|x| x.1.is_empty()).map(|x| x.0.as_str()).collect();
             if !ignored.is_empty() {
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new("Not read (not an oxide wt.% column):").color(c.weak));
+                ui.label(egui::RichText::new("Not read (no oxide wt.% column, or the second one of an oxide):").color(c.weak));
                 egui::ScrollArea::vertical().id_salt("not read").max_height(76.0).show(ui, |ui| ui.add(egui::Label::new(ignored.join(", ")).wrap()));
             }
             ui.add_space(8.0);
@@ -2307,6 +2354,10 @@ impl eframe::App for App {
     #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.forget_copy();
+        if let Some(f) = look_file() {
+            let _ = f.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(f, self.look.text());
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -2433,9 +2484,12 @@ impl eframe::App for App {
             ui.weak("Single keys work when no box is being typed in.");
         });
         self.keys_help = open;
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quit && self.snapshot() != self.saved {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.confirm = Some(Pending::Close);
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quit {
+            let unsaved = self.snapshot() != self.saved;
+            if unsaved || self.loose_run().is_some() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.confirm = Some(if unsaved { Pending::Close } else { Pending::CloseSeries });
+            }
         }
         if ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S))) {
             self.save_project(true);
@@ -2468,19 +2522,20 @@ impl eframe::App for App {
                 ui.label(egui::RichText::new("Unsaved changes").font(theme::bold(16.0)));
                 ui.add_space(4.0);
                 ui.label(match what {
-                    Pending::Close => "The project has changes that are not saved. Closing now discards them.",
-                    Pending::New => "The project has changes that are not saved. Starting a new one discards them.",
-                    _ => "The project has changes that are not saved. Opening another project discards them.",
+                    Pending::CloseSeries => format!("{} was added to the run series from the open project and is in no file. Closing now loses it.", self.loose_run().unwrap_or("A run")),
+                    Pending::Close => "The project has changes that are not saved. Closing now discards them.".into(),
+                    Pending::New => "The project has changes that are not saved. Starting a new one discards them.".into(),
+                    _ => "The project has changes that are not saved. Opening another project discards them.".into(),
                 });
                 ui.add_space(8.0);
                 theme::actions(ui, |ui| {
-                    if theme::primary(ui, "Save first").clicked() {
+                    if theme::primary(ui, if what == Pending::CloseSeries { "Save series first" } else { "Save first" }).clicked() {
                         choice = Some(1);
                     }
                     if ui.button("Cancel").clicked() {
                         choice = Some(0);
                     }
-                    if ui.add(theme::danger(ui, "Discard changes")).clicked() {
+                    if ui.add(theme::danger(ui, if what == Pending::CloseSeries { "Close anyway" } else { "Discard changes" })).clicked() {
                         choice = Some(2);
                     }
                 });
@@ -2489,6 +2544,13 @@ impl eframe::App for App {
                 choice = Some(0);
             }
             match choice {
+                Some(1) if what == Pending::CloseSeries => {
+                    self.save_series();
+                    if self.loose_run().is_none() {
+                        self.confirm = None;
+                        self.proceed(what, ctx);
+                    }
+                }
                 Some(1) => {
                     self.save_project(false);
                     if self.snapshot() == self.saved {
@@ -2502,6 +2564,18 @@ impl eframe::App for App {
                 }
                 Some(_) => self.confirm = None,
                 None => {}
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (rect, max, min) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().maximized == Some(true), i.viewport().minimized == Some(true)));
+            (self.look.dark, self.look.zoom) = (self.dark, ctx.zoom_factor());
+            if !min {
+                self.look.max = max;
+            }
+            // The size to come back to is the one before the window filled the screen.
+            if let Some(r) = rect.filter(|_| !min && !max) {
+                self.look.size = (r.size() * ctx.zoom_factor()).into();
             }
         }
         if self.styled != Some(self.dark) {
@@ -2615,6 +2689,8 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     if half(ui, if self.dark { "Light theme" } else { "Dark theme" }).clicked() {
                         self.dark = !self.dark;
+                        #[cfg(target_arch = "wasm32")]
+                        web::keep_theme(self.dark);
                     }
                     #[cfg(not(target_arch = "wasm32"))]
                     if half(ui, "Updates").on_hover_text("Check for updates: asks modalyx-geo.vercel.app for the newest version number and shows the answer on the Methods page. Nothing is sent.").clicked() {
@@ -2777,22 +2853,23 @@ fn main() -> eframe::Result {
     if let Some(code) = cli::run(&args) {
         std::process::exit(code);
     }
+    let look = look_file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(theme::Look::default(), |t| theme::Look::read(&t));
+    let (zoom, max) = (look.zoom, look.max);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 760.0])
+            .with_inner_size(look.size)
             .with_min_inner_size([980.0, 680.0])
             .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default()),
         ..Default::default()
     };
     // `modalyx project.json` opens the project with its results calculated.
-    let mut app = App::default();
+    let mut app = App { dark: look.dark, look, ..Default::default() };
     app.recent = recent_file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(vec![], |t| t.lines().filter(|l| !l.is_empty()).map(String::from).collect());
     if let Some(mut doc) = args.get(1).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|b| serde_json::from_str::<Doc>(&b).ok()) {
         rehint(&mut doc);
         app.results = Some(project::run(&doc.project, false));
         app.ran_on = serde_json::to_string(&doc.project).unwrap_or_default();
         app.doc = doc;
-        rehint(&mut app.doc);
         app.saved = app.snapshot();
         app.tab = Tab::Results;
         app.status = format!("Opened {}.", args[1]);
@@ -2809,10 +2886,12 @@ fn main() -> eframe::Result {
             app.path = Some(file).filter(|f| !f.is_empty());
         }
     }
+    // `modalyx table.xlsx` (a file dropped on the program) opens the table in the column check, or adds the picture.
     // A project file that does not open says why, in the empty window.
-    if let Some(p) = args.get(1).filter(|p| app.path.is_none() && [PROJECT_EXT, "json"].iter().any(|x| p.to_lowercase().ends_with(&format!(".{x}")))) {
+    if let Some(p) = args.get(1).filter(|p| app.path.is_none() && !p.to_lowercase().ends_with(".modalyx-series") && !std::path::Path::new(p).is_dir()) {
+        let kind = if [PROJECT_EXT, "json"].iter().any(|x| p.to_lowercase().ends_with(&format!(".{x}"))) { Pick::Project } else { Pick::Table };
         match std::fs::read(p) {
-            Ok(b) => drop(app.tx.send((Pick::Project, p.clone(), b))),
+            Ok(b) => drop(app.tx.send((kind, p.clone(), b))),
             Err(e) => app.status = format!("Cannot open {p}: {e}"),
         }
     }
@@ -2836,6 +2915,11 @@ fn main() -> eframe::Result {
     }
     eframe::run_native(theme::APP_NAME, options, Box::new(|cc| {
         theme::fonts(&cc.egui_ctx);
+        cc.egui_ctx.set_zoom_factor(zoom);
+        // Once the window is there: asked for beforehand, Windows calls it maximized and leaves it at its size.
+        if max {
+            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
         Ok(Box::new(app))
     }))
 }
@@ -2952,6 +3036,35 @@ mod tests {
         app.add_spots(raw.into_iter().cloned().collect());
         assert_eq!(app.doc.spots.len(), 25);
         assert!(table_preview("notes.csv", b"nothing here").is_err());
+    }
+
+    /// A renamed mean is the same phase when the means are built again; one whose analyses now belong elsewhere is not.
+    #[test]
+    fn a_renamed_mean_keeps_its_name_and_settings() {
+        let mut app = App::default();
+        app.add_spots(table_preview("t.csv", b"Sample,No,Phase,SiO2,Al2O3,FeO,MgO,CaO\nA,1,gl,50,15,9,8,11\nA,2,gl,51,15,9,8,11\nA,3,ol,40,0,10,49,0.2\nA,4,ol,40.2,0,10,49,0.2\n").unwrap_or_else(|e| panic!("{e}")).spots);
+        for r in &mut app.doc.spots {
+            let h = r.hint[0].0.clone();
+            assign(r, &h);
+        }
+        app.build_means();
+        let names = |app: &App| app.doc.project.phases.iter().map(|e| e.phase.name.clone()).collect::<Vec<_>>();
+        assert_eq!((names(&app), app.doc.project.melt), (vec!["Silicate glass/melt".to_string(), "Olivine".into()], Some(0)));
+        app.doc.project.phases[0].phase.name = "Melt".into();
+        app.doc.project.phases[1].phase.name = "Ol".into();
+        app.doc.project.phases[1].phase.k_override = Some(0.31);
+        app.doc.spots[1].include = false;
+        app.build_means();
+        let p = &app.doc.project;
+        assert_eq!((names(&app), p.melt, p.phases[0].spots.len(), p.phases[1].phase.k_override), (vec!["Melt".into(), "Ol".into()], Some(0), 1, Some(0.31)));
+        // Split into two populations, the name fits neither.
+        app.doc.spots[3].population = "rim".into();
+        app.build_means();
+        assert_eq!(names(&app), ["Melt", "Olivine", "Olivine (rim)"]);
+        // Named as another phase, nothing of the old one stays.
+        app.doc.spots[0].phase = "Garnet".into();
+        app.build_means();
+        assert_eq!(names(&app)[0], "Garnet");
     }
 
     #[test]
@@ -3096,5 +3209,43 @@ mod tests {
         app.step(false);
         app.step(false);
         assert_eq!(app.doc.project.phases[glass].phase.comp[comp::FE], 6.5);
+    }
+
+    /// Undo goes back over the opening of another project, and the file name goes with it: Save then writes each
+    /// project to its own file.
+    #[test]
+    fn undo_over_an_opened_project_brings_its_file_back() {
+        let mut app = App::default();
+        app.example();
+        (app.path, app.saved) = (Some("C:/runs/a.modalyx".into()), app.snapshot());
+        app.track(false);
+        app.doc.project.meta.notes = "changed".into();
+        app.track(false);
+        app.proceed(Pending::New, &egui::Context::default());
+        app.track(false);
+        assert!(app.path.is_none() && !app.dirty);
+        app.step(true);
+        assert!(app.results.is_some(), "the numbers are those of the project shown");
+        assert_eq!((app.path.as_deref(), app.doc.project.meta.notes.as_str(), app.dirty), (Some("C:/runs/a.modalyx"), "changed", true));
+        app.step(true);
+        assert!(!app.dirty && app.path.is_some());
+        app.step(false);
+        app.step(false);
+        assert!(app.results.is_none() && app.path.is_none() && !app.dirty && app.doc.project.phases.is_empty());
+    }
+
+    /// The SD entered for a phase of one analysis stays when the means are built again.
+    #[test]
+    fn an_entered_sd_survives_building_the_means() {
+        let mut app = App::default();
+        app.demo();
+        let k = app.doc.spots.iter().position(|r| r.hint.first().is_some_and(|h| h.0 == "Olivine")).unwrap();
+        assign(&mut app.doc.spots[k], "Olivine");
+        app.doc.spots[k].include = true;
+        app.build_means();
+        assert!(app.doc.project.phases.len() == 1 && app.doc.project.phases[0].sd.is_none());
+        app.doc.project.phases[0].sd = Some([0.1; N]);
+        app.build_means();
+        assert_eq!(app.doc.project.phases[0].sd, Some([0.1; N]));
     }
 }

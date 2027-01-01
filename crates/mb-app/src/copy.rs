@@ -79,7 +79,7 @@ pub fn methods(p: &Project, r: &Results, left_out: usize) -> String {
     // Minor oxides fitted on rows of their own (NiO ...) count among the fitted oxides.
     let fitted = list((0..N).filter(|&i| held(i)).map(|i| NAMES[i].to_string()).chain(f.extra.iter().filter(|e| e.fitted).map(|e| e.name.clone())).collect());
     let mut s = format!(
-        "Phase proportions were calculated with Modalyx {} (Tiwari, 2026; https://doi.org/10.5281/zenodo.24786204) by non-negative least-squares mass balance of {phases} against the bulk composition of the charge as loaded. The fit ({}) used {fitted}, on the {} compositions",
+        "Phase proportions were calculated with Modalyx {} (Tiwari, 2027; https://doi.org/10.5281/zenodo.24786204) by non-negative least-squares mass balance of {phases} against the bulk composition of the charge as loaded. The fit ({}) used {fitted}, on the {} compositions",
         env!("CARGO_PKG_VERSION"),
         f.mode.label(),
         if f.dry_basis { "volatile-free (dry) recalculated" } else { "analysed" },

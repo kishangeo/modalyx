@@ -107,11 +107,12 @@ fn oxide(r: &SpotRow, name: &str) -> Option<f64> {
     r.spot.oxides.iter().find(|(k, _)| k == name).map(|(_, v)| *v)
 }
 
-/// Value of a chart axis: "Total", "Mg#" or an oxide as reported.
+/// Value of a chart axis: "Total", "Mg#", "FeOT" (all iron as FeO, however the table gives it) or an oxide as reported.
 fn axis(r: &SpotRow, name: &str) -> Option<f64> {
     match name {
         "Total" => Some(r.spot.total),
         "Mg#" => formula::mg_number(&r.spot.comp()),
+        "FeOT" => Some(r.spot.comp()[mb_core::comp::FE]),
         _ => oxide(r, name),
     }
 }
@@ -748,7 +749,13 @@ impl App {
                         row.col(|ui| match r.hint.first().cloned() {
                             Some((choice, _)) => {
                                 let all: Vec<&str> = r.hint.iter().map(|h| h.1.as_str()).collect();
-                                ui.label(crate::with_species(&choice, &r.spot.comp())).on_hover_text(all.join("\n\n"));
+                                // A long name is cut, never the links behind it.
+                                let links = if r.phase != choice { 34.0 } else { 0.0 } + if ambiguous(r) { 48.0 } else { 0.0 };
+                                let width = (ui.available_width() - links).max(40.0);
+                                ui.scope(|ui| {
+                                    ui.set_max_width(width);
+                                    ui.add(egui::Label::new(crate::with_species(&choice, &r.spot.comp())).truncate()).on_hover_text(all.join("\n\n"));
+                                });
                                 if r.phase != choice && crate::theme::link(ui, "use").clicked() {
                                     assign(r, &choice);
                                 }
@@ -832,7 +839,7 @@ impl App {
     /// Scatter of the rows shown, coloured by phase. Returns the analysis clicked.
     fn spot_chart(&mut self, ui: &mut egui::Ui, view: &[usize], oxides: &[String]) -> Option<usize> {
         use egui_plot::{Legend, Plot, PlotPoint, Points};
-        let options: Vec<String> = ["Total", "Mg#"].into_iter().map(String::from).chain(oxides.iter().cloned()).collect();
+        let options: Vec<String> = ["Total", "Mg#", "FeOT"].into_iter().map(String::from).chain(oxides.iter().filter(|o| *o != "FeOT").cloned()).collect();
         for (axis, fallback) in [(&mut self.chart_x, "SiO2"), (&mut self.chart_y, "MgO")] {
             if !options.contains(axis) {
                 *axis = if options.iter().any(|o| o == fallback) { fallback.into() } else { options[0].clone() };
@@ -924,6 +931,15 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn total_iron_is_an_axis_whatever_the_table_calls_it() {
+        for (name, want) in [("FeO", 10.0), ("FeOT", 10.0), ("Fe2O3", 8.9981)] {
+            let mut r = crate::SpotRow::default();
+            r.spot.oxides = vec![("SiO2".into(), 40.0), (name.into(), 10.0)];
+            assert!((super::axis(&r, "FeOT").unwrap() - want).abs() < 1e-6, "{name}");
+        }
+    }
+
     /// The melt and the usual minerals look the same whatever else is in the charge, and no two phases share a colour.
     #[test]
     fn phase_colours_are_fixed_and_distinct() {

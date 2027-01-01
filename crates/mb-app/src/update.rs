@@ -82,11 +82,28 @@ pub fn check(ctx: &egui::Context) {
         return;
     }
     *lock(&FOUND) = Some(CHECKING.into());
+    // A download that failed, or an installer that was closed, can be tried again.
+    #[cfg(windows)]
+    lock(&GET).take_if(|g| g != CHECKING);
     let ctx = ctx.clone();
     std::thread::spawn(move || {
         *lock(&FOUND) = Some(fetch().unwrap_or_default());
         ctx.request_repaint();
     });
+}
+
+/// Installers of earlier updates, which would stay in the temporary folder for good. Only the installer is deleted,
+/// and its folder when nothing else is in it; one that is still running stays.
+#[cfg(windows)]
+fn clear_old(temp: &std::path::Path) {
+    let list = |d: &std::path::Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let named = |p: &std::path::Path, a: &str, z: &str| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(a) && n.ends_with(z));
+    for dir in list(temp).into_iter().filter(|d| named(d, "modalyx-update-", "") && !d.is_symlink()) {
+        for f in list(&dir).into_iter().filter(|f| named(f, "modalyx_", "_x64-setup.exe")) {
+            let _ = std::fs::remove_file(f);
+        }
+        let _ = std::fs::remove_dir(dir);
+    }
 }
 
 /// Download the Windows installer of the website and start it; Modalyx then closes the usual way
@@ -96,6 +113,7 @@ fn install(ctx: &egui::Context, v: String) {
     *lock(&GET) = Some(CHECKING.into());
     let ctx = ctx.clone();
     std::thread::spawn(move || {
+        clear_old(&std::env::temp_dir());
         // A new folder for each download (create_dir fails if it exists), so no file planted beforehand is run.
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let dir = std::env::temp_dir().join(format!("modalyx-update-{}-{stamp}", std::process::id()));
@@ -112,7 +130,7 @@ fn install(ctx: &egui::Context, v: String) {
             "The installer could not be downloaded from modalyx-geo.vercel.app.".to_string()
         } else if !checked {
             let _ = std::fs::remove_dir_all(&dir);
-            "The downloaded installer does not match the checksum listed on modalyx-geo.vercel.app, so it was not started. Try again, or download it from the website.".to_string()
+            "The downloaded installer does not match the checksum listed on modalyx-geo.vercel.app, so it was not started. Press Check for updates to try again, or download it from the website.".to_string()
         } else {
             match Command::new(&exe).spawn() {
                 Ok(_) => {
@@ -194,6 +212,22 @@ mod tests {
         assert!(super::newer("0.4.1\n", "0.4.0"));
         assert!(!super::newer("0.4.0", "0.4.0"));
         assert!(!super::newer("0.3.9", "0.4.0"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_old_installers_are_deleted() {
+        let temp = std::env::temp_dir().join(format!("modalyx-test-update-{}", std::process::id()));
+        let put = |f: &str| {
+            let f = temp.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "MZ").unwrap();
+        };
+        ["modalyx-update-1-2/modalyx_0.4.9_x64-setup.exe", "modalyx-update-3-4/notes.txt", "other/modalyx_0.4.9_x64-setup.exe"].iter().for_each(|f| put(f));
+        super::clear_old(&temp);
+        let left = ["modalyx-update-1-2", "modalyx-update-3-4/notes.txt", "other/modalyx_0.4.9_x64-setup.exe"].map(|f| temp.join(f).exists());
+        std::fs::remove_dir_all(&temp).unwrap();
+        assert_eq!(left, [false, true, true]);
     }
 
     #[test]

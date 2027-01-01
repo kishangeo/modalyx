@@ -1,3 +1,33 @@
+## 0.4.31
+
+- Undo after opening another project: the project that comes back brings its own file name with it. Before, it kept the name of the project opened last, and Save wrote it over that file. Its balance is calculated again too.
+- The light or dark theme is kept for the next start, also in the browser. The desktop program also keeps the size of the interface (Ctrl and + or -) and of its window.
+- Run series: a run that was removed can be brought back, and so can the runs shown before a saved series was opened; before, only Clear could be taken back.
+- Phases: the standard deviation entered for a phase of one analysis stays when the phase means are built again; it was lost.
+- Phases: a mean that was given a name of its own (Melt for Silicate glass/melt) keeps the name, the choice of the melt and its other settings when the phase means are built again; it came back under the old name without them.
+- Analyses: the chart has an axis for total iron (FeOT). "Show on the Analyses chart" for iron showed MgO when the table calls its iron FeOT or Fe2O3.
+- A table (CSV, Excel) dropped on the icon of the program, or named after `modalyx` on the command line, opens in the window. It was ignored without a word.
+- Run series: leucite, melilite, corundum, titanite, cordierite, epidote and dolomite are abbreviated on the P-T diagram as the other minerals are.
+- Mass balance: a pinned baseline is dropped when another project is opened; it compared two different charges.
+- Charge: loaded masses and their weighing error show six decimals, for charges of a few milligrams written in grams.
+- Excel workbook: a phase mean of several thousand analyses no longer stops the export (the list of names is cut at what one cell holds), and samples called 1.10 or 12e3 keep their names.
+- Standards: the drift from the first to the last analysis is right when the hours are written without a leading zero (9:05 came after 10:30).
+- Import: a folder that links back to a folder above it no longer keeps the import running, and JEOL pictures ending in .jpeg are found.
+- Check for updates: after a failed download, pressing it again offers the download again. Installers of earlier updates are deleted from the temporary folder.
+- Images: the points of a table with dates such as 05/01/2026, 5-Jan-26 or 1/5/2026 2:30 PM, or with date cells of Excel, are shown on the pictures of their session. Such dates were not understood, and the points were taken for those of another mount and left out.
+- Tables: stage positions under X (mm), X (µm), Stage X or X-Pos are read, also without a Z column, so the points appear on the pictures; only columns named X, Y and Z were taken, and all three were needed.
+- Tables: an oxide that stands in two columns (measured and normalised to 100) is counted once, from the first column; the two were added together.
+- Tables: more headings are understood: SiO₂ with lowered figures, wt% SiO2, SiO2 (mass %), SiO2 %, TFeO, ΣFeO and Total Fe as FeO, Point ID, Pt., Mineral name, Oxide total and others.
+- Tables laid out as in papers: a sample name in merged cells counts for the rows below it, the name of a phase in a line over its block goes into the comments, names one row above the oxides are read, and footnote marks (SiO2a, 40.12*) do not matter.
+- Tables: a row of standard deviations without a name, of the number of analyses (n) or of detection limits is no longer taken for an analysis.
+- Tables: a point with a name (12-3) and a phase beside it keeps both; the name was dropped.
+- Command line: modalyx-cli import reads a table (CSV, Excel) as well as a session folder.
+- Images: Ctrl and scroll (two fingers on a touch screen) zooms the picture at the pointer.
+- Phase suggestions: "spinel" or "Cr-spinel" in a comment names the spinel the chemistry shows (chromite, Mg-Al spinel, magnetite); it was always read as Mg-Al spinel. More mineral names are understood in comments, among them nepheline, muscovite, titanite and cordierite.
+- Analyses: the link "use" stays in view beside a long suggestion such as Chromite/Cr-spinel: magnesiochromite; it was cut off with the name.
+- Run series: before the window closes, a question protects runs that were added from the open project and are in no file.
+- Command line: two files where one is expected are an error that names the usual cause, a path with a space and no quotes; before, the second was ignored. Output cut short by another program (| head) no longer ends in an error.
+
 ## 0.4.30
 
 - Monte Carlo: a note names every phase with fewer than five analyses. Resampling so few gives intervals that are too narrow (with two analyses, a 95 % interval holds the true mean only about half the time); the numbers themselves are unchanged. The manual has the table.

@@ -19,6 +19,8 @@ pub(crate) struct Run {
     doc: Vec<u8>,
     project: Project,
     results: Results,
+    /// Added from the open project in a state that no file holds: lost when the window closes.
+    loose: bool,
 }
 
 impl Run {
@@ -29,7 +31,7 @@ impl Run {
         let file = file_name(file).to_string();
         let id = project.meta.run_id.trim();
         let label = if id.is_empty() { file.rsplit_once('.').map_or(file.as_str(), |x| x.0).to_string() } else { id.to_string() };
-        Run { label, file, path, doc: vec![], results: project::run(&project, true), project }
+        Run { label, file, path, doc: vec![], results: project::run(&project, true), project, loose: false }
     }
 
     /// The fit this project uses for restoration: each run is read on its own chosen basis.
@@ -305,9 +307,11 @@ impl App {
         let series = serde_json::from_slice::<SeriesFile>(body).is_ok();
         match runs_of(name, body) {
             Ok(runs) if series => {
+                let before = !self.series.is_empty();
+                self.take_all_runs();
                 self.series = runs;
                 self.tab = Tab::Series;
-                self.status = format!("Opened the run series {} ({} runs).", file_name(name), self.series.len());
+                self.status = format!("Opened the run series {} ({} runs).{}", file_name(name), self.series.len(), if before { " The runs shown before can be brought back." } else { "" });
             }
             Ok(runs) => {
                 self.tab = Tab::Series;
@@ -319,15 +323,49 @@ impl App {
         }
     }
 
+    /// A run of the table that is in no file, by name.
+    pub(crate) fn loose_run(&self) -> Option<&str> {
+        self.series.iter().find(|r| r.loose).map(|r| r.label.as_str())
+    }
+
+    /// The open project was saved: the run added from it in this state is in a file now.
+    pub(crate) fn run_in_file(&mut self) {
+        let now = serde_json::to_vec(&self.doc).unwrap_or_default();
+        self.series.iter_mut().filter(|r| r.doc == now).for_each(|r| r.loose = false);
+    }
+
+    pub(crate) fn save_series(&mut self) {
+        let file = SeriesFile { modalyx_series: 1, runs: self.series.iter().map(|r| (r.file.clone(), r.project.clone())).collect() };
+        if save_text("runs.modalyx-series", serde_json::to_string_pretty(&file).unwrap_or_default()) {
+            self.series.iter_mut().for_each(|r| r.loose = false);
+        }
+    }
+
+    /// Empties the table; what was in it can be brought back.
+    fn take_all_runs(&mut self) {
+        if !self.series.is_empty() {
+            self.cleared = std::mem::take(&mut self.series).into_iter().enumerate().rev().collect();
+        }
+    }
+
+    /// The runs last taken away, back in their places.
+    fn bring_back(&mut self) {
+        while let Some((k, run)) = self.cleared.pop() {
+            self.series.insert(k.min(self.series.len()), run);
+        }
+    }
+
     /// The same project twice would only draw one point over the other.
     fn push_run(&mut self, run: Run, what: &str) {
         let text = |p: &Project| serde_json::to_string(p).unwrap_or_default();
         self.status = if let Some(k) = self.series.iter().position(|r| text(&r.project) == text(&run.project)) {
             // A run of a saved series comes without its analyses: the project file brings them.
             let fuller = self.series[k].doc.is_empty() && !run.doc.is_empty();
+            let loose = self.series[k].loose && run.loose;
             if fuller {
                 self.series[k] = run;
             }
+            self.series[k].loose = loose;
             format!("{}: {what} is already in the run series, as run {}.", if fuller { "Run updated" } else { "Not added" }, k + 1)
         } else {
             self.series.push(run);
@@ -344,7 +382,8 @@ impl App {
             if ui.button("Add the open project").on_hover_text("Adds the project you are working on, as it is now.").clicked() {
                 let name = self.path.clone().unwrap_or_else(|| "this project (no Run ID)".into());
                 let doc = serde_json::to_vec(&self.doc).unwrap_or_default();
-                self.push_run(Run { doc, ..Run::new(&name, self.doc.project.clone()) }, "the open project");
+                let loose = self.path.is_none() || self.snapshot() != self.saved;
+                self.push_run(Run { doc, loose, ..Run::new(&name, self.doc.project.clone()) }, "the open project");
             }
             if !self.series.is_empty() {
                 if ui.button("Sort by run name").clicked() {
@@ -363,14 +402,19 @@ impl App {
                     save_text("run_series_thermobar.csv", thermobar(self.series.iter().map(|r| (r.label.as_str(), &r.project))));
                 }
                 if ui.button("Save series").on_hover_text("One file with a copy of every project in the table. Open it again with \"Add project files\" or drop it on the window.").clicked() {
-                    let file = SeriesFile { modalyx_series: 1, runs: self.series.iter().map(|r| (r.file.clone(), r.project.clone())).collect() };
-                    save_text("runs.modalyx-series", serde_json::to_string_pretty(&file).unwrap_or_default());
+                    self.save_series();
                 }
                 if ui.add(crate::theme::danger(ui, "Clear")).clicked() {
-                    self.cleared = std::mem::take(&mut self.series);
+                    self.take_all_runs();
                 }
-            } else if !self.cleared.is_empty() && ui.button(format!("Bring back the cleared runs ({})", self.cleared.len())).clicked() {
-                self.series = std::mem::take(&mut self.cleared);
+            }
+            let back = match &self.cleared[..] {
+                [] => return,
+                [(_, run)] => format!("Bring back {}", run.label),
+                more => format!("Bring back the {} removed runs", more.len()),
+            };
+            if ui.button(back).clicked() {
+                self.bring_back();
             }
         });
         if self.series.is_empty() {
@@ -631,7 +675,7 @@ impl App {
             }
         });
         if let Some(k) = remove {
-            self.series.remove(k);
+            self.cleared = vec![(k, self.series.remove(k))];
         }
         if let Some(r) = open.and_then(|k| self.series.get(k)) {
             let body = if r.doc.is_empty() { serde_json::to_vec(&Doc { project: r.project.clone(), ..Default::default() }).unwrap_or_default() } else { r.doc.clone() };
@@ -657,6 +701,13 @@ fn abbreviation(choice: &str) -> Option<&'static str> {
         "Rutile" => "Rt",
         "Quartz" => "Qz",
         "Nepheline" => "Nph",
+        "Leucite" => "Lct",
+        "Melilite" => "Mll",
+        "Corundum" => "Crn",
+        "Titanite" => "Ttn",
+        "Cordierite" => "Crd",
+        "Epidote group" => "Ep",
+        "Dolomite group" => "Dol",
         "Amphibole" => "Amp",
         "Biotite group" => "Bt",
         "Apatite" => "Ap",
@@ -667,7 +718,6 @@ fn abbreviation(choice: &str) -> Option<&'static str> {
     })
 }
 
-/// Runs with both a temperature and a pressure: (T in \u{b0}C, P in GPa, "run: phase + phase", melt mode as a fraction).
 /// Phase names, and for each run with a fit and an x value (sorted by x) the top of each phase's band:
 /// the modes in wt.% added up in the order of the names. The melt comes first, so its band starts at zero
 /// and the melt fraction reads straight off the axis.
@@ -699,6 +749,7 @@ fn run_names(label: &str) -> String {
     label.split("; ").map(|r| r.split(": ").next().unwrap_or(r)).collect::<Vec<_>>().join(", ")
 }
 
+/// Runs with both a temperature and a pressure: (T in \u{b0}C, P in GPa, "run: phase + phase", melt mode as a fraction).
 /// Runs at the same temperature and pressure (a time series, a reversal) share one marker and one label.
 fn assemblages(runs: &[Run]) -> Vec<(f64, f64, String, f64)> {
     let mut out: Vec<(f64, f64, String, f64)> = vec![];
@@ -820,6 +871,30 @@ mod tests {
         app.series.clear();
         app.add_run("set.modalyx-series", serde_json::to_string(&file).unwrap().as_bytes());
         assert_eq!((app.series.len(), app.series[1].file.as_str()), (2, "third.json"));
+        // Only a run that no file holds asks a question before the window closes.
+        let ctx = egui::Context::default();
+        assert!(app.loose_run().is_none());
+        app.series[1].loose = true;
+        app.proceed(crate::Pending::Close, &ctx);
+        assert!(!app.quit && app.confirm == Some(crate::Pending::CloseSeries));
+        // Saving the project it came from puts it in a file.
+        app.series[1].doc = serde_json::to_vec(&app.doc).unwrap();
+        app.run_in_file();
+        app.confirm = None;
+        app.proceed(crate::Pending::Close, &ctx);
+        assert!(std::mem::take(&mut app.quit) && app.confirm.is_none());
+        // Runs taken away come back in their places: one of them, then all, also when another series took their place.
+        let order = |a: &App| a.series.iter().map(|r| r.file.clone()).collect::<Vec<_>>();
+        let was = order(&app);
+        app.cleared = vec![(0, app.series.remove(0))];
+        app.bring_back();
+        app.take_all_runs();
+        assert!(app.series.is_empty());
+        app.bring_back();
+        assert_eq!((order(&app), app.cleared.len()), (was.clone(), 0));
+        app.add_run("set.modalyx-series", serde_json::to_string(&file).unwrap().as_bytes());
+        assert_eq!((app.series.len(), app.cleared.len()), (2, 2));
+        app.cleared.clear();
         // A run of a saved series has no project file to open; a project file keeps its analyses for "open".
         assert!(app.series[1].doc.is_empty() && workbook(&app.series).unwrap().starts_with(b"PK"));
         app.add_run("C:/runs/one.modalyx", &serde_json::to_vec(&app.doc).unwrap());

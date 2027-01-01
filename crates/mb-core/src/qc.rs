@@ -19,7 +19,6 @@ pub enum Class {
     Unknown,
 }
 
-/// The 20 mineral choices followed by the non-mineral choices.
 /// Fe-Mg exchange coefficient with the melt at equilibrium, K_D = (Fe/Mg)mineral / (Fe/Mg)melt:
 /// (centre, half-width, source). Defined for Fe2+; with total Fe the measured value is a minimum.
 pub fn kd_fe_mg(choice: &str) -> Option<(f64, f64, &'static str)> {
@@ -54,6 +53,7 @@ pub fn kd_check(choice: &str, k: f64) -> Option<(&'static str, f64, f64, &'stati
 /// A secondary standard measured with the session: kept out of every phase mean.
 pub const STANDARD: &str = "Standard";
 
+/// The mineral choices followed by the non-mineral choices.
 pub const CHOICES: [(&str, Class); 40] = [
     ("Olivine", Class::Nam),
     ("Orthopyroxene", Class::Nam),

@@ -462,7 +462,7 @@ impl App {
             let together = |ui: &mut egui::Ui, width: f32| if ui.available_size_before_wrap().x < width { ui.end_row() };
             together(ui, 260.0);
             crate::theme::slider(ui, &mut self.zoom, 0.02..=4.0, false, Some(2));
-            ui.label("zoom");
+            ui.label("zoom").on_hover_text(crate::theme::keys("Ctrl + scroll zooms at the pointer."));
             if ui.button("fit").on_hover_text("Show the whole image.").clicked() {
                 self.fit = true;
             }
@@ -863,7 +863,7 @@ impl App {
         let (tool, zoom, px) = (self.tool, self.zoom, self.zoom / self.shrunk);
         let file_w = (tex.size_vec2().x * self.shrunk) as f64;
         // With a tool in hand a drag draws; it must not pan the image.
-        egui::ScrollArea::both().drag_to_scroll(tool == 0).show(ui, |ui| {
+        let mut view = egui::ScrollArea::both().drag_to_scroll(tool == 0).show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(tex.size_vec2() * zoom, if tool == 0 { egui::Sense::click() } else { egui::Sense::click_and_drag() });
             // Points drawn on this image, for the lasso.
             let mut drawn: Vec<(usize, egui::Pos2)> = vec![];
@@ -995,6 +995,16 @@ impl App {
                 resp.on_hover_text(crate::theme::sci(ui, &text));
             }
         });
+        // Ctrl + scroll, or two fingers: the spot under the pointer stays where it is.
+        let by = ui.input(|i| i.zoom_delta());
+        if let Some(at) = ui.input(|i| i.pointer.hover_pos()).filter(|p| by != 1.0 && view.inner_rect.contains(*p)) {
+            let new = (self.zoom * by).clamp(0.02, 4.0);
+            let p = at - view.inner_rect.min;
+            view.state.offset = ((view.state.offset + p) * (new / self.zoom) - p).max(egui::Vec2::ZERO);
+            view.state.store(ui.ctx(), view.id);
+            self.zoom = new;
+            ui.ctx().request_repaint();
+        }
     }
 }
 
@@ -1030,6 +1040,23 @@ mod tests {
             frame(ctx, app, vec![egui::Event::PointerMoved((*p).into())]);
         }
         frame(ctx, app, vec![button(path[path.len() - 1], false)]);
+    }
+
+    #[test]
+    fn the_photo_zooms_about_the_pointer() {
+        let mut app = App::default();
+        app.demo();
+        let ctx = egui::Context::default();
+        crate::theme::fonts(&ctx);
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        let before = app.zoom;
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(egui::pos2(300.0, 600.0)), egui::Event::Zoom(1.5)]);
+        assert!((app.zoom / before - 1.5).abs() < 1e-3, "{before} {}", app.zoom);
+        // Beside the photo nothing happens.
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(egui::pos2(300.0, 20.0)), egui::Event::Zoom(1.5)]);
+        assert!((app.zoom / before - 1.5).abs() < 1e-3);
     }
 
     #[test]

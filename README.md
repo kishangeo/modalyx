@@ -9,7 +9,7 @@ Author: Kishan Tiwari (kishantiwari@iitkgp.ac.in)
 
 ## How to cite
 
-Tiwari, K. (2026). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental
+Tiwari, K. (2027). Modalyx: phase mass balance and Fe deficit from electron microprobe analyses of experimental
 charges (Version 0.4.30) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25763653
 
 To cite whichever version is newest instead, use https://doi.org/10.5281/zenodo.24786204.
@@ -89,7 +89,7 @@ checked against the lab's 'CIPW workings' sheets to the printed two decimals.
 modalyx-cli import "path\to\session folder"
 ```
 
-lists every analysis below a JEOL session folder with its suggested phase and total-rule flag.
+lists every analysis below a JEOL session folder (or of a CSV or Excel table) with its suggested phase and total-rule flag.
 
 ```powershell
 modalyx-cli series run1.json run2.json run3.json --xlsx series.xlsx > series.csv

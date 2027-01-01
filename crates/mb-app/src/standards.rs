@@ -71,7 +71,11 @@ pub fn names(doc: &Doc) -> Vec<String> {
 fn analyses(doc: &Doc, name: &str) -> Vec<Comp> {
     let mut rows: Vec<_> = doc.spots.iter().filter(|r| r.phase == qc::STANDARD && name_of(&r.population) == name).collect();
     if rows.iter().all(|r| r.spot.time.is_empty() || mb_core::bse::minutes(&r.spot.time).is_some()) {
-        rows.sort_by(|a, b| (&a.spot.time, &a.spot.sample, a.spot.no).cmp(&(&b.spot.time, &b.spot.sample, b.spot.no)));
+        // By the time itself: as text, 9:05 would stand after 10:30.
+        rows.sort_by(|a, b| {
+            let key = |r: &'_ crate::SpotRow| mb_core::bse::minutes(&r.spot.time);
+            (key(a), &a.spot.time, &a.spot.sample, a.spot.no).cmp(&(key(b), &b.spot.time, &b.spot.sample, b.spot.no))
+        });
     }
     rows.iter().map(|r| r.spot.comp()).collect()
 }
@@ -203,10 +207,14 @@ mod tests {
         assert_eq!(names(&app.doc), vec!["SC olivine".to_string()]);
         // Reference = first analysis: its recovery is the mean over the first, the drift is last minus first.
         let a = analyses(&app.doc, "SC olivine");
-        let first = app.doc.spots[picked[0]].spot.time.clone();
+        let (first, second) = (app.doc.spots[picked[0]].spot.time.clone(), app.doc.spots[picked[1]].spot.time.clone());
         app.doc.spots[picked[0]].spot.time = "31/12/2025".into();
         app.doc.spots[picked[1]].spot.time = "02/01/2026".into();
         assert!(analyses(&app.doc, "SC olivine")[0] == app.doc.spots[picked[0]].spot.comp());
+        app.doc.spots[picked[0]].spot.time = "2026-01-05 10:30".into();
+        app.doc.spots[picked[1]].spot.time = "2026-01-05 9:05".into();
+        assert!(analyses(&app.doc, "SC olivine")[0] == app.doc.spots[picked[1]].spot.comp());
+        app.doc.spots[picked[1]].spot.time = second;
         app.doc.spots[picked[0]].spot.time = first;
         app.doc.standards.push(Standard { name: "SC olivine".into(), reference: a[0] });
         let rows = recovery(&a[0], &a);

@@ -104,23 +104,25 @@ fn total_window(choice: &str) -> (f64, f64) {
     }
 }
 
-/// Rank the mineral choices for one analysis. The first entry may be
-/// "Silicate glass/melt" when no mineral fits both chemistry and formula.
 /// The phase an operator wrote in a point's comment ("ol", "cpx core", "glass", "ol rim?"), when it is one of
 /// the choices of `qc::CHOICES`. The first word that names one counts, with or without a number after it
 /// ("ol1", "cpx2"). "sp" (also spot) and "cal" (also calibration) are left to the chemistry.
 /// The operator saw the texture; the chemistry cannot always separate glass from amphibole or mica.
+/// "Spinel" names the whole group: which one it is follows from the composition (see `spinel_of`).
 pub fn from_comment(comment: &str) -> Option<&'static str> {
     comment.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).find_map(|w| {
-        Some(match w.trim_end_matches(|c: char| c.is_ascii_digit()) {
-            "gl" | "glass" | "melt" | "liq" | "liquid" => "Silicate glass/melt",
-            "ol" | "olivine" => "Olivine",
-            "opx" | "orthopyroxene" | "enstatite" => "Orthopyroxene",
-            "cpx" | "clinopyroxene" | "aug" | "augite" | "diopside" => "Clinopyroxene",
-            "grt" | "gt" | "garnet" => "Garnet",
-            "pl" | "plag" | "plagioclase" => "Plagioclase",
-            "kfs" | "afs" | "sanidine" => "Alkali feldspar",
-            "spl" | "spinel" => "Mg-Al spinel",
+        let w = w.trim_end_matches(|c: char| c.is_ascii_digit());
+        // "Olivines", over a block of a table.
+        let w = if w.len() > 6 { w.strip_suffix('s').unwrap_or(w) } else { w };
+        Some(match w {
+            "gl" | "glass" | "glasse" | "melt" | "melts" | "liq" | "liquid" => "Silicate glass/melt",
+            "ol" | "olivine" | "forsterite" | "fayalite" => "Olivine",
+            "opx" | "orthopyroxene" | "enstatite" | "bronzite" | "hypersthene" | "ferrosilite" => "Orthopyroxene",
+            "cpx" | "clinopyroxene" | "aug" | "augite" | "diopside" | "hedenbergite" | "pigeonite" => "Clinopyroxene",
+            "grt" | "gt" | "garnet" | "pyrope" | "almandine" | "majorite" => "Garnet",
+            "pl" | "plag" | "plagioclase" | "anorthite" | "bytownite" | "labradorite" => "Plagioclase",
+            "kfs" | "afs" | "sanidine" | "orthoclase" | "microcline" => "Alkali feldspar",
+            "spl" | "spinel" | "crsp" | "crspl" => "Mg-Al spinel",
             "chr" | "chromite" => "Chromite/Cr-spinel",
             "mt" | "mag" | "magnetite" => "Magnetite series",
             "ilm" | "ilmenite" => "Ilmenite",
@@ -130,12 +132,31 @@ pub fn from_comment(comment: &str) -> Option<&'static str> {
             "bt" | "bio" | "biotite" | "phl" | "phlogopite" => "Biotite group",
             "ap" | "apatite" => "Apatite",
             "calcite" => "Calcite",
+            "dolomite" => "Dolomite group",
+            "musc" | "muscovite" => "White mica",
+            "neph" | "nepheline" => "Nepheline",
+            "lct" | "leucite" => "Leucite",
+            "mll" | "melilite" => "Melilite",
+            "crn" | "corundum" => "Corundum",
+            "kyanite" | "sillimanite" | "andalusite" => "Al2SiO5 polymorph",
+            "ttn" | "titanite" | "sphene" => "Titanite",
+            "crd" | "cordierite" => "Cordierite",
+            "fper" | "ferropericlase" | "periclase" => "Ferropericlase",
+            "epidote" => "Epidote group",
+            "hem" | "hematite" => "Hematite",
             "std" | "standard" => crate::qc::STANDARD,
             _ => return None,
         })
     })
 }
 
+/// The spinel choice an analysis fits best; None when it is no spinel.
+pub fn spinel_of(c: &Comp) -> Option<&'static str> {
+    mineral::fits(c).into_iter().map(|f| f.0).find(|n| ["Mg-Al spinel", "Chromite/Cr-spinel", "Magnetite series"].contains(n))
+}
+
+/// Rank the mineral choices for one analysis. The first entry may be
+/// "Silicate glass/melt" when no mineral fits both chemistry and formula.
 pub fn suggest(c: &Comp) -> Vec<Suggestion> {
     let total = comp::total(c);
     let mut best: HashMap<&'static str, Suggestion> = HashMap::new();
@@ -227,14 +248,22 @@ mod tests {
 
     #[test]
     fn phase_named_in_the_comment() {
-        for (c, want) in [("ol1", Some("Olivine")), ("cpx2 rim", Some("Clinopyroxene")), ("gl3", Some("Silicate glass/melt")), ("A482", None), ("ol", Some("Olivine")), ("ol crack", Some("Olivine")), ("cpx core", Some("Clinopyroxene")), ("Glass", Some("Silicate glass/melt")), ("rim 2", None), ("", None), ("core/ol?", Some("Olivine"))] {
+        for (c, want) in [("ol1", Some("Olivine")), ("cpx2 rim", Some("Clinopyroxene")), ("gl3", Some("Silicate glass/melt")), ("A482", None), ("ol", Some("Olivine")), ("ol crack", Some("Olivine")), ("cpx core", Some("Clinopyroxene")), ("Olivines", Some("Olivine")), ("Glasses", Some("Silicate glass/melt")), ("Glass", Some("Silicate glass/melt")), ("rim 2", None), ("", None), ("core/ol?", Some("Olivine"))] {
             assert_eq!(from_comment(c), want, "{c}");
         }
         // Every name is one of the choices.
-        for c in ["gl", "ol", "opx", "cpx", "grt", "pl", "kfs", "spl", "chr", "mt", "ilm", "rt", "qz", "amp", "bt", "ap", "calcite", "std"] {
+        for c in ["gl", "ol", "opx", "cpx", "grt", "pl", "kfs", "spl", "chr", "mt", "ilm", "rt", "qz", "amp", "bt", "ap", "calcite", "std", "dolomite", "musc", "neph", "lct", "mll", "crn", "kyanite", "ttn", "crd", "fper", "epidote", "hem"] {
             let n = from_comment(c).unwrap();
             assert!(crate::qc::CHOICES.iter().any(|(k, _)| *k == n), "{n}");
         }
+    }
+
+    #[test]
+    fn a_spinel_in_the_comment_is_the_one_of_the_chemistry() {
+        let chr = from_pairs([("Al2O3", 12.0), ("Cr2O3", 52.0), ("FeO", 22.0), ("MgO", 11.0)]);
+        let spl = from_pairs([("Al2O3", 66.0), ("Cr2O3", 2.0), ("FeO", 10.0), ("MgO", 21.0)]);
+        assert_eq!((spinel_of(&chr), spinel_of(&spl)), (Some("Chromite/Cr-spinel"), Some("Mg-Al spinel")));
+        assert_eq!(spinel_of(&from_pairs([("SiO2", 50.0), ("Al2O3", 15.0), ("MgO", 10.0), ("CaO", 12.0)])), None);
     }
 
     #[test]

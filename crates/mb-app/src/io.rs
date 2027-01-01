@@ -126,7 +126,7 @@ pub fn read_entries(
     // A picture with a JEOL sidecar (.txt) is a calibrated BSE image; .ipr and *_PosInfo.xml refine it.
     for txt in names.iter().filter(|n| n.to_ascii_lowercase().ends_with(".txt")) {
         let stem = &txt[..txt.len() - 4];
-        let Some(pic) = ["bmp", "tif", "tiff", "jpg", "png"].iter().find_map(|x| find(&format!("{stem}.{x}"))) else { continue };
+        let Some(pic) = ["bmp", "tif", "tiff", "jpg", "jpeg", "png"].iter().find_map(|x| find(&format!("{stem}.{x}"))) else { continue };
         let Some(mut im) = text(txt).and_then(|t| bse::parse_sidecar(&t, text(&format!("{stem}.ipr")).as_deref())) else { continue };
         im.name = format!("{folder}/{pic}");
         im.path = path(pic);
@@ -157,7 +157,8 @@ pub fn read_folder(dir: &std::path::Path, out: &mut Vec<Spot>, images: &mut Vec<
         entries.iter().filter(|p| p.is_file()).filter_map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).collect();
     let (read, path) = (|n: &str| std::fs::read(dir.join(n)).ok(), |n: &str| dir.join(n).display().to_string());
     read_entries(&dir.display().to_string(), &names, &read, &path, out, images);
-    for p in entries.iter().filter(|p| p.is_dir()) {
+    // A link to a folder is not followed: one that leads back up would never end.
+    for p in entries.iter().filter(|p| p.is_dir() && !p.is_symlink()) {
         read_folder(p, out, images);
     }
 }
@@ -167,7 +168,7 @@ pub fn read_folder(dir: &std::path::Path, out: &mut Vec<Spot>, images: &mut Vec<
 pub fn session_file(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let x = name.rsplit('.').next().unwrap_or("");
-    ["qnt", "txt", "ipr", "xml", "bmp", "tif", "tiff", "jpg", "png"].contains(&x) || name.ends_with("data001.cnd")
+    ["qnt", "txt", "ipr", "xml", "bmp", "tif", "tiff", "jpg", "jpeg", "png"].contains(&x) || name.ends_with("data001.cnd")
 }
 
 /// A session folder chosen in the browser: (path below the chosen folder, content) of every file.
@@ -204,6 +205,12 @@ pub fn recent_file() -> Option<std::path::PathBuf> {
     Some(base.join("Modalyx").join("recent.txt"))
 }
 
+/// Where the theme and the window size are kept for the next start.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn look_file() -> Option<std::path::PathBuf> {
+    recent_file().map(|f| f.with_file_name("window.txt"))
+}
+
 /// Why a project file could not be opened, in plain words.
 pub fn not_a_project(name: &str, e: &serde_json::Error) -> String {
     let file = file_name(name);
@@ -225,13 +232,24 @@ pub fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+/// A date cell as "2026-01-05 10:30:00", without the hour when it holds none; an hour alone as "10:30:00".
+/// The library itself gives the number behind the cell (46027.4375).
+fn date_text(d: &calamine::ExcelDateTime) -> String {
+    if !d.is_datetime() || d.as_f64() < 0.0 {
+        return d.to_string();
+    }
+    let (y, m, day, h, min, s, _) = d.to_ymd_hms_milli();
+    let (date, hour) = (format!("{y}-{m:02}-{day:02}"), format!("{h:02}:{min:02}:{s:02}"));
+    if d.as_f64() < 1.0 { hour } else if d.as_f64().fract() == 0.0 { date } else { format!("{date} {hour}") }
+}
+
 /// A sheet as tab-separated text. The cells are read one by one: a full grid would reach to the last cell, and
 /// a stray one in the far corner of a sheet then asks for hundreds of gigabytes, which ends the program.
 fn sheet_text<R: std::io::Read + std::io::Seek>(wb: &mut calamine::Sheets<R>, sheet: &str) -> Option<String> {
     use calamine::{Data, Reader, Sheets};
     let mut rows: std::collections::BTreeMap<u32, Vec<(u32, String)>> = Default::default();
     let mut put = |(r, c): (u32, u32), v: Data| {
-        let v = v.to_string().replace(['\t', '\n', '\r'], " ");
+        let v = if let Data::DateTime(d) = &v { date_text(d) } else { v.to_string() }.replace(['\t', '\n', '\r'], " ");
         if !v.is_empty() {
             rows.entry(r).or_default().push((c, v));
         }
@@ -289,7 +307,7 @@ pub fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
             let Some(mut text) = sheet_text(&mut wb, &sheet) else { continue };
             if own {
                 // The mineral name was worked out by Modalyx: it is no comment of the analyst.
-                text = text.replacen("\tMineral\t", "\tMineral name\t", 1);
+                text = text.replacen("\tMineral\t", "\tMineral (calculated)\t", 1);
             }
             let mut spots = jeol::parse_table(&text, &format!("{name} [{sheet}]"));
             // Only sheets that give analyses count: a notes sheet with an SiO2 heading would only confuse.
@@ -322,6 +340,29 @@ pub fn table_preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Date cells of Excel hold a number: the analysis gets the date, in one cell or in two.
+    #[test]
+    fn excel_dates_are_read_as_dates() {
+        use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+        let mut wb = Workbook::new();
+        let sheet = wb.add_worksheet();
+        for (c, h) in ["Sample", "SiO2", "MgO", "FeO", "Date", "Time"].iter().enumerate() {
+            sheet.write(0, c as u16, *h).unwrap();
+        }
+        let day = ExcelDateTime::from_ymd(2026, 1, 5).unwrap();
+        for r in 1..3 {
+            sheet.write(r, 0, "a").unwrap();
+            for (c, v) in [(1, 40.0), (2, 50.0), (3, 10.0)] {
+                sheet.write(r, c, v).unwrap();
+            }
+        }
+        sheet.write_with_format(1, 4, &day, &Format::new().set_num_format("dd/mm/yyyy")).unwrap();
+        sheet.write_with_format(1, 5, ExcelDateTime::from_hms(14, 30, 0).unwrap(), &Format::new().set_num_format("hh:mm")).unwrap();
+        sheet.write_with_format(2, 4, day.and_hms(14, 30, 0).unwrap(), &Format::new().set_num_format("dd/mm/yyyy hh:mm")).unwrap();
+        let p = table_preview("t.xlsx", &wb.save_to_buffer().unwrap()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(p.spots.iter().map(|s| s.time.as_str()).collect::<Vec<_>>(), ["2026-01-05 14:30:00"; 2]);
+    }
 
     #[test]
     fn tables_in_other_encodings_are_read() {

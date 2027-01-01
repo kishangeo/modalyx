@@ -29,6 +29,7 @@ pub fn start() {
         if w.inner_width().ok().and_then(|v| v.as_f64()).is_some_and(|v| v < 768.0) {
             app.status = "Modalyx is made for a screen at least 768 pixels wide: turn the phone sideways, or use a tablet or computer.".into();
         }
+        app.dark = w.local_storage().ok().flatten().and_then(|s| s.get_item(THEME).ok().flatten()).as_deref() != Some("light");
         // Unsaved work of the last visit, kept in this browser by `keep`.
         let stored = w.local_storage().ok().flatten().and_then(|s| s.get_item(KEPT).ok().flatten());
         app.kept = stored.clone().unwrap_or_default();
@@ -67,6 +68,16 @@ pub fn start() {
 
 /// Browser storage key of the unsaved project (`keep`).
 const KEPT: &str = "modalyx-unsaved-project";
+
+/// Browser storage key of the theme.
+const THEME: &str = "modalyx-theme";
+
+/// The theme chosen last is the one of the next visit.
+pub fn keep_theme(dark: bool) {
+    if let Some(s) = eframe::web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = s.set_item(THEME, if dark { "dark" } else { "light" });
+    }
+}
 
 /// Keeps the project in the browser while it has unsaved changes (None removes it), so a closed tab loses nothing.
 pub fn keep(snap: Option<&str>) {

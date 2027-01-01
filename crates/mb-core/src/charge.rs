@@ -208,9 +208,6 @@ pub fn joint(
     let probe: Fit = fit(&mix(&vec![1.0 / nk as f64; nk]), phases, spec, mode)?;
     let rows: Vec<usize> = (0..N).filter(|&i| probe.fitted[i]).collect();
     let np = probe.idx.len();
-    if nk + np > 16 {
-        return Err("Too many unknowns for the joint solve".into());
-    }
     let a: Vec<Vec<f64>> = rows
         .iter()
         .map(|&i| {
